@@ -538,8 +538,8 @@ func _rebuild_mountains_and_rocks(state: EvoTypes.WorldState) -> void:
 		if cell.biome == "high_mountain":
 			var variant := seed_val % 3
 			var yaw := _hash_float(seed_val, 3) * TAU
-			var sx := lerpf(1.10, 1.24, _hash_float(seed_val, 7))
-			var sy := lerpf(1.20, 1.50, _hash_float(seed_val, 11))
+			var sx := lerpf(0.90, 1.02, _hash_float(seed_val, 7))
+			var sy := lerpf(0.60, 0.78, _hash_float(seed_val, 11))
 			var ox := (_hash_float(seed_val, 13) - 0.5) * 0.06
 			var oz := (_hash_float(seed_val, 19) - 0.5) * 0.06
 			var basis := Basis(Vector3.UP, yaw).scaled(Vector3(sx, sy, sx))
@@ -819,11 +819,12 @@ func _resolve_cell_owner(state: EvoTypes.WorldState, cell: EvoTypes.HexCell) -> 
 
 
 func _resolve_deme_color(state: EvoTypes.WorldState, deme: EvoTypes.Deme) -> Color:
-	var fallback := Color.from_string(deme.color, Color("#E07A5F"))
+	if deme.color != "":
+		return Color.from_string(deme.color, Color("#E07A5F"))
 	if state.strategies_catalog.has(deme.strategy_id):
 		var strat: EvoTypes.StrategyDef = state.strategies_catalog[deme.strategy_id]
-		return Color.from_string(strat.color, fallback)
-	return fallback
+		return Color.from_string(strat.color, Color("#E07A5F"))
+	return Color("#E07A5F")
 
 
 # ============================================================================

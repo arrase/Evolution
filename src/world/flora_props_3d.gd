@@ -52,9 +52,10 @@ func _setup_batches() -> void:
 	_register_mm("pine_0", EvoWorldMeshKit.get_pine_tree_mesh(0), _foliage_mat, false, true)
 	_register_mm("pine_1", EvoWorldMeshKit.get_pine_tree_mesh(1), _foliage_mat, false, true)
 	_register_mm("cactus", EvoWorldMeshKit.get_cactus_mesh(), _rigid_mat, false, true)
-	_register_mm("coastal_reeds", EvoWorldMeshKit.get_coastal_reeds_mesh(), _foliage_mat, false, true)
+	_register_mm("coastal_reeds", EvoWorldMeshKit.get_coastal_reeds_mesh(), _foliage_mat, false, false)
 	_register_mm("rock_cluster", EvoWorldMeshKit.get_rock_cluster_mesh(0), _rigid_mat, true, true)
-	_register_mm("crop_patch", EvoWorldMeshKit.get_crop_patch_mesh(), _foliage_mat, false, true)
+	_register_mm("crop_patch", EvoWorldMeshKit.get_crop_patch_mesh(), _rigid_mat, false, false)
+	_register_mm("pasture_pen", EvoWorldMeshKit.get_pasture_pen_mesh(), _rigid_mat, false, false)
 	_register_mm("windmill_blades", EvoWorldMeshKit.get_windmill_blades_mesh(), _rigid_mat, false, true)
 	_register_mm("ruin_smoke", EvoWorldMeshKit.get_orb_mesh(), _smoke_mat, true, false)
 
@@ -319,15 +320,15 @@ func _populate_pasture_hex(
 	buckets: Dictionary,
 	rigid_st: SurfaceTool
 ) -> bool:
-	var pen_mesh := EvoWorldMeshKit.get_pasture_pen_mesh()
+	var pen_list: Array = buckets["pasture_pen"]
 	var pen_a := _prop_xform(center + Vector3(-0.24, 0.0, -0.10), rng.randf_range(-0.35, 0.35), rng.randf_range(0.96, 1.06))
 	var pen_b := _prop_xform(center + Vector3(0.24, 0.0, 0.14), rng.randf_range(0.20, 0.75), rng.randf_range(0.94, 1.04))
-	rigid_st.append_from(pen_mesh, 0, pen_a)
-	rigid_st.append_from(pen_mesh, 0, pen_b)
+	pen_list.append(pen_a)
+	pen_list.append(pen_b)
 
-	_append_rural_watchtower_if_needed(state, cell, center + Vector3(0.18, 0.0, -0.34), rng, rigid_st)
+	var added_rigid := _append_rural_watchtower_if_needed(state, cell, center + Vector3(0.18, 0.0, -0.34), rng, rigid_st)
 	_scatter_rural_edge_trees(cell, center, rng, buckets)
-	return true
+	return added_rigid
 
 
 func _has_rural_watchtower(state: EvoTypes.WorldState, cell: EvoTypes.HexCell) -> bool:
@@ -343,12 +344,13 @@ func _append_rural_watchtower_if_needed(
 	pos: Vector3,
 	rng: RandomNumberGenerator,
 	rigid_st: SurfaceTool
-) -> void:
+) -> bool:
 	if not _has_rural_watchtower(state, cell):
-		return
+		return false
 	var owner: EvoTypes.Deme = state.demes[cell.owner_deme_id]
 	var sc := 1.08 if owner.defense_posture == "mobilized_garrison" else 0.94
 	rigid_st.append_from(EvoWorldMeshKit.get_watchtower_mesh(), 0, _prop_xform(pos, rng.randf() * TAU, sc))
+	return true
 
 
 func _scatter_rural_edge_trees(

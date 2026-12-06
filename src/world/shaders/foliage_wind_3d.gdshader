@@ -8,20 +8,24 @@ vec3 srgb_to_linear(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
 }
 
+float hash31(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
 void vertex() {
-	float height_weight = max(VERTEX.y - 0.015, 0.0);
-	if (height_weight > 0.0 && wind_strength > 0.001) {
-		vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-		float freq = 1.65 + wind_strength * 1.15;
-		float phase = TIME * freq + world_pos.x * 0.62 + world_pos.z * 0.48;
-		float primary = sin(phase) + 0.38 * sin(phase * 2.17 + world_pos.z * 0.75);
-		float flutter = sin(TIME * 3.9 + world_pos.x * 2.4 - world_pos.z * 2.1) * 0.22;
-		float amp = wind_strength * height_weight * 0.13;
-		vec3 world_disp = vec3(
-			(primary * 0.86 + flutter * 0.50) * amp,
-			0.0,
-			(primary * 0.51 - flutter * 0.86) * amp
-		);
+	float canopy_weight = smoothstep(0.14, 0.42, VERTEX.y);
+	if (canopy_weight > 0.0 && wind_strength > 0.001) {
+		vec3 inst_origin = MODEL_MATRIX[3].xyz;
+		float h_phase = hash31(inst_origin * 19.37 + vec3(7.13, 11.41, 3.89));
+		float h_var = hash31(inst_origin * 31.17 + vec3(19.73, 5.29, 23.11));
+		float freq = mix(0.85, 1.15, h_var);
+		float sway = sin(TIME * freq + h_phase * 6.2831853);
+		float dir_ang = 0.55 + (h_var - 0.5) * 0.65;
+		float eff_wind = min(wind_strength, 0.85);
+		float amp = eff_wind * canopy_weight * 0.019;
+		vec3 world_disp = vec3(cos(dir_ang) * sway * amp, 0.0, sin(dir_ang) * sway * amp);
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * world_disp;
 	}
 }

@@ -7,7 +7,7 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 //   Row 2 (v = 5/6): r = k_ratio (0..1), g = land_use (0 wild, 0.5 crops, 1 pasture), b = ruins (0/1), a = cliff_tint_idx
 uniform sampler2D hex_data_tex : filter_nearest, repeat_disable;
 uniform float water_level_y = 0.0;
-uniform float snow_line_y = 1.06;
+uniform float snow_line_y = 0.64;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -154,13 +154,13 @@ void fragment() {
 		roughness = mix(0.55, 0.85, sandbar);
 	}
 
-	// 3. Ecological drying when carrying capacity degrades (K / K_max < 0.85)
+	// 3. Ecological drying when carrying capacity degrades (K / K_max < 0.65)
 	if (is_seabed < 0.5 && lens_blend < 0.5) {
-		float dry_t = clamp((0.85 - k_ratio) / 0.60, 0.0, 1.0);
+		float dry_t = clamp((0.65 - k_ratio) / 0.50, 0.0, 1.0);
 		vec3 parched_col = vec3(0.32, 0.20, 0.10);
 		float crack = smoothstep(0.55, 0.82, n_fine);
-		top_col = mix(top_col, parched_col * mix(0.85, 1.10, crack), dry_t * 0.55 * (1.0 - cliff_mask));
-		roughness = mix(roughness, 0.95, dry_t * 0.5);
+		top_col = mix(top_col, parched_col * mix(0.85, 1.10, crack), dry_t * 0.32 * (1.0 - cliff_mask));
+		roughness = mix(roughness, 0.95, dry_t * 0.35);
 	}
 
 	// 4. Rural land use: carved crop row furrows & lush trimmed pastures
@@ -241,8 +241,7 @@ void fragment() {
 		float rim_band = smoothstep(0.72, 0.86, hex_radial) * (1.0 - smoothstep(0.95, 1.01, hex_radial));
 		float rim_w = rim_band * row_rim.a;
 		final_col = mix(final_col, row_rim.rgb, clamp(rim_w * 0.85, 0.0, 0.92));
-		// Subtle HDR glow on highlighted lineages or critical rim badges
-		float glow_boost = smoothstep(0.65, 1.0, row_rim.a) * 0.42 + 0.08;
+		float glow_boost = smoothstep(0.65, 1.0, row_rim.a) * 0.14 + 0.05;
 		emissive = row_rim.rgb * rim_w * glow_boost;
 	}
 

@@ -80,7 +80,7 @@ func _init() -> void:
 	_miasma_mat = StandardMaterial3D.new()
 	_miasma_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_miasma_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_miasma_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_miasma_mat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
 	_miasma_mat.vertex_color_use_as_albedo = true
 	_miasma_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_miasma_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
@@ -226,17 +226,10 @@ func rebuild(
 
 			_spawn_villagers_for_hex(state, deme, cell, center, effective_tier, faction_col, is_capital, rural_by_owner, rng)
 
-			if is_selected:
-				_halos.append({
-					"pos": center + Vector3(0.0, 0.042, 0.0),
-					"color": Color(2.15, 1.58, 0.42, 0.95),
-					"phase": float(cell.q) * 0.4,
-					"scale": 1.0
-				})
-			elif is_lineage_hl:
+			if is_lineage_hl:
 				_halos.append({
 					"pos": center + Vector3(0.0, 0.038, 0.0),
-					"color": Color(1.60, 1.16, 0.34, 0.78),
+					"color": Color(0.95, 0.78, 0.32, 0.76),
 					"phase": float(cell.q) * 0.4,
 					"scale": 0.99
 				})
@@ -251,7 +244,7 @@ func rebuild(
 			if is_starving and deme.under_siege_turns <= 0:
 				_crisis_rings.append({
 					"pos": center + Vector3(0.0, 0.026, 0.0),
-					"color": Color(1.85, 1.12, 0.14, 0.85),
+					"color": Color(0.90, 0.62, 0.14, 0.82),
 					"phase": rng.randf() * TAU,
 					"pulse_speed": 2.4
 				})
@@ -719,7 +712,7 @@ func _add_siege_visuals(
 ) -> void:
 	_crisis_rings.append({
 		"pos": center + Vector3(0.0, 0.044, 0.0),
-		"color": Color(2.40, 0.14, 0.12, 0.95),
+		"color": Color(0.88, 0.16, 0.14, 0.88),
 		"phase": rng.randf() * TAU,
 		"pulse_speed": 4.4
 	})
@@ -800,7 +793,7 @@ func _spawn_capped_hearth_lights(candidates: Array[Dictionary]) -> void:
 		light.position = c["pos"] as Vector3
 		light.light_color = Color("#ff8f33")
 		light.light_energy = float(c["energy"])
-		light.omni_range = 1.75
+		light.omni_range = 1.05
 		light.omni_attenuation = 1.95
 		light.shadow_enabled = false
 		_lights_root.add_child(light)
@@ -854,11 +847,11 @@ func _update_dynamic_effects() -> void:
 			var base_col: Color = e["color"]
 			mm.set_instance_color(i, Color(base_col.r * pulse, base_col.g * pulse, base_col.b * pulse, 1.0))
 
-	# 3. Capped flickering hearth OmniLight3Ds
+	# 3. Capped hearth OmniLight3Ds (gentle warm pulse confined to plaza)
 	for h: Dictionary in _hearth_lights:
 		var light: OmniLight3D = h["light"]
 		var phase := float(h["phase"])
-		var flick := 1.0 + 0.16 * sin(_anim_time * 8.4 + phase) + 0.09 * sin(_anim_time * 14.7 + phase * 1.7)
+		var flick := 1.0 + 0.04 * sin(_anim_time * 3.0 + phase)
 		light.light_energy = float(h["base_energy"]) * flick
 
 	# 4. Selection / lineage halos
@@ -905,7 +898,7 @@ func _update_dynamic_effects() -> void:
 				var shade := lerpf(0.09, 0.24, life)
 				mm.set_instance_color(i, Color(shade, shade * 0.94, shade * 0.92, sin(life * PI) * 0.66))
 
-	# 7. Epidemic undulating toxic-lime miasma rings & mist orbs
+	# 7. Epidemic soft translucent miasma rings & mist orbs
 	if not _miasma_rings.is_empty():
 		var mm := _miasma_ring_mm.multimesh
 		for i in range(_miasma_rings.size()):
@@ -915,7 +908,7 @@ func _update_dynamic_effects() -> void:
 			var y := c.y + float(mr["base_y"]) + wave * 0.06
 			var sc := float(mr["radius"]) * (1.0 + 0.09 * cos(_anim_time * 1.8 + float(mr["phase"])))
 			mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(sc, 1.0, sc)), Vector3(c.x, y, c.z)))
-			mm.set_instance_color(i, Color(0.32, 1.48, 0.08, 0.50 + 0.16 * wave))
+			mm.set_instance_color(i, Color(0.46, 0.72, 0.24, 0.26 + 0.06 * wave))
 
 	if not _miasma_orbs.is_empty():
 		var mm := _miasma_orb_mm.multimesh
@@ -928,7 +921,7 @@ func _update_dynamic_effects() -> void:
 			var pos := Vector3(c.x + cos(ang) * r, c.y + float(mo["base_y"]) + bob, c.z + sin(ang) * r)
 			var sc := float(mo["radius"]) * (0.88 + 0.18 * sin(_anim_time * 3.1 + float(mo["phase"])))
 			mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(sc, sc * 0.75, sc)), pos))
-			mm.set_instance_color(i, Color(0.30, 1.38, 0.08, 0.36))
+			mm.set_instance_color(i, Color(0.44, 0.68, 0.22, 0.24))
 
 
 func _apply_static_mm(

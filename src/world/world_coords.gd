@@ -88,7 +88,7 @@ static func cell_top_y(cell: EvoTypes.HexCell, sea_level: float) -> float:
 			return lerpf(0.58, 0.95, rel_alt)
 		"high_mountain":
 			var m_t := clampf((cell.altitude - 0.65) / 0.35, 0.0, 1.0)
-			return lerpf(1.15, 1.55, m_t)
+			return lerpf(0.68, 0.88, m_t)
 	return lerpf(0.34, 0.75, rel_alt)
 
 
@@ -246,7 +246,7 @@ static func pick_hex_from_ray(
 		var center := hex_to_xz(cell.q, cell.r)
 		var top_y := cell_surface_y(cell, state.sea_level)
 		if cell.biome == "high_mountain" and not is_water_cell(cell, state.sea_level):
-			top_y += 0.35
+			top_y += 0.24
 
 		var t_min := 0.0
 		var t_max := best_t

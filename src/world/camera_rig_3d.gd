@@ -6,7 +6,7 @@ const NEAR_CLIP: float = 0.2
 const FAR_CLIP: float = 160.0
 const MIN_PITCH_DEG: float = 26.0
 const MAX_PITCH_DEG: float = 74.0
-const DEFAULT_PITCH_DEG: float = 44.0
+const DEFAULT_PITCH_DEG: float = 55.0
 const DEFAULT_YAW: float = 0.0
 const MIN_DISTANCE: float = 6.0
 const MAX_DISTANCE: float = 34.0
@@ -301,8 +301,8 @@ func apply_preset(preset_id: String, immediate: bool = false) -> void:
 			fit_map_bounds(_last_bounds_min, _last_bounds_max, 340.0, immediate)
 		"1", "low", "30", "32":
 			set_pitch_preset(30.0, immediate)
-		"2", "mid", "iso", "44", "48":
-			set_pitch_preset(44.0, immediate)
+		"2", "mid", "iso", "44", "48", "55":
+			set_pitch_preset(55.0, immediate)
 		"3", "tactical", "58":
 			set_pitch_preset(58.0, immediate)
 		"4", "high", "top", "68", "72":
@@ -322,8 +322,28 @@ func fit_map_bounds(
 	_last_bounds_min = min_xz
 	_last_bounds_max = max_xz
 	var center := (min_xz + max_xz) * 0.5
-	var span_x := maxf(4.0, max_xz.x - min_xz.x)
-	var span_z := maxf(4.0, max_xz.z - min_xz.z)
+	var right_dir := Vector3(cos(_desired_yaw), 0.0, -sin(_desired_yaw))
+	var south_dir := Vector3(sin(_desired_yaw), 0.0, cos(_desired_yaw))
+
+	var corners: Array[Vector3] = [
+		Vector3(min_xz.x, 0.0, min_xz.z),
+		Vector3(max_xz.x, 0.0, min_xz.z),
+		Vector3(min_xz.x, 0.0, max_xz.z),
+		Vector3(max_xz.x, 0.0, max_xz.z)
+	]
+	var min_r := INF
+	var max_r := -INF
+	var min_s := INF
+	var max_s := -INF
+	for c: Vector3 in corners:
+		var r_proj := c.dot(right_dir)
+		var s_proj := c.dot(south_dir)
+		min_r = minf(min_r, r_proj)
+		max_r = maxf(max_r, r_proj)
+		min_s = minf(min_s, s_proj)
+		max_s = maxf(max_s, s_proj)
+	var span_x := maxf(4.0, max_r - min_r)
+	var span_z := maxf(4.0, max_s - min_s)
 
 	var vp := _viewport_size()
 	var open_w := maxf(320.0, vp.x - right_inset_px - 40.0)
@@ -340,7 +360,6 @@ func fit_map_bounds(
 	# Shift target slightly toward camera-right so map centers in open viewport left of right inspector
 	var units_per_px := (2.0 * fit_dist * v_tan) / vp.y
 	var right_shift := (right_inset_px * 0.5) * units_per_px
-	var right_dir := Vector3(cos(_desired_yaw), 0.0, -sin(_desired_yaw))
 
 	_desired_distance = fit_dist
 	_desired_target = Vector3(center.x, 0.35, center.z) + right_dir * right_shift

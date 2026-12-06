@@ -1,76 +1,78 @@
 class_name EvoWorldAtmosphere3D
 extends Node3D
 
+const SUN_ROT_DEG := Vector3(-50.0, -34.0, 0.0)
+
 const CLIMATE_PRESETS: Dictionary = {
 	"normal_wet_warm": {
-		"sun_color": Color("#fff2d8"),
-		"sun_energy": 1.35,
-		"sun_rot": Vector3(-48.0, -34.0, 0.0),
-		"fill_color": Color("#9cc5ff"),
-		"fill_energy": 0.38,
+		"sun_color": Color("#fff5e4"),
+		"sun_energy": 1.32,
+		"sun_rot": SUN_ROT_DEG,
+		"fill_color": Color("#a8ccf5"),
+		"fill_energy": 0.40,
 		"sky_top": Color("#1d5488"),
 		"sky_horizon": Color("#9bc6de"),
 		"ground_horizon": Color("#6e9ab5"),
 		"ground_bottom": Color("#0e2a42"),
 		"fog_color": Color("#8db7cf"),
-		"fog_density": 0.0075,
-		"wind_strength": 0.40
+		"fog_density": 0.0055,
+		"wind_strength": 0.35
 	},
 	"normal_dry_cold": {
-		"sun_color": Color("#eef5ff"),
-		"sun_energy": 1.26,
-		"sun_rot": Vector3(-42.0, -28.0, 0.0),
-		"fill_color": Color("#8db4e8"),
-		"fill_energy": 0.42,
-		"sky_top": Color("#21476e"),
-		"sky_horizon": Color("#9bb3c7"),
-		"ground_horizon": Color("#627c94"),
-		"ground_bottom": Color("#0f2236"),
-		"fog_color": Color("#8ea8bf"),
-		"fog_density": 0.0095,
-		"wind_strength": 0.55
+		"sun_color": Color("#f5f8ff"),
+		"sun_energy": 1.28,
+		"sun_rot": SUN_ROT_DEG,
+		"fill_color": Color("#a4c8f0"),
+		"fill_energy": 0.38,
+		"sky_top": Color("#1f5182"),
+		"sky_horizon": Color("#9cc2dc"),
+		"ground_horizon": Color("#6a94b0"),
+		"ground_bottom": Color("#0e2840"),
+		"fog_color": Color("#8db4ce"),
+		"fog_density": 0.0062,
+		"wind_strength": 0.40
 	},
 	"wet_bloom": {
-		"sun_color": Color("#dceeff"),
-		"sun_energy": 1.06,
-		"sun_rot": Vector3(-52.0, -30.0, 0.0),
-		"fill_color": Color("#7eb0d9"),
-		"fill_energy": 0.50,
-		"sky_top": Color("#294760"),
-		"sky_horizon": Color("#7d9fb5"),
-		"ground_horizon": Color("#4d6e82"),
-		"ground_bottom": Color("#0e2333"),
-		"fog_color": Color("#789ab0"),
-		"fog_density": 0.0135,
-		"wind_strength": 0.95
+		"sun_color": Color("#ebf4ff"),
+		"sun_energy": 1.20,
+		"sun_rot": SUN_ROT_DEG,
+		"fill_color": Color("#9ec6ef"),
+		"fill_energy": 0.42,
+		"sky_top": Color("#21517d"),
+		"sky_horizon": Color("#8db8d4"),
+		"ground_horizon": Color("#5e8aa6"),
+		"ground_bottom": Color("#0e263b"),
+		"fog_color": Color("#84acc8"),
+		"fog_density": 0.0085,
+		"wind_strength": 0.65
 	},
 	"drought": {
-		"sun_color": Color("#ffdd99"),
-		"sun_energy": 1.58,
-		"sun_rot": Vector3(-37.0, -44.0, 0.0),
-		"fill_color": Color("#d9a97c"),
-		"fill_energy": 0.34,
-		"sky_top": Color("#2b597d"),
-		"sky_horizon": Color("#e0b984"),
-		"ground_horizon": Color("#b08c60"),
-		"ground_bottom": Color("#2b231a"),
-		"fog_color": Color("#d6b282"),
-		"fog_density": 0.0110,
-		"wind_strength": 0.72
+		"sun_color": Color("#ffedc7"),
+		"sun_energy": 1.52,
+		"sun_rot": SUN_ROT_DEG,
+		"fill_color": Color("#b5cce3"),
+		"fill_energy": 0.38,
+		"sky_top": Color("#1e568a"),
+		"sky_horizon": Color("#a8cce0"),
+		"ground_horizon": Color("#6d99b5"),
+		"ground_bottom": Color("#0f2b44"),
+		"fog_color": Color("#89b2d4"),
+		"fog_density": 0.0072,
+		"wind_strength": 0.45
 	},
 	"frost": {
-		"sun_color": Color("#e0f2ff"),
-		"sun_energy": 1.18,
-		"sun_rot": Vector3(-34.0, -22.0, 0.0),
-		"fill_color": Color("#9ec4eb"),
-		"fill_energy": 0.52,
-		"sky_top": Color("#385b7a"),
-		"sky_horizon": Color("#c8deed"),
-		"ground_horizon": Color("#8ca8bf"),
-		"ground_bottom": Color("#1d3245"),
-		"fog_color": Color("#bdd4e6"),
-		"fog_density": 0.0130,
-		"wind_strength": 0.85
+		"sun_color": Color("#eef6ff"),
+		"sun_energy": 1.24,
+		"sun_rot": SUN_ROT_DEG,
+		"fill_color": Color("#a8cbf0"),
+		"fill_energy": 0.44,
+		"sky_top": Color("#265682"),
+		"sky_horizon": Color("#adcbe2"),
+		"ground_horizon": Color("#729ab8"),
+		"ground_bottom": Color("#132e47"),
+		"fog_color": Color("#9bbad8"),
+		"fog_density": 0.0105,
+		"wind_strength": 0.55
 	}
 }
 
@@ -81,7 +83,7 @@ var world_env := WorldEnvironment.new()
 var environment := Environment.new()
 var sky_material := ProceduralSkyMaterial.new()
 
-var wind_strength: float = 0.40
+var wind_strength: float = 0.35
 var active_season: String = "wet_warm"
 var active_weather_phase: String = "normal"
 
@@ -103,20 +105,20 @@ func _init() -> void:
 
 func _setup_lights() -> void:
 	sun_light.name = "KeySunLight"
-	sun_light.light_color = Color("#fff2d8")
-	sun_light.light_energy = 1.35
+	sun_light.light_color = Color("#fff5e4")
+	sun_light.light_energy = 1.32
 	sun_light.shadow_enabled = true
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun_light.shadow_bias = 0.025
 	sun_light.shadow_normal_bias = 1.2
 	sun_light.shadow_blur = 1.5
 	sun_light.directional_shadow_max_distance = 55.0
-	sun_light.rotation_degrees = Vector3(-48.0, -34.0, 0.0)
+	sun_light.rotation_degrees = SUN_ROT_DEG
 	add_child(sun_light)
 
 	fill_light.name = "SkyFillLight"
-	fill_light.light_color = Color("#9cc5ff")
-	fill_light.light_energy = 0.38
+	fill_light.light_color = Color("#a8ccf5")
+	fill_light.light_energy = 0.40
 	fill_light.shadow_enabled = false
 	fill_light.rotation_degrees = Vector3(-28.0, 142.0, 0.0)
 	add_child(fill_light)
@@ -156,15 +158,15 @@ func _setup_environment() -> void:
 	environment.ssao_power = 1.4
 
 	environment.glow_enabled = true
-	environment.glow_hdr_threshold = 1.15
-	environment.glow_intensity = 0.55
-	environment.glow_bloom = 0.18
+	environment.glow_hdr_threshold = 1.55
+	environment.glow_intensity = 0.30
+	environment.glow_bloom = 0.08
 	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	environment.fog_light_color = Color("#8db7cf")
-	environment.fog_density = 0.0075
+	environment.fog_density = 0.0055
 	environment.fog_aerial_perspective = 0.42
 	environment.fog_sky_affect = 0.35
 
@@ -330,7 +332,6 @@ func apply_climate(season: String, weather_phase: String, immediate: bool = fals
 	_climate_tween.set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_climate_tween.tween_property(sun_light, "light_color", preset["sun_color"], dur)
 	_climate_tween.tween_property(sun_light, "light_energy", float(preset["sun_energy"]), dur)
-	_climate_tween.tween_property(sun_light, "rotation_degrees", preset["sun_rot"], dur)
 	_climate_tween.tween_property(fill_light, "light_color", preset["fill_color"], dur)
 	_climate_tween.tween_property(fill_light, "light_energy", float(preset["fill_energy"]), dur)
 	_climate_tween.tween_property(sky_material, "sky_top_color", preset["sky_top"], dur)
