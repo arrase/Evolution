@@ -5,6 +5,7 @@ extends RefCounted
 static func run(r) -> void:
 	_test_decision_model_and_systemone_payload(r)
 	_test_slot_routing_and_deterministic_turn_sampling(r)
+	_test_ollama_reliability_and_parsers(r)
 	_test_nonblocking_async_decision_and_smooth_panning(r)
 
 
@@ -561,6 +562,300 @@ static func _test_slot_routing_and_deterministic_turn_sampling(r) -> void:
 		da.last_reason.contains("Isolated settlement") and da.current_plan.contains("Grow population"),
 		"apply_solitaire_decision localizes reason and plan via EvoI18n in 'en'"
 	)
+	EvoOllamaClient.clear_cache()
+
+
+static func _test_ollama_reliability_and_parsers(r) -> void:
+	print("-- Testing Ollama Monotonic Revisions, Malformed JSON Resilience, NDJSON Pulls, Status Revisions & Upstream Tags --")
+	EvoOllamaClient.wait_for_workers()
+
+	# 1. BUG-P0-02: clear_cache() keeps _completed_revision strictly monotonic and pop_newly_completed() never wipes batches
+	EvoOllamaClient.clear_cache()
+	var rev_c1 := int(EvoOllamaClient.pop_newly_completed(-1)["revision"])
+	EvoOllamaClient.clear_cache()
+	var rev_c2 := int(EvoOllamaClient.pop_newly_completed(-1)["revision"])
+	r._assert(rev_c1 > 0 and rev_c2 > rev_c1, "clear_cache() increments _completed_revision monotonically instead of resetting to 0 (%d -> %d)" % [rev_c1, rev_c2])
+
+	# Simulate Turn 1 publish -> pop -> Turn 2 clear_cache() -> fast publish -> pop with Turn 1 revision
+	EvoOllamaClient._publish_results(EvoOllamaClient._cache_epoch, {
+		"deme-turn1": {"mode": EvoUserSettings.MODE_CHAT_JSON, "chosen_action_key": "none", "confidence": 0.88}
+	})
+	var pop_t1 := EvoOllamaClient.pop_newly_completed(-1)
+	var rev_t1 := int(pop_t1["revision"])
+	r._assert(
+		rev_t1 > rev_c2 and (pop_t1["newly_completed"] as Dictionary).has("deme-turn1"),
+		"Turn 1 pop_newly_completed returns published batch and advances revision"
+	)
+
+	EvoOllamaClient.clear_cache()
+	var stale_epoch := EvoOllamaClient._cache_epoch - 1
+	EvoOllamaClient._publish_results(stale_epoch, {
+		"deme-stale": {"mode": EvoUserSettings.MODE_CHAT_JSON, "chosen_action_key": "none", "confidence": 0.5}
+	})
+	r._assert(
+		(EvoOllamaClient.pop_newly_completed(rev_t1)["newly_completed"] as Dictionary).is_empty(),
+		"Stale epoch results are discarded after clear_cache()"
+	)
+
+	EvoOllamaClient._publish_results(EvoOllamaClient._cache_epoch, {
+		"deme-turn2": {"mode": EvoUserSettings.MODE_CHAT_JSON, "chosen_action_key": "trade:b", "confidence": 0.88}
+	})
+	var rev_t2_now := EvoOllamaClient._completed_revision
+	# Passing exact current revision (the old P0 destructive-wipe condition) must STILL return the batch
+	var pop_same_rev := EvoOllamaClient.pop_newly_completed(rev_t2_now)
+	r._assert(
+		int(pop_same_rev["revision"]) > rev_t1
+		and (pop_same_rev["newly_completed"] as Dictionary).has("deme-turn2"),
+		"pop_newly_completed never discards non-empty queue even when last_seen_rev matches current revision"
+	)
+	var pop_after_drain := EvoOllamaClient.pop_newly_completed(rev_t2_now)
+	r._assert(
+		(pop_after_drain["newly_completed"] as Dictionary).is_empty(),
+		"pop_newly_completed returns empty dictionary once queue has been drained"
+	)
+	EvoOllamaClient.clear_cache()
+
+	# 2. BUG-P1-15: Malformed & partial Ollama JSON parser resilience (zero crashes)
+	r._assert(EvoOllamaClient.parse_chat_response({}).is_empty(), "parse_chat_response rejects empty response")
+	r._assert(EvoOllamaClient.parse_chat_response({"message": null}).is_empty(), "parse_chat_response rejects null message")
+	r._assert(EvoOllamaClient.parse_chat_response({"message": ["bad"]}).is_empty(), "parse_chat_response rejects array message")
+	r._assert(EvoOllamaClient.parse_chat_response({"message": {"content": null}}).is_empty(), "parse_chat_response rejects null content")
+	r._assert(EvoOllamaClient.parse_chat_response({"message": {"content": 42}}).is_empty(), "parse_chat_response rejects non-string content")
+	r._assert(EvoOllamaClient.parse_chat_response({"message": {"content": "{\"action\":\"none\""}}).is_empty(), "parse_chat_response rejects truncated JSON content")
+	r._assert(EvoOllamaClient.parse_chat_response({"message": {"content": "[1, 2, 3]"}}).is_empty(), "parse_chat_response rejects JSON array content")
+	r._assert(EvoOllamaClient.parse_chat_response({"message": {"content": "{\"action\":\"none\",\"domestic\":\"forage\"}"}}).is_empty(), "parse_chat_response rejects missing posture field")
+	r._assert(EvoOllamaClient.parse_chat_response({"message": {"content": "{\"action\":null,\"domestic\":\"forage\",\"posture\":\"open_harvest\"}"}}).is_empty(), "parse_chat_response rejects null action field")
+	r._assert(EvoOllamaClient.parse_chat_response({"message": {"content": "{\"action\":[\"none\"],\"domestic\":\"forage\",\"posture\":\"open_harvest\"}"}}).is_empty(), "parse_chat_response rejects non-string action field")
+
+	var chat_ok := EvoOllamaClient.parse_chat_response({
+		"message": {
+			"content": JSON.stringify({
+				"action": " trade:deme-b ",
+				"domestic": "forage",
+				"posture": "patrol_fields",
+				"reason": "Secure surplus grain.",
+				"envoy": "null",
+				"plan": 123
+			})
+		}
+	})
+	r._assert(
+		str(chat_ok["chosen_action_key"]) == "trade:deme-b"
+		and str(chat_ok["domestic_action"]) == "forage"
+		and str(chat_ok["defense_posture"]) == "patrol_fields"
+		and str(chat_ok["envoy"]) == ""
+		and str(chat_ok["plan"]) == "",
+		"parse_chat_response trims valid fields, strips string 'null' envoy, and safely defaults non-string optional fields"
+	)
+
+	var dirty_probs := EvoOllamaClient.normalize_probabilities(
+		{"forage": null, "intensify": "bad", "fortify": 0.6, "innovate": [1], "bad_nan": NAN, "neg": -2.0},
+		["forage", "intensify", "fortify", "innovate", "bad_nan", "neg"]
+	)
+	r._assert(
+		is_equal_approx(float(dirty_probs["fortify"]), 1.0) and is_equal_approx(float(dirty_probs["forage"]), 0.0),
+		"normalize_probabilities ignores null/string/array/NaN/negative entries without crashing"
+	)
+	r._assert(
+		EvoOllamaClient.normalize_probabilities({"forage": null, "intensify": "bad"}, ["forage", "intensify"]).is_empty(),
+		"normalize_probabilities returns empty dictionary when no valid positive probability exists"
+	)
+
+	var s1_chunk: Array[Dictionary] = [
+		{
+			"deme_id": "deme-ok",
+			"posture_criteria": {"open_harvest": "a", "patrol_fields": "b"},
+			"domestic_criteria": {"forage": "a", "intensify": "b"},
+			"criteria": {"none": "a", "trade:b": "b"}
+		},
+		{
+			"deme_id": "deme-bad",
+			"posture_criteria": {"open_harvest": "a", "patrol_fields": "b"},
+			"domestic_criteria": {"forage": "a", "intensify": "b"},
+			"criteria": {"none": "a", "trade:b": "b"}
+		},
+		{
+			"deme_id": "deme-solo",
+			"posture_criteria": {"open_harvest": "a"},
+			"domestic_criteria": {"forage": "a"},
+			"criteria": {"none": "a"}
+		}
+	]
+	r._assert(EvoOllamaClient.parse_systemone_response({}, s1_chunk).is_empty(), "parse_systemone_response rejects empty dict")
+	r._assert(EvoOllamaClient.parse_systemone_response({"answers": null}, s1_chunk).is_empty(), "parse_systemone_response rejects null answers")
+	r._assert(EvoOllamaClient.parse_systemone_response({"answers": ["bad"]}, s1_chunk).is_empty(), "parse_systemone_response rejects array answers")
+
+	var partial_s1 := EvoOllamaClient.parse_systemone_response({
+		"answers": {
+			"deme-ok__posture": {"probabilities": {"open_harvest": 0.7, "patrol_fields": 0.3}, "confidence": 0.8},
+			"deme-ok__domestic": {"probabilities": {"forage": 0.6, "intensify": 0.4}, "confidence": 0.75},
+			"deme-ok__decision": {"probabilities": {"none": 0.2, "trade:b": 0.8}, "confidence": 1.4},
+			"deme-bad__posture": null,
+			"deme-bad__domestic": {"probabilities": "not-a-dict"},
+			"deme-bad__decision": {"probabilities": {"none": null, "trade:b": []}},
+			"deme-solo__posture": {"probabilities": {"open_harvest": 1.0}},
+			"deme-solo__domestic": {"probabilities": {"forage": 1.0}, "confidence": "invalid"}
+		}
+	}, s1_chunk)
+	r._assert(
+		partial_s1.has("deme-ok")
+		and not partial_s1.has("deme-bad")
+		and partial_s1.has("deme-solo")
+		and is_equal_approx(float((partial_s1["deme-ok"] as Dictionary)["confidence"]), 1.0)
+		and is_equal_approx(float((partial_s1["deme-solo"] as Dictionary)["confidence"]), 0.5),
+		"parse_systemone_response keeps valid and solo demes while safely skipping malformed entries and clamping/defaulting confidence"
+	)
+
+	# 3. BUG-P1-16: NDJSON pull stream mid-disconnect failure & trailing-buffer parsing
+	var pull_disconnect := EvoOllamaRegistry.evaluate_pull_chunks(
+		["{\"status\":\"pulling manifest\"}\n{\"status\":\"downloading\",\"completed\":35,\"total\":100}\n"],
+		"gemma4:e4b-it-qat"
+	)
+	r._assert(
+		not bool(pull_disconnect["ok"])
+		and not bool(pull_disconnect["saw_success"])
+		and not bool(pull_disconnect["had_error"])
+		and is_equal_approx(float(pull_disconnect["percent"]), 35.0),
+		"NDJSON pull stream mid-disconnect at 35% without 'success' reports failure"
+	)
+
+	var pull_trailing_err := EvoOllamaRegistry.evaluate_pull_chunks(
+		["{\"status\":\"pulling manifest\"}\n{\"error\":\"pull model manifest: file does not exist\"}"],
+		"missing:latest"
+	)
+	r._assert(
+		not bool(pull_trailing_err["ok"])
+		and bool(pull_trailing_err["had_error"])
+		and str(pull_trailing_err["error_text"]).contains("file does not exist"),
+		"NDJSON pull stream parses trailing non-newline {\"error\": ...} chunk as failure"
+	)
+
+	var pull_trailing_ok := EvoOllamaRegistry.evaluate_pull_chunks(
+		["{\"status\":\"downloading\",\"completed\":100,\"total\":100}\n{\"status\":\"success\"}"],
+		"gemma4:e4b-it-qat"
+	)
+	r._assert(
+		bool(pull_trailing_ok["ok"])
+		and bool(pull_trailing_ok["saw_success"])
+		and is_equal_approx(float(pull_trailing_ok["percent"]), 100.0),
+		"NDJSON pull stream parses trailing non-newline {\"status\":\"success\"} chunk as success"
+	)
+
+	var pull_split := EvoOllamaRegistry.evaluate_pull_chunks(
+		["{\"status\":\"down", "loading\",\"completed\":50,\"total\":100}\n{\"status\":\"suc", "cess\"}\n"],
+		"gemma4:e4b-it-qat"
+	)
+	r._assert(
+		bool(pull_split["ok"]) and bool(pull_split["saw_success"]),
+		"NDJSON pull stream reassembles lines split across TCP chunks"
+	)
+
+	var pull_err_after_ok := EvoOllamaRegistry.evaluate_pull_chunks(
+		["{\"status\":\"success\"}\n{\"error\":\"disk full\"}"],
+		"gemma4:e4b-it-qat"
+	)
+	r._assert(
+		not bool(pull_err_after_ok["ok"]) and bool(pull_err_after_ok["had_error"]),
+		"NDJSON pull stream rejects stream when trailing error follows success"
+	)
+
+	# 4. BUG-P1-20 & Perf Rank #12: status_revision, probe_running & cached read-only snapshot
+	var st_launch := EvoOllamaClient.check_ollama_status(true)
+	var expected_keys: Array[String] = [
+		"probed", "connected", "cognitive_mode", "primary_ready", "secondary_ready",
+		"both_ready", "primary_tag", "secondary_tag", "chat_models", "decision_models",
+		"missing_models", "missing_commands", "status_revision", "probe_running"
+	]
+	var has_all_keys := true
+	for k in expected_keys:
+		if not st_launch.has(k):
+			has_all_keys = false
+			break
+	r._assert(has_all_keys, "check_ollama_status() preserves all 12 legacy keys plus status_revision and probe_running")
+	r._assert(bool(st_launch["probe_running"]), "check_ollama_status(true) immediately reports probe_running=true")
+
+	var wait_start_ms := Time.get_ticks_msec()
+	var st_done := EvoOllamaClient.check_ollama_status(false)
+	while bool(st_done["probe_running"]) and (Time.get_ticks_msec() - wait_start_ms) < 2500:
+		OS.delay_msec(5)
+		st_done = EvoOllamaClient.check_ollama_status(false)
+	r._assert(
+		bool(st_done["probed"])
+		and not bool(st_done["probe_running"])
+		and int(st_done["status_revision"]) > int(st_launch["status_revision"]),
+		"Completed status probe clears probe_running and increments status_revision monotonically (%d -> %d)" % [
+			int(st_launch["status_revision"]), int(st_done["status_revision"])
+		]
+	)
+	var st_cached := EvoOllamaClient.check_ollama_status(false)
+	r._assert(
+		is_same(st_done, st_cached) and st_cached.is_read_only(),
+		"check_ollama_status(false) returns cached read-only snapshot without deep-copying when unchanged"
+	)
+	var st_sync := EvoOllamaClient._probe_ollama_status_sync()
+	r._assert(
+		int(st_sync["status_revision"]) == int(st_done["status_revision"]) + 1
+		and not bool(st_sync["probe_running"]),
+		"_probe_ollama_status_sync() advances status_revision without clobbering probe_running"
+	)
+
+	# 5. BUG-P2-12: Upstream /api/tags without 'capabilities' accepts chat models & filters embedding models
+	var upstream_tags: Array = [
+		{"name": "llama3.2:latest"},
+		{"name": "gemma4:e4b-it-qat"},
+		{"name": "nomic-embed-text:latest"},
+		{"name": "bge-m3:latest"},
+		{"name": "mxbai-embed-large:latest"},
+		{"name": "all-minilm:latest"},
+		{"name": "bge-reranker-v2-m3:latest"},
+		{"bad_key": "ignored"},
+		"not-a-dict"
+	]
+	var upstream_chat := EvoOllamaClient.filter_chat_models_from_tags(upstream_tags)
+	var upstream_dec := EvoOllamaClient.filter_decision_models_from_tags(upstream_tags)
+	var expected_upstream_chat: Array[String] = ["gemma4:e4b-it-qat", "llama3.2:latest"]
+	r._assert(
+		upstream_chat == expected_upstream_chat and upstream_dec.is_empty(),
+		"Upstream /api/tags without capabilities includes chat models in preferred order, filters embedding models, and keeps decision filter strict"
+	)
+
+	var cap_tags: Array = [
+		{"name": "gemma4:e4b-it-qat", "capabilities": ["completion"]},
+		{"name": "tev1:4b", "capabilities": ["decision"]},
+		{"name": "custom-vec:latest", "capabilities": ["embedding"]}
+	]
+	var expected_cap_chat: Array[String] = ["gemma4:e4b-it-qat"]
+	var expected_cap_dec: Array[String] = ["tev1:4b"]
+	r._assert(
+		EvoOllamaClient.filter_chat_models_from_tags(cap_tags) == expected_cap_chat
+		and EvoOllamaClient.filter_decision_models_from_tags(cap_tags) == expected_cap_dec,
+		"/api/tags entries with explicit capabilities filter strictly by completion vs decision"
+	)
+
+	# 6. BUG-P2-10: Mode captured per job at enqueue time survives immediate cognitive_mode switch
+	var prev_mode := EvoUserSettings.cognitive_mode
+	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_CHAT_JSON
+	var stamped_jobs := EvoOllamaClient.prepare_queued_jobs([
+		{"deme_id": "deme-mode-a", "preferred_tag": "gemma4:e4b-it-qat"}
+	])
+	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_SYSTEMONE_BATCHED
+	var pools := {
+		"chat_models": ["gemma4:e4b-it-qat"],
+		"decision_models": ["tev1:4b"]
+	}
+	r._assert(
+		str(stamped_jobs[0]["mode"]) == EvoUserSettings.MODE_CHAT_JSON
+		and EvoOllamaClient._resolve_ollama_model_for_tag(
+			str(stamped_jobs[0]["preferred_tag"]),
+			pools,
+			str(stamped_jobs[0]["mode"]),
+			str(stamped_jobs[0]["active_primary"]),
+			str(stamped_jobs[0]["active_secondary"]),
+			1 if bool(stamped_jobs[0]["dual_model_duel"]) else 0
+		) == "gemma4:e4b-it-qat",
+		"prepare_queued_jobs captures cognitive_mode per job so worker resolution ignores subsequent global mode switches"
+	)
+	EvoUserSettings.cognitive_mode = prev_mode
 	EvoOllamaClient.clear_cache()
 
 
