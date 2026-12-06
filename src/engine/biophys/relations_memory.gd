@@ -171,7 +171,9 @@ static func _record_rejected_proposal(state: EvoTypes.WorldState, pair_key: Stri
 	remember(proposer, state, "%s declined your %s proposal." % [responder.name, kind])
 	add_social_memory(proposer, state, "%s declined your %s proposal." % [responder.name, kind])
 	add_social_memory(responder, state, "You declined %s's %s proposal." % [proposer.name, kind])
-	EvoTypes.push_event(state, "proposal_rejected", responder.hex_id, proposer.hex_id, responder.id, proposer.id, 0.0, 0)
+	var from_hex := EvoSettlementPhase.closest_urban_hex_to(responder, proposer, state)
+	var to_hex := EvoSettlementPhase.closest_urban_hex_to(proposer, responder, state)
+	EvoTypes.push_event(state, "proposal_rejected", from_hex, to_hex, responder.id, proposer.id, 0.0, 0, {"proposal_kind": kind, "casus_belli": false})
 	var params := {"actor": responder.name, "target": proposer.name, "kind": kind, "hex": responder.hex_id}
 	EvoSettlementPhase.chronicle(
 		state,
@@ -204,7 +206,9 @@ static func _refuse_tribute(state: EvoTypes.WorldState, pair_key: String, rel: E
 	remember(target, state, "You refused %s's tribute demand." % demander.name)
 	add_social_memory(demander, state, "%s defied your tribute demand (+casus belli for 2t)." % target.name)
 	add_social_memory(target, state, "You defied %s's tribute demand (feud ignited)." % demander.name)
-	EvoTypes.push_event(state, "proposal_rejected", target.hex_id, demander.hex_id, target.id, demander.id, rel.proposal_amount, 0)
+	var from_hex := EvoSettlementPhase.closest_urban_hex_to(target, demander, state)
+	var to_hex := EvoSettlementPhase.closest_urban_hex_to(demander, target, state)
+	EvoTypes.push_event(state, "proposal_rejected", from_hex, to_hex, target.id, demander.id, rel.proposal_amount, 0, {"proposal_kind": "tribute", "casus_belli": true})
 	var params := {"actor": target.name, "target": demander.name, "kind": "tribute", "hex": target.hex_id}
 	EvoSettlementPhase.chronicle(
 		state,
@@ -243,13 +247,13 @@ static func trust_word(trust: float) -> String:
 	return "hostile"
 
 
-static func reputation_word(reputation: float) -> String:
+static func reputation_word(reputation: float, lang: String = "en") -> String:
 	if reputation >= 0.3:
-		return "generous and reliable"
+		return EvoI18n.t(lang, "reputation.generous_reliable")
 	if reputation >= 0.1:
-		return "reliable"
+		return EvoI18n.t(lang, "reputation.reliable")
 	if reputation > -0.15:
-		return "unremarkable"
+		return EvoI18n.t(lang, "reputation.unremarkable")
 	if reputation > -0.4:
-		return "aggressive"
-	return "treacherous"
+		return EvoI18n.t(lang, "reputation.aggressive")
+	return EvoI18n.t(lang, "reputation.treacherous")

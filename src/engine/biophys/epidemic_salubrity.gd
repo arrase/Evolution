@@ -141,11 +141,14 @@ static func _run_epidemic_phase(
 			target_deme.infection_turns = 2
 			EvoRelations.remember(target_deme, state, "Epidemic spread from %s (%d people died)." % [source_deme.name, spread_loss])
 			EvoRelations.add_social_memory(target_deme, state, "Epidemic spread from %s (-%d people)." % [source_deme.name, spread_loss])
+			var from_hex := EvoSettlementPhase.closest_urban_hex_to(source_deme, target_deme, state)
+			var to_hex := EvoSettlementPhase.closest_urban_hex_to(target_deme, source_deme, state)
+			EvoSettlementPhase.push_flow(state, source_deme, target_deme, "epidemic", 0.75)
 			EvoTypes.push_event(
 				state,
 				"epidemic_spread",
-				source_deme.hex_id,
-				target_deme.hex_id,
+				from_hex,
+				to_hex,
 				source_deme.id,
 				target_deme.id,
 				target_deme.salubrity,
@@ -154,7 +157,7 @@ static func _run_epidemic_phase(
 			var sp_params := {
 				"deme": target_deme.name,
 				"source": source_deme.name,
-				"hex": target_deme.hex_id,
+				"hex": to_hex,
 				"casualties": str(spread_loss)
 			}
 			var sp_entry := EvoTypes.ChronicleEntry.new()
@@ -163,10 +166,10 @@ static func _run_epidemic_phase(
 			sp_entry.event_type = "epidemic_spread"
 			sp_entry.title = EvoI18n.t(lang, "chronicle_epidemic_spread_title", sp_params)
 			sp_entry.causal_explanation = EvoI18n.t(lang, "chronicle_epidemic_spread_desc", sp_params)
-			sp_entry.hex_id = source_deme.hex_id
-			sp_entry.target_hex_id = target_deme.hex_id
-			sp_entry.deme_id = target_deme.id
-			sp_entry.target_deme_id = source_deme.id
+			sp_entry.hex_id = from_hex
+			sp_entry.target_hex_id = to_hex
+			sp_entry.deme_id = source_deme.id
+			sp_entry.target_deme_id = target_deme.id
 			sp_entry.actor_name = source_deme.name
 			sp_entry.target_name = target_deme.name
 			sp_entry.lineage_id = target_deme.lineage_id

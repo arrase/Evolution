@@ -53,8 +53,10 @@ static func _collect_vassal_tithes(state: EvoTypes.WorldState) -> void:
 		rel.adjust_grievance(vassal.id, 0.08)
 		EvoRelations.remember(vassal, state, "Paid %d food vassal tithe to %s (%d turns left)." % [int(tithe), overlord.name, rel.vassal_turns])
 		EvoRelations.remember(overlord, state, "Collected %d food vassal tithe from %s." % [int(tithe), vassal.name])
+		var from_hex := EvoSettlementPhase.closest_urban_hex_to(vassal, overlord, state)
+		var to_hex := EvoSettlementPhase.closest_urban_hex_to(overlord, vassal, state)
 		EvoSettlementPhase.push_flow(state, vassal, overlord, "tribute", 0.55)
-		EvoTypes.push_event(state, "tribute", vassal.hex_id, overlord.hex_id, vassal.id, overlord.id, tithe, 0)
+		EvoTypes.push_event(state, "tribute", from_hex, to_hex, vassal.id, overlord.id, tithe, 0)
 
 
 static func resolve(state: EvoTypes.WorldState, lang: String, income_by_deme: Dictionary = {}) -> void:
@@ -113,8 +115,10 @@ static func _aid(deme: EvoTypes.Deme, other: EvoTypes.Deme, state: EvoTypes.Worl
 	EvoRelations.remember(other, state, "%s gave you %d food%s." % [deme.name, int(amount), rescue_tag])
 	EvoRelations.add_social_memory(deme, state, "Sent %d food in aid to %s%s." % [int(amount), other.name, rescue_tag])
 	EvoRelations.add_social_memory(other, state, "%s saved/aided you with %d food (you owe a favor)." % [deme.name, int(amount)])
+	var from_hex := EvoSettlementPhase.closest_urban_hex_to(deme, other, state)
+	var to_hex := EvoSettlementPhase.closest_urban_hex_to(other, deme, state)
 	EvoSettlementPhase.push_flow(state, deme, other, "cooperate", 0.75 if rescue else 0.6)
-	EvoTypes.push_event(state, "aid", deme.hex_id, other.hex_id, deme.id, other.id, amount, 0)
+	EvoTypes.push_event(state, "aid", from_hex, to_hex, deme.id, other.id, amount, 0, {"is_rescue": rescue})
 	var params := {"actor": deme.name, "target": other.name, "amount": str(int(amount)), "hex": other.hex_id}
 	EvoSettlementPhase.chronicle(
 		state,
@@ -166,7 +170,9 @@ static func _offer(
 	EvoRelations.remember(deme, state, "You proposed %s to %s%s." % [label, other.name, EvoRelations.posture_tag(deme)])
 	EvoRelations.add_social_memory(other, state, "%s proposed %s to you." % [deme.name, label])
 	var ev_type := "offer_union" if kind == "union" else "offer_pact"
-	EvoTypes.push_event(state, ev_type, deme.hex_id, other.hex_id, deme.id, other.id, 0.0, 0)
+	var from_hex := EvoSettlementPhase.closest_urban_hex_to(deme, other, state)
+	var to_hex := EvoSettlementPhase.closest_urban_hex_to(other, deme, state)
+	EvoTypes.push_event(state, ev_type, from_hex, to_hex, deme.id, other.id, 0.0, 0)
 	var params := {"deme_a": deme.name, "deme_b": other.name, "hex_a": deme.hex_id, "hex_b": other.hex_id}
 	EvoSettlementPhase.chronicle(
 		state,
@@ -195,7 +201,9 @@ static func _form_pact(deme: EvoTypes.Deme, other: EvoTypes.Deme, state: EvoType
 	EvoRelations.remember(other, state, "%s sealed an alliance with you." % deme.name)
 	EvoRelations.add_social_memory(deme, state, "Sealed an alliance pact with %s." % other.name)
 	EvoRelations.add_social_memory(other, state, "Sealed an alliance pact with %s." % deme.name)
-	EvoTypes.push_event(state, "pact", deme.hex_id, other.hex_id, deme.id, other.id, 1.0, 0)
+	var from_hex := EvoSettlementPhase.closest_urban_hex_to(deme, other, state)
+	var to_hex := EvoSettlementPhase.closest_urban_hex_to(other, deme, state)
+	EvoTypes.push_event(state, "pact", from_hex, to_hex, deme.id, other.id, 1.0, 0)
 	var params := {"deme_a": deme.name, "deme_b": other.name, "hex": "%s <-> %s" % [deme.hex_id, other.hex_id]}
 	EvoSettlementPhase.chronicle(
 		state,
@@ -225,7 +233,9 @@ static func _break_pact(deme: EvoTypes.Deme, other: EvoTypes.Deme, state: EvoTyp
 	EvoRelations.remember(other, state, "%s formally dissolved your alliance pact (2-turn truce)." % deme.name)
 	EvoRelations.add_social_memory(deme, state, "Formally ended alliance pact with %s." % other.name)
 	EvoRelations.add_social_memory(other, state, "%s ended your alliance pact peacefully." % deme.name)
-	EvoTypes.push_event(state, "break_pact", deme.hex_id, other.hex_id, deme.id, other.id, 0.0, 0)
+	var from_hex := EvoSettlementPhase.closest_urban_hex_to(deme, other, state)
+	var to_hex := EvoSettlementPhase.closest_urban_hex_to(other, deme, state)
+	EvoTypes.push_event(state, "break_pact", from_hex, to_hex, deme.id, other.id, 0.0, 0)
 	var params := {"actor": deme.name, "target": other.name, "hex": deme.hex_id}
 	EvoSettlementPhase.chronicle(
 		state,
@@ -254,7 +264,9 @@ static func _demand_tribute(deme: EvoTypes.Deme, other: EvoTypes.Deme, state: Ev
 	EvoRelations.remember(deme, state, "You demanded %d food tribute from %s%s." % [int(amount), other.name, EvoRelations.posture_tag(deme)])
 	EvoRelations.remember(other, state, "%s demanded %d food tribute from you." % [deme.name, int(amount)])
 	EvoRelations.add_social_memory(other, state, "%s demanded %d food tribute (or face war)." % [deme.name, int(amount)])
-	EvoTypes.push_event(state, "demand_tribute", deme.hex_id, other.hex_id, deme.id, other.id, amount, 0)
+	var from_hex := EvoSettlementPhase.closest_urban_hex_to(deme, other, state)
+	var to_hex := EvoSettlementPhase.closest_urban_hex_to(other, deme, state)
+	EvoTypes.push_event(state, "demand_tribute", from_hex, to_hex, deme.id, other.id, amount, 0)
 	var params := {"demander": deme.name, "target": other.name, "amount": str(int(amount)), "hex": other.hex_id}
 	EvoSettlementPhase.chronicle(
 		state,
@@ -291,9 +303,11 @@ static func _pay_tribute(deme: EvoTypes.Deme, other: EvoTypes.Deme, state: EvoTy
 	EvoRelations.remember(other, state, "%s paid you %d food and swore %d-turn vassalage." % [deme.name, int(amount), EvoPayoffs.VASSAL_TURNS])
 	EvoRelations.add_social_memory(deme, state, "Forced to pay %d tribute and serve as %s's vassal (%dt, grievance rising)." % [int(amount), other.name, EvoPayoffs.VASSAL_TURNS])
 	EvoRelations.add_social_memory(other, state, "%s submitted as your tributary vassal (+%d food, %dt)." % [deme.name, int(amount), EvoPayoffs.VASSAL_TURNS])
+	var from_hex := EvoSettlementPhase.closest_urban_hex_to(deme, other, state)
+	var to_hex := EvoSettlementPhase.closest_urban_hex_to(other, deme, state)
 	EvoSettlementPhase.push_flow(state, deme, other, "tribute", 0.75)
-	EvoTypes.push_event(state, "tribute", deme.hex_id, other.hex_id, deme.id, other.id, amount, 0)
-	EvoTypes.push_event(state, "vassal", deme.hex_id, other.hex_id, deme.id, other.id, float(EvoPayoffs.VASSAL_TURNS), 0)
+	EvoTypes.push_event(state, "tribute", from_hex, to_hex, deme.id, other.id, amount, 0)
+	EvoTypes.push_event(state, "vassal", from_hex, to_hex, deme.id, other.id, float(EvoPayoffs.VASSAL_TURNS), 0)
 	var trib_params := {"raider": other.name, "victim": deme.name, "loot": str(int(amount)), "hex": deme.hex_id}
 	EvoSettlementPhase.chronicle(
 		state,

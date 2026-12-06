@@ -7,7 +7,7 @@ const COST_ADJUST_CAPACITY: int = 10
 const COST_ADJUST_SEA_LEVEL: int = 25
 
 
-static func _deliver_envoys(state: EvoTypes.WorldState) -> void:
+static func _deliver_envoys(state: EvoTypes.WorldState) -> Array[Dictionary]:
 	for d: EvoTypes.Deme in state.demes.values():
 		var fresh: Array[Dictionary] = []
 		for msg in d.inbox:
@@ -15,6 +15,7 @@ static func _deliver_envoys(state: EvoTypes.WorldState) -> void:
 				fresh.append(msg)
 		d.inbox = fresh
 
+	var delivered: Array[Dictionary] = []
 	for d: EvoTypes.Deme in state.demes.values():
 		var text := d.last_envoy_sent.strip_edges()
 		if text == "":
@@ -33,17 +34,55 @@ static func _deliver_envoys(state: EvoTypes.WorldState) -> void:
 		})
 		if target.inbox.size() > 4:
 			target.inbox.resize(4)
+		delivered.append({
+			"from_deme": d.id,
+			"to_deme": target.id,
+			"from_hex": EvoSettlementPhase.closest_urban_hex_to(d, target, state),
+			"to_hex": EvoSettlementPhase.closest_urban_hex_to(target, d, state),
+			"actor_name": d.name,
+			"target_name": target.name,
+			"envoy": text,
+			"reason": d.last_reason
+		})
+	return delivered
 
 
-static func _annotate_turn_events_and_snapshot(state: EvoTypes.WorldState) -> void:
+static func _annotate_turn_events_and_snapshot(state: EvoTypes.WorldState, delivered_envoys: Array[Dictionary] = []) -> void:
+	var delivered_by_pair: Dictionary = {}
+	for msg in delivered_envoys:
+		delivered_by_pair["%s>%s" % [str(msg["from_deme"]), str(msg["to_deme"])]] = msg
+
+	var carried_envoy_pairs: Dictionary = {}
 	for ev in state.turn_events:
 		var fid := str(ev["from_deme"])
+		var tid := str(ev["to_deme"])
+		var pair_tag := "%s>%s" % [fid, tid]
 		if state.demes.has(fid):
 			var actor: EvoTypes.Deme = state.demes[fid]
 			if actor.last_reason != "":
 				ev["reason"] = actor.last_reason
-			if actor.last_envoy_sent != "" and str(ev["to_deme"]) == str(actor.chosen_action["target"]):
+			if actor.last_envoy_sent != "" and tid == str(actor.chosen_action["target"]):
 				ev["envoy"] = actor.last_envoy_sent
+				carried_envoy_pairs[pair_tag] = true
+		elif delivered_by_pair.has(pair_tag):
+			ev["envoy"] = str((delivered_by_pair[pair_tag] as Dictionary)["envoy"])
+			carried_envoy_pairs[pair_tag] = true
+
+	for msg in delivered_envoys:
+		var fid := str(msg["from_deme"])
+		var tid := str(msg["to_deme"])
+		var pair_tag := "%s>%s" % [fid, tid]
+		if carried_envoy_pairs.has(pair_tag):
+			continue
+		carried_envoy_pairs[pair_tag] = true
+		var meta := {
+			"envoy": str(msg["envoy"]),
+			"actor_name": str(msg["actor_name"]),
+			"target_name": str(msg["target_name"])
+		}
+		if str(msg["reason"]) != "":
+			meta["reason"] = str(msg["reason"])
+		EvoTypes.push_event(state, "envoy", str(msg["from_hex"]), str(msg["to_hex"]), fid, tid, 0.0, 0, meta)
 
 	state.last_turn_events = []
 	for ev in state.turn_events:
@@ -59,10 +98,10 @@ static func advance_generation(state: EvoTypes.WorldState, lang: String = "es") 
 	EvoDecisionModel.apply_completed_live_results(state, lang, -1)
 	EvoDecisionModel.finalize_turn_decisions(state)
 	EvoEnvPhase.run_environmental_phase(state, lang)
-	_deliver_envoys(state)
+	var delivered_envoys := _deliver_envoys(state)
 	EvoBiophysPhase.run_biophysical_phase(state, lang)
 	EvoMilestonePhase.run_milestone_phase(state, lang)
-	_annotate_turn_events_and_snapshot(state)
+	_annotate_turn_events_and_snapshot(state, delivered_envoys)
 	EvoTypes.record_turn_stats(state)
 	EvoDecisionModel.evaluate_all_demes(state, lang, true)
 

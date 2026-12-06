@@ -112,7 +112,7 @@ static func _advance_weather_cycle(state: EvoTypes.WorldState, lang: String) -> 
 			entry.causal_explanation = EvoI18n.t(lang, "chronicle_weather_desc", params)
 			entry.hex_id = "0,0"
 			state.chronicle.append(entry)
-			EvoTypes.push_event(state, "weather", "0,0", "0,0", "", "", float(state.weather_turns_left), 0)
+			EvoTypes.push_event(state, "weather", "0,0", "0,0", "", "", float(state.weather_turns_left), 0, {"weather_phase": state.weather_phase})
 			if state.weather_phase in ["drought", "frost"]:
 				for d: EvoTypes.Deme in state.demes.values():
 					EvoRelations.add_social_memory(d, state, "A %s phase began (%d turns)." % [state.weather_phase.replace("_", " "), state.weather_turns_left])
@@ -293,6 +293,7 @@ static func resolve_submerged_demes(state: EvoTypes.WorldState, lang: String = "
 			flow.from_deme_id = deme.id
 			flow.to_deme_id = deme.id
 			state.active_flows.append(flow)
+			EvoTypes.push_event(state, "refugee_flight", origin_hex, best_cell.id, deme.id, "", float(deme.population), 0)
 		else:
 			EvoRuralHinterland._release_all_deme_rural_hexes(state, deme.id)
 			EvoTypes.push_event(state, "extinction", origin_hex, origin_hex, deme.id, "", 0.0, deme.population)

@@ -43,18 +43,23 @@ static func harvest(state: EvoTypes.WorldState, lang: String, hostile_pairs: Dic
 			deme.last_outcome = "Your trade partner is gone."
 			continue
 		var pk := EvoTypes.make_pair_key(deme.id, other.id)
+		var from_hex := EvoSettlementPhase.closest_urban_hex_to(deme, other, state)
+		var to_hex := EvoSettlementPhase.closest_urban_hex_to(other, deme, state)
 		if hostile_pairs.has(pk):
 			deme.last_outcome = "Trade with %s failed: hostilities broke out." % other.name
 			EvoRelations.remember(deme, state, "Trade with %s collapsed amid hostilities." % other.name)
 			EvoRelations.add_social_memory(deme, state, "Trade with %s collapsed when fighting erupted." % other.name)
+			EvoTypes.push_event(state, "trade_blocked", from_hex, to_hex, deme.id, other.id, 0.0, 0, {"cause": "hostilities"})
 			continue
 		var reciprocated := str(other.chosen_action["key"]) == "trade:" + deme.id
 		var existing_rel := EvoTypes.get_relation(state, deme.id, other.id)
 		if not reciprocated and existing_rel.trust < EvoPayoffs.UNILATERAL_TRADE_MIN_TRUST:
 			deme.last_outcome = "%s refused your traders due to low trust." % other.name
 			EvoRelations.remember(deme, state, "%s turned away your traders (low trust)." % other.name)
+			EvoTypes.push_event(state, "trade_blocked", from_hex, to_hex, deme.id, other.id, 0.0, 0, {"cause": "low_trust"})
 			continue
 		var gain := EvoPayoffs.trade_gain(deme, other, state) if reciprocated else EvoPayoffs.unreciprocated_trade_gain(deme, other, state)
+		var tariff := 0.0
 		trade_gain_by_deme[deme.id] = float(trade_gain_by_deme.get(deme.id, 0.0)) + gain
 		var rel := EvoRelations.record(state, deme, other, 0.12 if reciprocated else 0.08, "%s traded with %s" % [deme.name, other.name])
 		if not trade_counted_pairs.has(pk):
@@ -87,7 +92,7 @@ static func harvest(state: EvoTypes.WorldState, lang: String, hostile_pairs: Dic
 						tr_title, tr_desc, deme.hex_id, deme, other.hex_id, other, deme.last_reason
 					)
 		else:
-			var tariff := EvoPayoffs.passive_trade_tariff(gain)
+			tariff = EvoPayoffs.passive_trade_tariff(gain)
 			trade_gain_by_deme[other.id] = float(trade_gain_by_deme.get(other.id, 0.0)) + tariff
 			deme.last_outcome = "You traded with %s (+%d food)." % [other.name, int(gain)]
 			EvoRelations.remember(deme, state, "You traded with %s (+%d food)%s." % [other.name, int(gain), ptag])
@@ -106,7 +111,7 @@ static func harvest(state: EvoTypes.WorldState, lang: String, hostile_pairs: Dic
 					state, "chronicle-trade-%d-%s-%s" % [state.generation, deme.id, other.id], "trade",
 					ut_title, ut_desc, deme.hex_id, deme, other.hex_id, other, deme.last_reason
 				)
-		EvoTypes.push_event(state, "trade", deme.hex_id, other.hex_id, deme.id, other.id, gain, 0)
+		EvoTypes.push_event(state, "trade", from_hex, to_hex, deme.id, other.id, gain, 0, {"mutual": reciprocated, "tariff": tariff})
 	for did in trade_gain_by_deme.keys():
 		income_by_deme[did] = float(income_by_deme[did]) + float(trade_gain_by_deme[did])
 
@@ -179,6 +184,7 @@ static func _degrade_land(
 		entry.actor_name = deme.name
 		entry.lineage_id = deme.lineage_id
 		state.chronicle.append(entry)
+		EvoTypes.push_event(state, "tragedy_of_commons", cell.id, cell.id, deme.id, "", snappedf(cell.carrying_capacity / maxf(1.0, cell.carrying_capacity_max), 0.0001), 0)
 
 
 static func invest(state: EvoTypes.WorldState, lang: String) -> void:

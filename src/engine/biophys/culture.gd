@@ -37,7 +37,10 @@ static func diffuse(donor: EvoTypes.Deme, receiver: EvoTypes.Deme, state: EvoTyp
 		if not can_acquire_trait(receiver, tid, state.traits_catalog) or cohesion < tdef.vector.transmission_threshold:
 			continue
 		receiver.cultural_trait_ids.append(tid)
-		EvoTypes.push_event(state, "symbiosis", donor.hex_id, receiver.hex_id, donor.id, receiver.id, 1.0, 0)
+		var from_hex := EvoSettlementPhase.closest_urban_hex_to(donor, receiver, state)
+		var to_hex := EvoSettlementPhase.closest_urban_hex_to(receiver, donor, state)
+		EvoSettlementPhase.push_flow(state, donor, receiver, "symbiosis", 0.7)
+		EvoTypes.push_event(state, "symbiosis", from_hex, to_hex, donor.id, receiver.id, 1.0, 0, {"trait_id": tid})
 		var tname := EvoI18n.trait_name(lang, tdef)
 		var is_en := lang == "en"
 		var entry := EvoTypes.ChronicleEntry.new()

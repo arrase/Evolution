@@ -344,6 +344,26 @@ static func ally_support_share(a_id: String, b_id: String, state: EvoTypes.World
 	return clampf(0.10 + 0.25 * rel.trust, 0.10, 0.35)
 
 
+static func combat_allies(
+	supported: EvoTypes.Deme,
+	excluded_id: String,
+	anchor_deme: EvoTypes.Deme,
+	state: EvoTypes.WorldState
+) -> Array[Dictionary]:
+	var allies: Array[Dictionary] = []
+	for other: EvoTypes.Deme in state.demes.values():
+		if other.id == supported.id or other.id == excluded_id or other.population <= 0:
+			continue
+		var share := ally_support_share(supported.id, other.id, state)
+		if share <= 0.0:
+			continue
+		var d_anchor := min_urban_distance(other, anchor_deme, state)
+		if d_anchor <= 2:
+			var power := share * hop_efficiency(d_anchor) * float(other.population) * cohesion_multiplier(other, state)
+			allies.append({"deme": other, "power": power})
+	return allies
+
+
 static func flanking_support(
 	attacker: EvoTypes.Deme,
 	defender: EvoTypes.Deme,
@@ -351,15 +371,8 @@ static func flanking_support(
 	state: EvoTypes.WorldState
 ) -> float:
 	var bonus := 0.0
-	for other: EvoTypes.Deme in state.demes.values():
-		if other.id == attacker.id or other.id == defender.id or other.population <= 0:
-			continue
-		var share := ally_support_share(attacker.id, other.id, state)
-		if share <= 0.0:
-			continue
-		var d_def := min_urban_distance(other, defender, state)
-		if d_def <= 2:
-			bonus += share * hop_efficiency(d_def) * float(other.population) * cohesion_multiplier(other, state)
+	for item in combat_allies(attacker, defender.id, defender, state):
+		bonus += float(item["power"])
 	return bonus
 
 
@@ -381,15 +394,8 @@ static func defense_power(
 	var power := float(defender.population) * mobilized_share * cohesion_multiplier(defender, state) * (1.0 + wall_bonus)
 	if not with_allies:
 		return power
-	for other: EvoTypes.Deme in state.demes.values():
-		if other.id == defender.id or other.id == attacker_id or other.population <= 0:
-			continue
-		var share := ally_support_share(defender.id, other.id, state)
-		if share <= 0.0:
-			continue
-		var d_def := min_urban_distance(other, defender, state)
-		if d_def <= 2:
-			power += share * hop_efficiency(d_def) * float(other.population) * cohesion_multiplier(other, state)
+	for item in combat_allies(defender, attacker_id, defender, state):
+		power += float(item["power"])
 	return power
 
 

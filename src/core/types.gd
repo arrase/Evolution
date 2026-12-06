@@ -40,8 +40,8 @@ const EVENT_TYPES: Array[String] = [
 	"pact", "break_pact", "betrayal", "raid", "raid_repelled", "tribute", "vassal", "revolt", "pillage",
 	"war", "war_repelled", "siege", "fortify", "walled_union",
 	"absorption", "colonize", "offer_pact", "offer_union", "demand_tribute", "proposal_rejected",
-	"aid", "trade", "epidemic", "epidemic_spread",
-	"epidemic_recovered", "famine", "extinction", "weather",
+	"aid", "trade", "trade_blocked", "ally_support", "refugee_flight", "city_split", "envoy",
+	"epidemic", "epidemic_spread", "epidemic_recovered", "famine", "tragedy_of_commons", "extinction", "weather",
 	"allopatric_speciation", "cultural_innovation", "baldwin_trait", "cultural_schism", "symbiosis"
 ]
 
@@ -820,7 +820,7 @@ class ChronicleEntry extends RefCounted:
 class HexEdgeFlow extends RefCounted:
 	var from_hex_id: String = "0,0"
 	var to_hex_id: String = "0,0"
-	var flow_type: String = "migration" # "migration" | "exchange" | "dispute" | "merge" | "war" | "raid" | "pact" | "betrayal"
+	var flow_type: String = "migration" # "migration" | "exchange" | "cooperate" | "pact" | "tribute" | "raid" | "raid_repelled" | "betrayal" | "war" | "siege" | "merge" | "epidemic" | "symbiosis"
 	var intensity: float = 0.5
 	var from_deme_id: String = ""
 	var to_deme_id: String = ""
@@ -1072,22 +1072,33 @@ static func push_event(
 	from_deme: String,
 	to_deme: String = "",
 	magnitude: float = 0.0,
-	casualties: int = 0
+	casualties: int = 0,
+	meta: Dictionary = {}
 ) -> void:
 	var actor_color := ""
+	var actor_name := ""
+	var target_name := ""
 	if state.demes.has(from_deme):
 		var d: Deme = state.demes[from_deme]
 		actor_color = (state.strategies_catalog[d.strategy_id] as StrategyDef).color if state.strategies_catalog.has(d.strategy_id) else d.color
-	state.turn_events.append({
+		actor_name = d.name
+	if to_deme != "" and state.demes.has(to_deme):
+		target_name = (state.demes[to_deme] as Deme).name
+	var ev := {
 		"type": type,
 		"from_hex": from_hex,
 		"to_hex": to_hex if to_hex != "" else from_hex,
 		"from_deme": from_deme,
 		"to_deme": to_deme,
+		"actor_name": actor_name,
+		"target_name": target_name,
 		"actor_color": actor_color,
 		"magnitude": magnitude,
 		"casualties": casualties
-	})
+	}
+	for k in meta.keys():
+		ev[k] = meta[k]
+	state.turn_events.append(ev)
 
 
 static func urban_perimeter_hex_ids(deme: Deme, state: WorldState) -> Array[String]:

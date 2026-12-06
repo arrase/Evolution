@@ -88,6 +88,22 @@ static func _posture_phrase(posture: String) -> String:
 	return "unprotected fields"
 
 
+static func _emit_ally_support(
+	state: EvoTypes.WorldState,
+	attacker: EvoTypes.Deme,
+	defender: EvoTypes.Deme,
+	combat_hex: String
+) -> void:
+	for entry in EvoPayoffs.combat_allies(attacker, defender.id, defender, state):
+		var ally: EvoTypes.Deme = entry["deme"]
+		var ally_hex := EvoSettlementPhase.closest_urban_hex_to(ally, defender, state)
+		EvoTypes.push_event(state, "ally_support", ally_hex, combat_hex, ally.id, defender.id, roundf(float(entry["power"])), 0, {"role": "flank", "supported_deme": attacker.id})
+	for entry in EvoPayoffs.combat_allies(defender, attacker.id, defender, state):
+		var ally: EvoTypes.Deme = entry["deme"]
+		var ally_hex := EvoSettlementPhase.closest_urban_hex_to(ally, defender, state)
+		EvoTypes.push_event(state, "ally_support", ally_hex, combat_hex, ally.id, defender.id, roundf(float(entry["power"])), 0, {"role": "defend", "supported_deme": defender.id})
+
+
 static func _revolt(
 	vassal: EvoTypes.Deme,
 	overlord: EvoTypes.Deme,
@@ -125,8 +141,12 @@ static func _revolt(
 	EvoCulture.evolve_ethos(vassal, "communal", 0.03)
 	EvoRelations.remember(vassal, state, "You revolted against overlord %s (-%d pop)." % [overlord.name, a_loss])
 	EvoRelations.remember(overlord, state, "Vassal %s revolted against you (-%d pop)." % [vassal.name, d_loss])
+	var from_hex := EvoSettlementPhase.closest_urban_hex_to(vassal, overlord, state)
+	var to_hex := EvoSettlementPhase.closest_urban_hex_to(overlord, vassal, state)
+	if not (overlord.defense_tier >= 3 and EvoPayoffs.closest_defender_field(vassal, overlord, state) == null):
+		_emit_ally_support(state, vassal, overlord, to_hex)
 	EvoSettlementPhase.push_flow(state, vassal, overlord, "war", 0.9)
-	EvoTypes.push_event(state, "revolt", vassal.hex_id, overlord.hex_id, vassal.id, overlord.id, loot, a_loss + d_loss)
+	EvoTypes.push_event(state, "revolt", from_hex, to_hex, vassal.id, overlord.id, loot, a_loss + d_loss, {"won": won})
 	var params := {"actor": vassal.name, "target": overlord.name, "hex": overlord.hex_id}
 	EvoSettlementPhase.chronicle(
 		state,
@@ -166,12 +186,18 @@ static func _raid(
 	var d_loss := mini(defender.population, int(odds["defender_loss_win"]) if won else int(odds["defender_loss_lose"]))
 	attacker.population -= a_loss
 	defender.population -= d_loss
-	var target_hex := defender.hex_id
+	var origin_hex := EvoSettlementPhase.closest_urban_hex_to(attacker, defender, state)
+	var target_hex := EvoSettlementPhase.closest_urban_hex_to(defender, attacker, state)
+	var border_field := EvoPayoffs.closest_defender_field(attacker, defender, state) if border_only else null
+	if border_only and border_field != null:
+		target_hex = border_field.id
+	if not surprise and not (defender.defense_tier >= 3 and border_field == null):
+		_emit_ally_support(state, attacker, defender, target_hex)
 	var ptag := EvoRelations.posture_tag(attacker)
 	if won:
 		var granary_loot := 0.0 if border_only else minf(float(odds["granary_loot"]), defender.energy_reserves)
 		defender.energy_reserves = maxf(0.0, defender.energy_reserves - granary_loot)
-		var field_res := _pillage_field(attacker, defender, state, surprise, p_win)
+		var field_res := _pillage_field(attacker, defender, state, surprise, p_win, origin_hex)
 		var field_hex := str(field_res["hex_id"])
 		var scorched := bool(field_res["scorched"])
 		if border_only and field_hex != "":
@@ -229,7 +255,7 @@ static func _raid(
 	if won:
 		var event_type := "betrayal" if surprise else "raid"
 		EvoSettlementPhase.push_flow(state, attacker, defender, event_type, 1.0 if surprise else clampf(loot / 32.0, 0.5, 1.0))
-		EvoTypes.push_event(state, event_type, attacker.hex_id, target_hex, attacker.id, defender.id, loot, a_loss + d_loss)
+		EvoTypes.push_event(state, event_type, origin_hex, target_hex, attacker.id, defender.id, loot, a_loss + d_loss)
 		var params := {"raider": attacker.name, "betrayer": attacker.name, "victim": defender.name, "loot": str(int(loot)), "hex": target_hex}
 		EvoSettlementPhase.chronicle(
 			state,
@@ -238,16 +264,17 @@ static func _raid(
 			lang,
 			"chronicle_" + event_type,
 			params,
-			attacker.hex_id,
+			origin_hex,
 			attacker,
 			target_hex,
 			defender,
 			attacker.last_reason
 		)
 	else:
+		var repel_meta := {"surprise": true} if surprise else {}
 		EvoSettlementPhase.push_flow(state, attacker, defender, "raid_repelled", 0.75)
-		EvoTypes.push_event(state, "raid_repelled", attacker.hex_id, defender.hex_id, attacker.id, defender.id, 0.0, a_loss + d_loss)
-		var repel_params := {"raider": attacker.name, "defender": defender.name, "casualties": str(a_loss + d_loss), "hex": defender.hex_id}
+		EvoTypes.push_event(state, "raid_repelled", origin_hex, target_hex, attacker.id, defender.id, 0.0, a_loss + d_loss, repel_meta)
+		var repel_params := {"raider": attacker.name, "defender": defender.name, "casualties": str(a_loss + d_loss), "hex": target_hex}
 		EvoSettlementPhase.chronicle(
 			state,
 			"chronicle-raid-repel-%d-%s-%s" % [state.generation, defender.id, attacker.id],
@@ -255,9 +282,9 @@ static func _raid(
 			lang,
 			"chronicle_raid_repelled",
 			repel_params,
-			defender.hex_id,
+			target_hex,
 			defender,
-			attacker.hex_id,
+			origin_hex,
 			attacker,
 			attacker.last_reason
 		)
@@ -268,7 +295,8 @@ static func _pillage_field(
 	defender: EvoTypes.Deme,
 	state: EvoTypes.WorldState,
 	surprise: bool,
-	p_win: float
+	p_win: float,
+	origin_hex: String = ""
 ) -> Dictionary:
 	var field := EvoPayoffs.closest_defender_field(attacker, defender, state)
 	if field == null:
@@ -285,7 +313,8 @@ static func _pillage_field(
 		field.land_use = "wild"
 		field.ruin_turns = 3
 		field.has_ruins = true
-		EvoTypes.push_event(state, "pillage", attacker.hex_id, field.id, attacker.id, defender.id, plunder, 0)
+		var from_hex := origin_hex if origin_hex != "" else attacker.hex_id
+		EvoTypes.push_event(state, "pillage", from_hex, field.id, attacker.id, defender.id, plunder, 0)
 	return {"plunder": plunder, "scorched": scorched, "hex_id": field.id}
 
 
@@ -322,7 +351,7 @@ static func _conquer(attacker: EvoTypes.Deme, defender: EvoTypes.Deme, rel: EvoT
 		EvoRelations.add_social_memory(attacker, state, "Laid siege to %s's walls at (%s)." % [defender.name, target_hex])
 		EvoRelations.add_social_memory(defender, state, "UNDER SIEGE by %s at (%s)! Walls weakened." % [attacker.name, target_hex])
 		EvoSettlementPhase.push_flow(state, attacker, defender, "siege", 0.95)
-		EvoTypes.push_event(state, "siege", origin_hex, target_hex, attacker.id, defender.id, float(defender.defense_tier), siege_a_loss + siege_d_loss)
+		EvoTypes.push_event(state, "siege", origin_hex, target_hex, attacker.id, defender.id, float(defender.defense_tier), siege_a_loss + siege_d_loss, {"siege_stage": "start"})
 		var siege_params := {"actor": attacker.name, "target": defender.name, "hex": target_hex}
 		EvoSettlementPhase.chronicle(
 			state,
@@ -346,6 +375,7 @@ static func _conquer(attacker: EvoTypes.Deme, defender: EvoTypes.Deme, rel: EvoT
 	rel.adjust_grievance(defender.id, 0.50)
 	EvoRelations.adjust_reputation(attacker, 0.0 if provoked else -0.15)
 	_warn_allies(attacker, defender, state)
+	_emit_ally_support(state, attacker, defender, target_hex)
 	attacker.population -= troops
 
 	if state.rng.randf() < float(odds["p_win"]):
@@ -411,7 +441,7 @@ static func _conquer(attacker: EvoTypes.Deme, defender: EvoTypes.Deme, rel: EvoT
 	EvoTypes.push_event(state, "war_repelled", origin_hex, target_hex, attacker.id, defender.id, 0.0, lost + d_lost)
 	if defender.defense_tier >= 1:
 		EvoSettlementPhase.push_flow(state, attacker, defender, "siege", 0.9)
-		EvoTypes.push_event(state, "siege", origin_hex, target_hex, attacker.id, defender.id, float(defender.defense_tier), d_lost)
+		EvoTypes.push_event(state, "siege", origin_hex, target_hex, attacker.id, defender.id, float(defender.defense_tier), d_lost, {"siege_stage": "assault_repelled"})
 		EvoSettlementPhase.chronicle(
 			state,
 			"chronicle-siege-%d-%s-%s" % [state.generation, defender.id, attacker.id],

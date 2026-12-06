@@ -222,6 +222,7 @@ static func occupy_conquered_hex(
 			defender.hex_id = refuge.id
 			defender.urban_hex_ids = [refuge.id]
 			_push_flow(state, target_cell.id, refuge.id, "migration", 0.5, defender.id, defender.id)
+			EvoTypes.push_event(state, "refugee_flight", target_cell.id, refuge.id, defender.id, attacker.id, float(defender.population), 0)
 		else:
 			absorbed = defender.population / 3
 			defender.population = 0
@@ -368,11 +369,12 @@ static func unite(
 					field.owner_deme_id = ""
 					field.land_use = "wild"
 
+		var joiner_id := joiner.id
 		_merge_traits_and_relations(host, joiner, state)
-		state.demes.erase(joiner.id)
+		state.demes.erase(joiner_id)
 		mark_lineage_if_extinct(state, joiner_lineage)
 
-		EvoTypes.push_event(state, "walled_union", joiner_hex, host_hex, host.id, host.id, float(host.urban_hex_ids.size()), 0)
+		EvoTypes.push_event(state, "walled_union", joiner_hex, host_hex, host.id, joiner_id, float(host.urban_hex_ids.size()), 0, {"target_name": joiner_name})
 		_push_flow(state, joiner_hex, host_hex, "merge", 0.9, host.id, host.id)
 		host.last_outcome = "You fused walls with %s into a %d-hex city (%d people)." % [joiner_name, host.urban_hex_ids.size(), host.population]
 		EvoRelations.remember(host, state, "Fused permanently with %s into a %d-hex walled city (%d people)." % [joiner_name, host.urban_hex_ids.size(), host.population])
@@ -436,7 +438,7 @@ static func merge_into(
 	state.demes.erase(joiner.id)
 	mark_lineage_if_extinct(state, joiner_lineage)
 
-	EvoTypes.push_event(state, "absorption", joiner_cell.id, host_cell.id, host.id, joiner.id, float(joiner_pop), 0)
+	EvoTypes.push_event(state, "absorption", joiner_cell.id, host_cell.id, host.id, joiner.id, float(joiner_pop), 0, {"target_name": joiner_name})
 	_push_flow(state, joiner_cell.id, host_cell.id, "merge", 0.85, host.id, host.id)
 	host.last_outcome = "%s united into your city (%d people)." % [joiner_name, host.population]
 	EvoRelations.remember(host, state, "%s joined your settlement (%d people)." % [joiner_name, host.population])
@@ -595,6 +597,7 @@ static func revalidate_walled_unions(state: EvoTypes.WorldState) -> void:
 			rel.opinion_a_to_b = 0.6
 			rel.opinion_b_to_a = 0.6
 			rel.sync_trust()
+			EvoTypes.push_event(state, "city_split", d.hex_id, det_cell.id, d.id, sister.id, float(split_pop), 0)
 
 
 static func _push_flow(state: EvoTypes.WorldState, from_hex: String, to_hex: String, flow_type: String, intensity: float, from_deme: String, to_deme: String) -> void:
