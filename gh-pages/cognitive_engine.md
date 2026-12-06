@@ -1,6 +1,9 @@
 # Cognitive Agency & Ollama Engine
 
-Rather than scripting settlement behavior through brittle rule trees or removed heuristic scorers, **Evolution** delegates strategic reasoning to local Ollama models equipped with the **`decision`** capability via `POST /v1/systemone`. Each living settlement receives an individualized, quantitative world briefing and answers **three** independent probability distributions simultaneously: its **rural defense posture**, its **domestic focus**, and its **external generational action**.
+Rather than scripting settlement behavior through brittle rule trees or hidden heuristic scorers, **Evolution** delegates strategic reasoning to local Ollama models across **two selectable cognitive modes** managed by [`EvoUserSettings`](https://github.com/arrase/Evolution/blob/main/src/core/user_settings.gd) and [`EvoOllamaClient`](https://github.com/arrase/Evolution/blob/main/src/engine/cognitive/ollama_client.gd):
+
+1. **Structured JSON Mode (`chat_json` — Default)**: Sends a KV-cache-optimized prompt to `POST /api/chat` with strict JSON schema `enum` constraints, returning coordinated `posture`, `domestic`, and `action` choices together with natural-language **`reason`**, diplomatic **`envoy`** dispatches, and multi-turn **`plan`** continuity.
+2. **Ultra-Fast Batched Mode (`systemone_batched` — Optional)**: Batches up to `4` settlements per `POST /v1/systemone` call using models with the `"decision"` capability, applying flat per-option Boltzmann sharpening ($T = 0.45$) and deterministic RNG sampling.
 
 ---
 
@@ -11,140 +14,178 @@ sequenceDiagram
     participant Turn as "EvoTurnEngine"
     participant DM as "EvoDecisionModel"
     participant Agency as "EvoActionMenu / Forecast / SituationReport"
-    participant Client as "EvoOllamaClient"
-    participant Ollama as "Local Ollama (/v1/systemone)"
+    participant Client as "EvoOllamaClient (1 Serialized Worker)"
+    participant Ollama as "Local Ollama (/api/chat or /v1/systemone)"
 
     Turn->>DM: evaluate_all_demes(state, lang, async=true)
-    DM->>Agency: prepare_deme_menu(deme, state)
-    Agency-->>DM: {briefing, posture_*, domestic_*, instructions, criteria}
-    DM->>Client: enqueue_jobs(jobs) [MAX 4 global, 2/model]
-    loop WorkerThreadPool Async Dispatch
-        Client->>Ollama: POST /v1/systemone (state + questions.posture, domestic & decision)
-        Ollama-->>Client: {answers: {posture: {...}, domestic: {...}, decision: {...}}}
-        Client->>DM: _results_by_deme[deme_id] = result
+    DM->>Agency: prepare_deme_menu(deme, state, contact_entry, mode)
+    Agency-->>DM: {chat_user_prompt, chat_schema | briefing, criteria, is_isolated_solitaire}
+    alt Isolated Solitaire (action=["none"], no contacts/inbox/siege, <=2 domestic)
+        DM->>Agency: apply_solitaire_decision(deme, state) [skips Ollama]
+    else Active Inference Job
+        DM->>Client: enqueue_jobs(sorted by preferred_tag, strategy_id, deme_id)
+        loop Single Serialized Worker (Grouped by Model Tag)
+            alt chat_json (Default)
+                Client->>Ollama: POST /api/chat (static system prompt + compact user turn + JSON schema)
+                Ollama-->>Client: {posture, domestic, action, reason, envoy, plan}
+            else systemone_batched (Optional, <=4 demes/call)
+                Client->>Ollama: POST /v1/systemone (shared world state + <deme>__posture/domestic/decision)
+                Ollama-->>Client: {answers: {<deme>__posture, __domestic, __decision}}
+            end
+            Client->>DM: _results_by_deme[deme_id] = entry
+        end
     end
-    Note over DM: Immediate UI Preview: apply_completed_live_results() -> argmax without touching state.rng
+    Note over DM: Live UI Preview: apply_completed_live_results() -> direct JSON or argmax (no state.rng)
     Turn->>DM: finalize_turn_decisions() before next turn executes
-    DM->>Agency: sample_turn_decisions(deme, state.rng) [sorted deme_id, T = 0.45]
+    DM->>Agency: sample_turn_decisions(deme, state.rng) [chat_json preserved; systemone sampled at T=0.45]
 ```
 
-### Zero Heuristic Blending
+![Mind & Cognitive Inspector](assets/img/screenshot_inspector_mind.png)
 
-When a simulation turns over without a model response (or while waiting on async completion), `prepare_deme_menu()` initializes uniform priors across feasible options (`1 / N`), `defense_posture = "open_harvest"`, `domestic_action = "forage"`, and `chosen_action = menu[0]` (open proposal response or `"none"`)—there is **zero fallback heuristic scorer** and **zero artificial mathematical override**.
+### Dual Cognitive Mode Comparison
+
+| Aspect | Structured JSON (`chat_json`, **Default**) | Batched Decision (`systemone_batched`, Optional) |
+| :--- | :--- | :--- |
+| **Endpoint** | `POST /api/chat` (`stream: false`, `think: false`, `keep_alive: "30m"`) | `POST /v1/systemone` (`keep_alive: "30m"`, no `options`) |
+| **Capability Filter** | `"completion"` (`PREFERRED_CHAT_MODELS`) | `"decision"` (`PREFERRED_DECISION_MODELS`) |
+| **Default Model** | **`gemma4:e4b-it-qat`** (`ornith-1.5:9b`, `gemma4:12b-it-qat`, `ornith:9b`, `gemma4:e2b`) | **`tev1:4b`** (`d3:4b`, `d3:9b`, `nimble:9b`, `nimble:latest`) |
+| **Batching / Caching** | 1 deme/call with ~700-token immutable `CHAT_SYSTEM_PROMPT` (`> n_batch=512`) + `< 512`-token user turn for 100% KV-cache prefix reuse | Up to **`SYSTEMONE_BATCH_DEMES = 4`** demes/call sharing `EvoSituationReport.build_shared_world_state()` |
+| **Inference Options** | Fixed `CHAT_OPTIONS`: `{"num_ctx": 4096, "temperature": 0.55, "num_predict": 192}` | None (server/model defaults) |
+| **Narrative Fields** | LLM-authored **`reason`**, **`envoy`** (delivered to recipient `inbox`), and **`plan`** (persisted in `deme.current_plan`) | Deterministic `synthesize_deterministic_reason()`, empty `last_envoy_sent` |
+| **Commit Semantics** | `_peaked_distribution(..., 0.85)`, `confidence = 0.88`; preserved directly without re-sampling | Flat per-option sharpening ($T = 0.45$); UI preview via argmax, turn commit via `state.rng` |
+
+### Zero Heuristic Blending & Solitaire Bypass
+
+When a turn advances before an async response arrives, `prepare_deme_menu()` initializes uniform priors (`1 / N`), `defense_posture = "open_harvest"`, `domestic_action = dom_menu[0]`, and `chosen_action = menu[0]`—there is **zero fallback heuristic scorer** and **zero artificial mathematical override**.
+
+The sole deliberate optimization is the **Solitaire Bypass** (`EvoActionPolicy.apply_solitaire_decision()`): when a settlement is completely isolated (`action_keys == ["none"]`, zero contacts, empty `inbox`, `under_siege_turns == 0`) and only has `<= 2` domestic choices (`forage` / `intensify`), `EvoDecisionModel` skips Ollama inference cleanly and picks `open_harvest`, `none`, and `intensify` if `reserves + forage_inc < need * 1.15` else `forage`.
 
 ---
 
 ## 2. Feasible Action Menus & Spatial Contact (`EvoActionMenu`)
 
-For each living deme, `EvoActionMenu` (`src/engine/agency/action_menu.gd`) separates internal economy from external geopolitics:
+For each living settlement, [`EvoActionMenu`](https://github.com/arrase/Evolution/blob/main/src/engine/agency/action_menu.gd) builds decoupled domestic and external action menus using `MAX_NEIGHBORS = 4`, `MAX_SETTLE_OPTIONS = 3` (capped to `2` when contacts exist), `MAX_OPTIONS = 18`, and `MAX_EMERGENT_CULTURAL = 3`.
 
-### Domestic Menu (`build_domestic()`)
+### Defense Postures (3) & Domestic Menu (4)
 
-Returns `["forage", "intensify"]`, plus optional investments when eligible:
-- `forage` (`+5%` urban harvest bonus, `+1%` urban $K$ recovery)
-- `intensify` (`+45%` urban harvest yield, `-7%` urban carrying capacity)
-- `fortify` (when `defense_tier < 3` and `EvoPayoffs.can_fortify()` clears pop/food/hex resource gates)
-- `innovate` (when `EvoPayoffs.can_innovate()` verifies cultural capacity, `< 3` emergent cultural traits, and `energy_reserves >= 16.0`)
+- **Defense Postures**: `open_harvest`, `patrol_fields`, `mobilized_garrison`.
+- **Domestic Menu (`build_domestic`)**: Always includes `forage` (`+5%` urban harvest, `+1%` urban $K$ recovery) and `intensify` (`+45%` urban harvest, `-7%` urban $K$), plus:
+  - `fortify` (when `defense_tier < 3` and `EvoPayoffs.can_fortify()` clears pop/food/hex resource gates)
+  - `innovate` (when `EvoPayoffs.can_innovate()` confirms cultural capacity, `< 3` emergent cultural traits, and `energy_reserves >= 16.0`)
 
-### External Menu (`build()`)
+### External Menu (`build_with_targets`, 15 Action Types)
 
-Generates up to **`MAX_OPTIONS = 18`** discrete choices in deterministic order:
+Generates up to **`MAX_OPTIONS = 18`** discrete choices combining open responses, local autonomy/colonization, and balanced per-neighbor tracks:
 
 1. **Open Proposal Responses**: `accept_pact`, `accept_union` (at `min_urban_distance == 1`), and `pay_tribute`.
-2. **Baseline Local Autonomy**: `"none"` (keep to yourselves; always present).
-3. **Colonization Corridors (`settle`, up to `MAX_SETTLE_OPTIONS = 3`)**:
-   - Runs BFS across friendly (`self`, active pacts, peaceful kin) passable hexes (`ocean` excluded; `high_mountain` and `altitude <= 0.88` gated by `spatial_mobility >= 0.45`, else `altitude <= 0.85`).
-   - Corridor depth extends to **`3` hops** when `spatial_mobility >= 0.45`, else **`2` hops**.
-   - Targets wild unowned hexes (or own rural fields when `population >= 155`, plus overflow onto own perimeter fields when `population >= 260`), scored with `+120` frontier bridge bonus once `settle_min_pop()` and `settle_min_reserves()` are met.
-4. **Social & Neighbor Actions (up to `MAX_NEIGHBORS = 5` contact demes, interleaved round-robin)**:
-   - **Generation-0 Isolation**: All three presets (`preset-rift-savanna`, `preset-darwin-archipelago`, `preset-finite-island`) start **1v1 (`1` founding community per strategy on `91`-hex `map_radius = 5` maps)** spaced beyond urban adjacency and rural border contact, keeping Generation 0 free of premature Turn-0 diplomacy or raids (`contact_demes` is empty; communities start with `"none"` plus `"settle"` when an `r-strategy` founder meets `pop >= 65`) until they grow, claim fields, or colonize into contact.
-   - **Social contact (`has_social_contact`)**: requires **urban adjacency** (`passable_hop_distance <= 1`) OR **shared territorial borders** (`has_territorial_contact`: a settlement's urban perimeter touches the other's owned rural field, or their cultivated rural fields touch). Unclaimed `<= 2`-hop wilderness does **not** establish social or military contact.
-   - **Active Allies (`pact_turns > 0`)**: `trade`, `aid` (when `reserves >= 35.0` and partner reserves `< 85%` storage cap), `unite` (when `min_urban_distance == 1`, `pact_turns >= 3`, no pending proposal, and combined `urban_hex_ids <= MAX_URBAN_HEXES = 3` or absorption applies), and `betray` (`population >= 35`).
-   - **Non-Allied Contacts**: `trade` & `aid` (when `feud_turns == 0`), `offer_pact` (allowed even during active feuds as a peace treaty offer when no proposal is pending), `raid` (`population >= 35` and `defense_tier < 3` or border field exists), `conquer` (`can_reach_for_conquest`: requires `has_social_contact` **and** `passable_hop_distance <= 2`, `population >= 65`, post-campaign home pop `>= 25`), and `demand_tribute` (`target.energy_reserves >= 18`, `raid_odds["p_win"] >= 0.28`, no truce/proposal).
-   - Distance-3 territorial contact (`has_territorial_contact` with `min_urban_distance > 2`) unlocks diplomacy, `demand_tribute`, and border-only `raid` without unlocking urban `conquer` or `unite`.
+2. **Baseline Autonomy & Colonization (`none`, `settle`)**:
+   - `"none"` is always included.
+   - `settle:<hex>` offers up to `MAX_SETTLE_OPTIONS = 3` targets (reduced to `2` when social contacts exist) via friendly-corridor BFS (`2` hops baseline, `3` hops when `spatial_mobility >= 0.45`; `high_mountain` and `altitude <= 0.88` gated by `spatial_mobility >= 0.45`, else `altitude <= 0.85`). Targets wild unowned hexes (or own fields at `pop >= 155`, overflow onto own perimeter at `pop >= 260`) with `+120` frontier bridge bonus and `+80` allied-city bonus.
+3. **Social & Neighbor Actions (up to `MAX_NEIGHBORS = 4` salient contacts)**:
+   - **Immediate Gen-0 Contact**: All four presets (`map_radius = 5`, `91` hexes) spawn founders at passable distance `2`, granting immediate Turn-0 social contact.
+   - **Social Contact (`has_social_contact`)**: **`passable_hop_distance <= 2` OR `has_territorial_contact`** (a settlement's urban perimeter touches another's rural field, or their cultivated fields touch).
+   - **Conquest Reach (`can_reach_for_conquest`)**: **`min_urban_distance <= 1`** (and passable) **OR** (**`has_territorial_contact` AND `passable_hop_distance <= 2`**).
+   - **Per-Relationship Legality**:
+     - **Vassal of Neighbor**: `revolt` (`pop >= 30`), plus `trade`/`aid` when not feuding and `trust >= -0.15`.
+     - **Active Pact Ally (`pact_turns > 0`)**: `trade`, `aid` (`reserves >= 35.0`, partner `< 85%` cap), `unite` (`min_urban_distance == 1`, `pact_turns >= 3`, `trust >= 0.35`, no pending proposal), `break_pact` (peaceful dissolution), and `betray` (`pop >= 35`).
+     - **Non-Allied Contact**: `trade` & `aid` (`feud_turns == 0` and `trust >= -0.15`), `offer_pact` (not overlord, no pending proposal, and `feud_turns > 0 or trust >= 0.0`), `raid` (`pop >= 35`, no truce/overlord, walls `< 3` or border field exists), `conquer` (`can_reach_for_conquest`, `pop >= 65`, post-campaign home pop `>= 25`), and `demand_tribute` (`target_reserves >= 18`, `raid_odds["p_win"] >= 0.28`, no truce/proposal/overlord).
+   - **Balanced Diplomatic vs. Martial Interleaving**: Each contact's options are split into separate `dip_tracks` and `mil_tracks` so neither category can ever be truncated by `MAX_OPTIONS = 18`. Settlements with `ethos["martial"] > 0.25` interleave martial tracks first; all others interleave diplomatic tracks first (Pass 1 guarantees one primary + one secondary option per salient contact; Pass 2 deepens top contacts across both tracks).
 
 ---
 
-## 3. Situation Report, Ethos Directives & Counterfactual Forecasts
+## 3. Purified Situation Reports & Counterfactual Forecasts
 
-### Objective Situation Briefing (`EvoSituationReport`)
+[`EvoSituationReport`](https://github.com/arrase/Evolution/blob/main/src/engine/agency/situation_report.gd) and [`EvoOutcomeForecast`](https://github.com/arrase/Evolution/blob/main/src/engine/agency/outcome_forecast.gd) keep prompts strictly **purified**—containing **zero raw biophysical float dumps** and **zero brittle `if/then` rule heuristics**. Every report follows a **stable-to-volatile ordering** for optimal LLM attention and KV-cache locality:
 
-`EvoSituationReport.build_with_corridors()` formats a structured natural-language telemetry snapshot (`briefing` $\to$ `payload["state"]`):
+1. **Stable Identity Block**: Settlement name, tier, biome, culture, `StrategyDef.doctrine`, 3-axis living **Ethos** (`martial`, `mercantile`, `communal`), and plain-English active trait summaries.
+2. **Semi-Stable Continuity Block**: Persistent **`CURRENT PLAN`** (`deme.current_plan`), episodic **`SOCIAL MEMORY`** (up to `10` entries in full briefing / `5` in compact chat briefing), and incoming **`DIPLOMATIC INBOX`** (up to `4` messages in full / `3` in compact).
+3. **Volatile Turn State**: Generation, season, telegraphed weather (`weather_phase`, `weather_turns_left`, `next_weather_phase`), population, reserves, food turns/spoilage, land $K\%$, fields/quota, wall tier, salubrity/epidemic/siege alerts, horizons/ready thresholds, reputation & lineage balance, salient neighbors (asymmetric `opinion`, `grievance`, `favor`, `trade_count`, `CASUS BELLI`, `UNDER SIEGE`), regional radar (`3–4` hexes), colonization corridors, and pending proposals.
 
-- **Deme identity & geography**: Settlement name, district coordinates, biome/season, population, reserves (plus surplus spoilage warning above `1.6 * food_need`), net energy delta, cultivated field count/quota, wall tier, current `domestic_action`, `defense_posture`, and salubrity/epidemic timers.
-- **`Active traits` & `Horizons`**: Plain-English trait notes, fortify readiness/requirements, settle thresholds, pending union countdown, `innovation_counter` (`16` food cost), and glacial inundation countdown if `glacial_sea_level_cycle` is enabled.
-- **`Neighbors & borders:` & `Regional radar (3-4 hexes):`**: Passable perimeter tiles (with `scorched ruins` countdowns and field ownership), up to `MAX_NEIGHBORS + 2` social contacts, plus a regional radar summary of non-contact settlements within `<= 4` hexes.
-- **Episodic & Diplomatic Context**: `Colonization corridors`, `Pending proposals`, `Your last action`, and up to **`12` recent episodic memory lines** (`Recent history:`).
+Three formatters serve the two cognitive modes:
 
-### Pure Ethos Directives & Quantified Criteria
-
-- **Strategy & Trait Directives (`EvoActionPolicy.build_instructions()`)**: Combines `StrategyDef.doctrine`, `StrategyDef.description`, `_biophysical_profile()`, and pure ethos/identity `TRAIT_DIRECTIVES` (without brittle `if/then` numeric rules). `build_posture_instructions()` and `build_domestic_instructions()` frame posture and domestic choices cleanly.
-- **Neutral Posture Criteria (`EvoOutcomeForecast.describe_postures_with_threats()`)**: Reports neutral quantitative harvest yields (`100% / 90% / 78%`), militia mobilization (`22% / 42% / 65%`), crop shields (`0% / 50% / 80%`), and unallied/feud counts.
-- **Domestic & External Criteria (`describe_domestic_menu()`, `describe_menu()`)**: Pre-computes exact `EvoPayoffs` deltas—including the `16` food cost of `innovate`, mutual vs. unilateral trade and `25%` passive recipient tariff, `raid_odds`, `conquest_odds`, and `walled_union` vs. `absorption` outcomes.
+- **`build_chat_briefing()` + `describe_menu_compact()`**: Ultra-compact user turn (`< 512` tokens) paired with the immutable `CHAT_SYSTEM_PROMPT` for `/api/chat`.
+- **`build_with_corridors()` + `describe_menu()`**: Detailed single-deme snapshot and full counterfactual forecasts (used for Inspector tooltips and single-deme `/v1/systemone` payloads).
+- **`build_shared_world_state()`**: Compact multi-settlement world + relations header shared across up to `4` demes in a single batched `/v1/systemone` call.
 
 ---
 
-## 4. Three-Question `/v1/systemone` Wire Protocol
+## 4. Wire Protocols, Settings & Serialized Single Worker
 
-[`EvoOllamaClient`](https://github.com/arrase/Evolution/blob/main/src/engine/cognitive/ollama_client.gd) submits a single JSON payload per deme directly to `/v1/systemone` using `WorkerThreadPool`:
+![Cognitive Engine Settings Popover](assets/img/screenshot_settings_popover.png)
+
+### Structured JSON Protocol (`POST /api/chat` — Default)
+
+`EvoOllamaClient.build_chat_payload()` pairs the ~700-token immutable `EvoActionPolicy.CHAT_SYSTEM_PROMPT` (`> n_batch=512`) with the compact user turn and a dynamic JSON Schema constraining `posture`, `domestic`, and `action` to legal option keys:
 
 ```json
 {
-  "model": "d3:4b",
+  "model": "gemma4:e4b-it-qat",
   "keep_alive": "30m",
-  "state": "<EvoSituationReport briefing string>",
+  "stream": false,
+  "think": false,
+  "format": {
+    "type": "object",
+    "properties": {
+      "posture": { "type": "string", "enum": ["open_harvest", "patrol_fields", "mobilized_garrison"] },
+      "domestic": { "type": "string", "enum": ["forage", "intensify", "fortify", "innovate"] },
+      "action": { "type": "string", "enum": ["none", "settle:0,-1", "trade:deme-rift-east", "offer_pact:deme-rift-east"] },
+      "reason": { "type": "string" },
+      "envoy": { "type": "string" },
+      "plan": { "type": "string" }
+    },
+    "required": ["posture", "domestic", "action", "reason", "envoy", "plan"]
+  },
+  "options": { "num_ctx": 4096, "temperature": 0.55, "num_predict": 192 },
+  "messages": [
+    { "role": "system", "content": "<Immutable CHAT_SYSTEM_PROMPT (~700 tokens)>" },
+    { "role": "user", "content": "<build_chat_briefing()>\nPOSTURE: ...\nACTIONS: <describe_menu_compact()>" }
+  ]
+}
+```
+
+Returned text fields are sanitized cleanly (`reason` trimmed to `16` words, `plan` to `18` words and saved in `deme.current_plan`, `envoy` to `16` words and cleared whenever the action does not target another living settlement or outputs a placeholder such as `"none"`).
+
+### Batched Decision Protocol (`POST /v1/systemone` — Optional)
+
+`EvoOllamaClient.build_batched_systemone_payload()` packs up to **`SYSTEMONE_BATCH_DEMES = 4`** demes sharing one model tag into a single HTTP call with namespaced keys (`<deme_id>__posture`, `<deme_id>__domestic`, `<deme_id>__decision`):
+
+```json
+{
+  "model": "tev1:4b",
+  "keep_alive": "30m",
+  "state": "<EvoSituationReport.build_shared_world_state()>",
   "questions": {
-    "posture": {
-      "type": "choice",
-      "instructions": "<Doctrine + posture trade-off guidance>",
-      "criteria": {
-        "open_harvest": "Open harvest (100% harvest: ~128 food...)",
-        "patrol_fields": "Patrol fields (90% harvest: ~115 food...)",
-        "mobilized_garrison": "Mobilized garrison (78% harvest: ~100 food...)"
-      }
-    },
-    "domestic": {
-      "type": "choice",
-      "instructions": "<Doctrine + domestic priority guidance>",
-      "criteria": {
-        "forage": "Forage carefully...",
-        "intensify": "Overexploit the land...",
-        "fortify": "Build a palisade...",
-        "innovate": "Experiment with new techniques..."
-      }
-    },
-    "decision": {
-      "type": "choice",
-      "instructions": "<Doctrine + ethos trait directives + biophysical profile>",
-      "criteria": {
-        "none": "Keep to yourselves...",
-        "settle:0,-1": "...",
-        "trade:deme-east": "..."
-      }
-    }
+    "deme-rift-west__posture": { "type": "choice", "instructions": "...", "criteria": { "open_harvest": "...", "patrol_fields": "...", "mobilized_garrison": "..." } },
+    "deme-rift-west__domestic": { "type": "choice", "instructions": "...", "criteria": { "forage": "...", "intensify": "..." } },
+    "deme-rift-west__decision": { "type": "choice", "instructions": "...", "criteria": { "none": "...", "trade:deme-rift-east": "..." } }
   }
 }
 ```
 
-### Model Configuration & Key Implementation Details
+### Model Configuration, Startup Discovery & Single-Worker Execution
 
-- **No legacy `options` or `num_ctx` overrides**: Context size is managed cleanly by the loaded Ollama model and `/v1/systemone` defaults (`settings.json` stores strictly `primary_model` and `secondary_model`).
-- **Two-Model Strategy Assignment (`EvoDecisionModel.resolve_model_for_slot()`)**:
-  - **Faction Slot `"A"`** routes to **`primary_model`** (default **`d3:4b`**).
-  - **Faction Slot `"B"`** routes to **`secondary_model`** (default **`tev1:4b`**).
-  - `/api/tags` startup discovery filters for models declaring `"decision"` in `capabilities`, warning via an interactive modal (`POST /api/pull`) if required models are absent.
-- **Thread-Pool Concurrency & Epoch Isolation**: `WorkerThreadPool` runs up to **`MAX_CONCURRENT_JOBS = 4`** total HTTP workers with **`MAX_CONCURRENT_PER_MODEL = 2`**, isolating stale runs via `_cache_epoch` (`clear_cache()`).
+- **Single-Pinned Default & Opt-In Dual-Model Duel (`EvoUserSettings`)**:
+  - `dual_model_duel = false` by default: **all** faction slots (`A`/`B`/`C`/`D`) share ONE active model (`primary_model` in `chat_json`, `systemone_model` in `systemone_batched`), maximizing Ollama KV-cache reuse and eliminating VRAM swaps.
+  - Enabling `dual_model_duel = true` routes Faction Slot `B` to `secondary_model` (default `tev1:4b`).
+  - `~/.config/Evolution/settings.json` persists **`6` keys**: `cognitive_mode`, `primary_model`, `systemone_model`, `secondary_model`, `dual_model_duel`, and `show_intentions_overlay`.
+- **Startup Discovery (`/api/tags`)**: Probes installed models for both `"completion"` (`chat_json`) and `"decision"` (`systemone_batched`) capabilities, sorting by `PREFERRED_CHAT_MODELS` / `PREFERRED_DECISION_MODELS`. If a configured tag is absent, the client automatically selects an available model from the active pool (or offers one-click `POST /api/pull` downloads when no compatible model is installed).
+- **Serialized Single Worker (`EvoOllamaClient`)**:
+  - Replaces the legacy 4-thread pool with a **single serialized `WorkerThreadPool` worker (`_worker_task_id`)** so local GPUs never thrash VRAM or evict KV caches under concurrent requests.
+  - `EvoDecisionModel.evaluate_all_demes()` sorts pending jobs by **`(preferred_tag, strategy_id, deme_id)`** for KV-cache prefix locality.
+  - The worker groups jobs strictly by resolved model tag (never interleaving two models within a batch) and alternates model order across turns via **`_ping_pong_flip`** when `dual_model_duel` is enabled.
+  - Uses **`_cache_epoch`** for instant stale-run cancellation on reset/step, with `STATUS_TIMEOUT_MS = 1500`, `EVAL_TIMEOUT_MS = 60000`, and `PULL_STALL_TIMEOUT_MS = 60000`.
 
 ---
 
-## 5. Category-Level Power-Temperature Sampling
+## 5. Probability Shaping & Authoritative Turn Commit
 
-Once `/v1/systemone` returns all three answer maps (`posture`, `domestic`, `decision`), `EvoActionPolicy._sharpen_and_normalize()` applies **category-level** power sharpening with **`TEMPERATURE = 0.45`**:
+[`EvoActionPolicy`](https://github.com/arrase/Evolution/blob/main/src/engine/agency/action_policy.gd) handles preview and turn commitment cleanly for both cognitive modes:
 
-1. **Category Aggregation**: Groups option keys by action category $c = \text{parse\_key}(k)[\text{"type"}]$ and computes category mass $S_c = \sum_{k \in c} P(k)$.
-2. **Category Sharpening & Intra-Category Split**:
-   $$W_c = S_c^{1 / 0.45}, \qquad P'(k) = \frac{W_c}{\sum_{c'} W_{c'}} \cdot \frac{P(k)^{1 / 0.45}}{\sum_{j \in c} P(j)^{1 / 0.45}}$$
-   Singleton options still sharpen cleanly upward (e.g., `0.55` vs. `0.45` sharpens `> 0.55`), while multi-target social actions (e.g., `trade:b`, `trade:c`, `trade:d` at `0.15` each vs. `none` at `0.25`) combine at the category level (`0.45` vs. `0.25`) instead of being diluted below `"none"`.
-3. **Preview vs. Commit**:
-   - **Non-mutating UI Preview (`apply_live_result()`)**: Immediately computes `_argmax_key()` across `chosen_action`, `domestic_action`, and `defense_posture` without touching `state.rng`.
-   - **Authoritative Turn Commit (`sample_turn_decisions()`)**: At the start of `advance_generation()`, `EvoDecisionModel.finalize_turn_decisions()` sorts living `deme_id` keys lexicographically and samples `defense_posture`, `domestic_action`, and `chosen_action` using `state.rng`.
+1. **Structured JSON Mode (`chat_json`)**:
+   - `apply_live_result()` validates the returned `posture`, `domestic`, and `action` keys against the legal menu, builds `_peaked_distribution(chosen_key, keys, 0.85)` for UI visualization, sets `last_confidence = 0.88`, and stores `last_reason`, `current_plan`, and `last_envoy_sent`.
+   - `sample_turn_decisions()` returns immediately for `chat_json`, preserving the LLM's coherent decision-plus-narrative bundle intact without re-sampling.
+2. **Batched Decision Mode (`systemone_batched`) — Flat Per-Option Sharpening**:
+   - `_sharpen_and_normalize()` applies **flat per-option Boltzmann power sharpening** with **`TEMPERATURE = 0.45`** directly to each option probability (explicitly **without** category-level aggregation, preventing multi-target actions from inflating over `"none"`):
+     $$P'(k) = \frac{P(k)^{1 / 0.45}}{\sum_{j} P(j)^{1 / 0.45}}$$
+   - **Live UI Preview (`apply_live_result`)**: Immediately sets preview selections via `_argmax_key()` and synthesizes `last_reason` via `synthesize_deterministic_reason()` without mutating `state.rng`.
+   - **Authoritative Commit (`finalize_turn_decisions` $\to$ `sample_turn_decisions`)**: At the start of `advance_generation()`, sorts living `deme_id` keys lexicographically and samples `defense_posture`, `domestic_action`, and `chosen_action` deterministically through `state.rng`.
