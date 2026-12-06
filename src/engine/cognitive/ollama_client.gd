@@ -686,7 +686,7 @@ static func build_chat_payload(job: Dictionary, model_tag: String) -> Dictionary
 		"format": job["chat_schema"],
 		"options": EvoActionPolicy.CHAT_OPTIONS,
 		"messages": [
-			{"role": "system", "content": EvoActionPolicy.CHAT_SYSTEM_PROMPT},
+			{"role": "system", "content": EvoActionPolicy.chat_system_prompt(str(job["lang"]))},
 			{"role": "user", "content": str(job["chat_user_prompt"])}
 		]
 	}
@@ -829,13 +829,14 @@ static func _run_chat_json_group(group: Array[Dictionary], model_tag: String, ba
 		var obj := parsed as Dictionary
 		if not obj.has("action") or not obj.has("domestic") or not obj.has("posture"):
 			continue
+		var raw_envoy: Variant = obj.get("envoy", null)
 		var entry := {
 			"mode": EvoUserSettings.MODE_CHAT_JSON,
 			"chosen_action_key": str(obj["action"]),
 			"domestic_action": str(obj["domestic"]),
 			"defense_posture": str(obj["posture"]),
 			"reason": str(obj.get("reason", "")),
-			"envoy": str(obj.get("envoy", "")),
+			"envoy": "" if raw_envoy == null else str(raw_envoy),
 			"plan": str(obj.get("plan", "")),
 			"confidence": 0.88
 		}

@@ -445,7 +445,15 @@ const STRINGS: Dictionary = {
 		"ui.social_memory": "Memoria Social",
 		"ui.pending_proposals": "Propuestas Pendientes",
 		"ui.food_adequacy": "Alimentación",
-		"ui.salubrity": "Salubridad"
+		"ui.salubrity": "Salubridad",
+		"reason.domestic": "{culture} prioriza {action} ({pct}%) en casa.",
+		"reason.external": "{culture} eligió {action} → {target} ({pct}%{rel}).",
+		"reason.rel.feud": " en plena disputa",
+		"reason.rel.ally": " con aliado",
+		"reason.rel.overlord": " contra su señor",
+		"reason.solitaire.forage": "Asentamiento aislado forrajea de forma sostenible para asegurar reservas.",
+		"reason.solitaire.intensify": "Asentamiento aislado sobreexplota para asegurar reservas.",
+		"plan.solitaire": "Crecer población y reservas para levantar murallas y colonias."
 	},
 	"en": {
 		"app.title": "Evolution — Population Evolutionary Simulator",
@@ -890,7 +898,15 @@ const STRINGS: Dictionary = {
 		"ui.social_memory": "Social Memory",
 		"ui.pending_proposals": "Pending Proposals",
 		"ui.food_adequacy": "Food Adequacy",
-		"ui.salubrity": "Salubrity"
+		"ui.salubrity": "Salubrity",
+		"reason.domestic": "{culture} prioritizes {action} ({pct}%) at home.",
+		"reason.external": "{culture} chose {action} -> {target} ({pct}%{rel}).",
+		"reason.rel.feud": " amid active feud",
+		"reason.rel.ally": " with ally",
+		"reason.rel.overlord": " against overlord",
+		"reason.solitaire.forage": "Isolated settlement forages sustainably to secure reserves.",
+		"reason.solitaire.intensify": "Isolated settlement overexploits to secure reserves.",
+		"plan.solitaire": "Grow population and reserves to unlock walls and frontier camps."
 	}
 }
 
@@ -1003,8 +1019,18 @@ const EVENT_VERBS: Dictionary = {
 }
 
 
+const LANG_NAMES: Dictionary = {
+	"es": "Spanish (Español)",
+	"en": "English"
+}
+
+
 static func resolve_lang(lang: String) -> String:
-	return "en" if lang == "en" else "es"
+	return lang if STRINGS.has(lang) else "es"
+
+
+static func language_name(lang: String) -> String:
+	return str(LANG_NAMES[resolve_lang(lang)])
 
 
 static func event_verb(ev_type: String, lang: String) -> String:

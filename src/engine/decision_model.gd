@@ -55,18 +55,19 @@ static func _deme_eval_snapshot(deme: EvoTypes.Deme) -> Dictionary:
 static func evaluate_deme(
 	deme: EvoTypes.Deme,
 	state: EvoTypes.WorldState,
-	enqueue_job: bool = false
+	enqueue_job: bool = false,
+	lang: String = "es"
 ) -> Dictionary:
 	if deme.decision_model_tag == "":
 		deme.decision_model_tag = resolve_model_for_slot(deme.faction_slot)
 	if not state.cells.has(deme.hex_id):
 		return _deme_eval_snapshot(deme)
-	var job := EvoActionPolicy.prepare_deme_menu(deme, state)
+	var job := EvoActionPolicy.prepare_deme_menu(deme, state, {}, "", lang)
 	var ready := EvoOllamaClient.take_result(deme.id)
 	if not ready.is_empty():
-		EvoActionPolicy.apply_live_result(deme, ready, state)
+		EvoActionPolicy.apply_live_result(deme, ready, state, lang)
 	elif bool(job["is_isolated_solitaire"]) and int(job["dom_option_count"]) <= 2:
-		EvoActionPolicy.apply_solitaire_decision(deme, state)
+		EvoActionPolicy.apply_solitaire_decision(deme, state, lang)
 	elif enqueue_job:
 		var shared := "" if EvoUserSettings.is_chat_json_mode() else EvoSituationReport.build_shared_world_state(state, [deme])
 		EvoOllamaClient.enqueue_jobs([job], shared)
@@ -75,7 +76,7 @@ static func evaluate_deme(
 
 static func evaluate_all_demes(
 	state: EvoTypes.WorldState,
-	_lang: String = "es",
+	lang: String = "es",
 	enqueue_jobs: bool = true
 ) -> void:
 	if enqueue_jobs:
@@ -89,12 +90,12 @@ static func evaluate_all_demes(
 		if not state.cells.has(deme.hex_id):
 			continue
 		var c_entry: Dictionary = contact_cache[deme_id] if contact_cache.has(deme_id) else {}
-		var job := EvoActionPolicy.prepare_deme_menu(deme, state, c_entry, EvoUserSettings.cognitive_mode)
+		var job := EvoActionPolicy.prepare_deme_menu(deme, state, c_entry, EvoUserSettings.cognitive_mode, lang)
 		var ready := EvoOllamaClient.take_result(deme.id)
 		if not ready.is_empty():
-			EvoActionPolicy.apply_live_result(deme, ready, state)
+			EvoActionPolicy.apply_live_result(deme, ready, state, lang)
 		elif bool(job["is_isolated_solitaire"]) and int(job["dom_option_count"]) <= 2:
-			EvoActionPolicy.apply_solitaire_decision(deme, state)
+			EvoActionPolicy.apply_solitaire_decision(deme, state, lang)
 		elif enqueue_jobs:
 			jobs.append(job)
 			active_demes.append(deme)
@@ -116,7 +117,7 @@ static func evaluate_all_demes(
 		EvoOllamaClient.enqueue_jobs(jobs, shared_state)
 
 
-static func apply_completed_live_results(state: EvoTypes.WorldState, _lang: String = "es", last_seen_rev: int = -1) -> Dictionary:
+static func apply_completed_live_results(state: EvoTypes.WorldState, lang: String = "es", last_seen_rev: int = -1) -> Dictionary:
 	var popped := EvoOllamaClient.pop_newly_completed(last_seen_rev)
 	var current_rev := int(popped["revision"])
 	var newly_completed: Dictionary = popped["newly_completed"]
@@ -134,7 +135,7 @@ static func apply_completed_live_results(state: EvoTypes.WorldState, _lang: Stri
 		var prev_dom := deme.domestic_action
 		var prev_posture := deme.defense_posture
 		var entry: Dictionary = newly_completed[deme_id]
-		EvoActionPolicy.apply_live_result(deme, entry, state)
+		EvoActionPolicy.apply_live_result(deme, entry, state, lang)
 		_last_completed_deme_ids.append(str(deme_id))
 		if str(deme.chosen_action["key"]) != prev_key or deme.domestic_action != prev_dom or deme.defense_posture != prev_posture:
 			any_changed = true

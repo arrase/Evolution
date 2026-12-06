@@ -221,6 +221,8 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	var chat_msgs: Array = chat_payload["messages"]
 	var chat_fmt: Dictionary = chat_payload["format"]
 	var chat_props: Dictionary = chat_fmt["properties"]
+	var sys_es := str((chat_msgs[0] as Dictionary)["content"])
+	var usr_es := str((chat_msgs[1] as Dictionary)["content"])
 	r._assert(
 		str(chat_payload["model"]) == "gemma4:e4b-it-qat"
 		and bool(chat_payload["stream"]) == false
@@ -232,20 +234,36 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	r._assert(
 		chat_msgs.size() == 2
 		and str((chat_msgs[0] as Dictionary)["role"]) == "system"
-		and str((chat_msgs[0] as Dictionary)["content"]) == EvoActionPolicy.CHAT_SYSTEM_PROMPT
+		and sys_es == EvoActionPolicy.chat_system_prompt("es")
+		and sys_es.begins_with(EvoActionPolicy.CHAT_SYSTEM_PROMPT)
+		and sys_es.contains(EvoI18n.language_name("es"))
 		and str((chat_msgs[1] as Dictionary)["role"]) == "user"
-		and str((chat_msgs[1] as Dictionary)["content"]).length() > 80
-		and str((chat_msgs[1] as Dictionary)["content"]).length() < 2400,
-		"build_chat_payload uses immutable CHAT_SYSTEM_PROMPT prefix and compact user turn"
+		and usr_es.contains(EvoI18n.language_name("es"))
+		and usr_es.length() > 80
+		and usr_es.length() < 2400,
+		"build_chat_payload uses per-language immutable system prompt prefix and compact user turn with UI language instruction"
+	)
+	var job_en := EvoActionPolicy.prepare_deme_menu(west, rift, {}, EvoUserSettings.MODE_CHAT_JSON, "en")
+	var chat_payload_en := EvoOllamaClient.build_chat_payload(job_en, "gemma4:e4b-it-qat")
+	var chat_msgs_en: Array = chat_payload_en["messages"]
+	var sys_en := str((chat_msgs_en[0] as Dictionary)["content"])
+	var usr_en := str((chat_msgs_en[1] as Dictionary)["content"])
+	r._assert(
+		sys_en == EvoActionPolicy.chat_system_prompt("en")
+		and sys_en != sys_es
+		and sys_en.contains(EvoI18n.language_name("en"))
+		and usr_en.contains(EvoI18n.language_name("en")),
+		"build_chat_payload switches system and user output-language directives when UI lang is 'en'"
 	)
 	r._assert(
 		(chat_props["posture"] as Dictionary)["enum"] == west.posture_forecasts.keys()
 		and (chat_props["domestic"] as Dictionary)["enum"] == west.domestic_forecasts.keys()
 		and (chat_props["action"] as Dictionary)["enum"] == west.action_forecasts.keys()
+		and (chat_props["envoy"] as Dictionary)["type"] == ["string", "null"]
 		and (chat_fmt["required"] as Array).has("reason")
 		and (chat_fmt["required"] as Array).has("envoy")
 		and (chat_fmt["required"] as Array).has("plan"),
-		"build_chat_payload JSON schema enums match legal posture/domestic/action menus and require reason/envoy/plan"
+		"build_chat_payload JSON schema enums match legal posture/domestic/action menus, allow nullable envoy, and require reason/envoy/plan"
 	)
 
 	# Batched /v1/systemone shared-state multi-deme payload
@@ -509,6 +527,40 @@ static func _test_slot_routing_and_deterministic_turn_sampling(r) -> void:
 	}
 	EvoActionPolicy.apply_live_result(da, chat_non_deme, world)
 	r._assert(da.last_envoy_sent == "", "chat_json apply_live_result clears last_envoy_sent on non-deme targets (settle/none)")
+
+	var chat_null_envoy := {
+		"mode": EvoUserSettings.MODE_CHAT_JSON,
+		"chosen_action_key": chat_trade_key,
+		"domestic_action": "forage",
+		"defense_posture": "patrol_fields",
+		"reason": "",
+		"envoy": null,
+		"plan": "Asegurar reservas antes de la sequía.",
+		"confidence": 0.88
+	}
+	EvoActionPolicy.apply_live_result(da, chat_null_envoy, world, "es")
+	r._assert(
+		da.last_envoy_sent == "" and da.last_reason.contains("eligió"),
+		"chat_json apply_live_result maps null envoy to empty string and localizes fallback reason in 'es'"
+	)
+	EvoActionPolicy.apply_live_result(da, chat_null_envoy, world, "en")
+	r._assert(
+		da.last_envoy_sent == "" and da.last_reason.contains("chose"),
+		"chat_json apply_live_result localizes fallback reason in 'en'"
+	)
+
+	da.current_plan = ""
+	EvoActionPolicy.apply_solitaire_decision(da, world, "es")
+	r._assert(
+		da.last_reason.contains("Asentamiento aislado") and da.current_plan.contains("Crecer población"),
+		"apply_solitaire_decision localizes reason and plan via EvoI18n in 'es'"
+	)
+	da.current_plan = ""
+	EvoActionPolicy.apply_solitaire_decision(da, world, "en")
+	r._assert(
+		da.last_reason.contains("Isolated settlement") and da.current_plan.contains("Grow population"),
+		"apply_solitaire_decision localizes reason and plan via EvoI18n in 'en'"
+	)
 	EvoOllamaClient.clear_cache()
 
 
