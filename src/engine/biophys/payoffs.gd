@@ -36,6 +36,13 @@ const RAID_MOBILIZATION := 0.35
 const CONQUEST_MOBILIZATION := 0.58
 const SURPRISE_MOBILIZATION := 0.20
 const ALLY_SUPPORT_SHARE := 0.22
+const CASUS_BELLI_RAID_BONUS := 0.20
+const REVOLT_MORALE_BONUS := 0.15
+const VASSAL_TITHE_RATE := 0.15
+const VASSAL_TURNS := 4
+const PACT_MIN_TRUST := 0.0
+const UNION_MIN_TRUST := 0.35
+const UNILATERAL_TRADE_MIN_TRUST := -0.15
 
 const FORAGE_BONUS := 0.05
 const INTENSIFY_BONUS := 0.45
@@ -71,7 +78,21 @@ static func vector(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> EvoTypes.
 static func food_need(deme: EvoTypes.Deme, cell: EvoTypes.HexCell, state: EvoTypes.WorldState) -> float:
 	var v := vector(deme, state)
 	var climate_stress := 0.20 * absf(cell.temperature) * maxf(0.0, 1.0 - maxf(0.0, v.spatial_mobility))
-	return float(deme.population) * 0.42 * (1.0 + 0.55 * v.metabolic_cost + climate_stress) + WALL_UPKEEP[deme.defense_tier]
+	if state.weather_phase == "drought" and cell.humidity < 0.45:
+		climate_stress += 0.12
+	var weather_mult := 1.18 if state.weather_phase == "frost" else 1.0
+	return float(deme.population) * 0.42 * (1.0 + 0.55 * v.metabolic_cost + climate_stress) * weather_mult + WALL_UPKEEP[deme.defense_tier]
+
+
+static func external_labor_multiplier(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> float:
+	var ext_type := str(deme.chosen_action["type"])
+	if ext_type in ["raid", "conquer", "revolt"]:
+		return 0.90
+	if ext_type == "trade":
+		var tid := str(deme.chosen_action["target"])
+		if state.demes.has(tid) and min_urban_distance(deme, state.demes[tid], state) >= 2:
+			return 0.95
+	return 1.0
 
 
 static func home_demand_for_posture(
@@ -143,17 +164,29 @@ static func passive_trade_tariff(gain: float) -> float:
 	return roundf(gain * 0.25)
 
 
+static func trust_trade_multiplier(a: EvoTypes.Deme, b: EvoTypes.Deme, state: EvoTypes.WorldState) -> float:
+	var key := EvoTypes.make_pair_key(a.id, b.id)
+	var trust := (state.relations[key] as EvoTypes.Relation).trust if state.relations.has(key) else 0.0
+	var trust_term := clampf(0.85 + 0.45 * trust, 0.40, 1.30)
+	var rep_term := clampf(1.0 + 0.20 * minf(a.reputation, b.reputation), 0.70, 1.15)
+	return clampf(trust_term * rep_term, 0.40, 1.30)
+
+
 static func trade_gain(a: EvoTypes.Deme, b: EvoTypes.Deme, state: EvoTypes.WorldState) -> float:
 	var ca: EvoTypes.HexCell = state.cells[a.hex_id]
 	var cb: EvoTypes.HexCell = state.cells[b.hex_id]
-	var complementarity := 1.0 + (0.35 if ca.biome != cb.biome else 0.0) + (0.20 if a.cultural_trait_ids != b.cultural_trait_ids else 0.0) + (0.20 if absf(a.energy_reserves - b.energy_reserves) >= 45.0 else 0.0)
+	var same_kin_biome := a.lineage_id == b.lineage_id and ca.biome == cb.biome
+	var base_comp := 0.35 if same_kin_biome else 1.0
+	var complementarity := base_comp + (0.35 if ca.biome != cb.biome else 0.0) + (0.20 if a.cultural_trait_ids != b.cultural_trait_ids else 0.0) + (0.20 if absf(a.energy_reserves - b.energy_reserves) >= 45.0 else 0.0)
 	var a_barter := a.cultural_trait_ids.has("cul-interdeme-barter")
 	var b_barter := b.cultural_trait_ids.has("cul-interdeme-barter")
 	var barter_mult := 1.45 if (a_barter and b_barter) else (1.25 if (a_barter or b_barter) else 1.0)
 	var pact_trade_mult := 1.30 if EvoTypes.is_pact_active(state, a.id, b.id) else 1.0
 	var dist_mult := hop_efficiency(min_urban_distance(a, b, state))
+	var ethos_mult := 1.0 + 0.12 * float(a.ethos["mercantile"])
+	var trust_mult := trust_trade_multiplier(a, b, state)
 	var volume := minf(expected_income(a, state, "none"), expected_income(b, state, "none"))
-	return TRADE_SHARE * volume * complementarity * barter_mult * pact_trade_mult * dist_mult
+	return TRADE_SHARE * volume * complementarity * barter_mult * pact_trade_mult * dist_mult * ethos_mult * trust_mult
 
 
 static func unreciprocated_trade_gain(a: EvoTypes.Deme, b: EvoTypes.Deme, state: EvoTypes.WorldState) -> float:
@@ -218,9 +251,9 @@ static func settlers(deme: EvoTypes.Deme) -> int:
 
 
 static func _fortify_discount(deme: EvoTypes.Deme) -> float:
-	if deme.biological_trait_ids.has("bio-k-strategy") or deme.cultural_trait_ids.has("cul-communal-conservation"):
-		return 0.80
-	return 1.0
+	var base := 0.80 if (deme.biological_trait_ids.has("bio-k-strategy") or deme.cultural_trait_ids.has("cul-communal-conservation")) else 1.0
+	var communal_shift := clampf(1.0 - 0.10 * float(deme.ethos["communal"]), 0.90, 1.10)
+	return base * communal_shift
 
 
 static func fortify_cost_reserves(deme: EvoTypes.Deme) -> float:
@@ -295,44 +328,57 @@ static func field_plunder_amount(field: EvoTypes.HexCell, defender: EvoTypes.Dem
 static func attack_multiplier(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> float:
 	var v := vector(deme, state)
 	var martial := 0.45 if deme.cultural_trait_ids.has("cul-warrior-expansion") else 0.0
-	return 1.0 + 0.6 * maxf(0.0, v.spatial_mobility) + 0.2 * maxf(0.0, v.extraction_efficiency) + martial
+	var ethos_morale := 1.0 + 0.12 * float(deme.ethos["martial"])
+	return (1.0 + 0.6 * maxf(0.0, v.spatial_mobility) + 0.2 * maxf(0.0, v.extraction_efficiency) + martial) * ethos_morale
 
 
-static func _ally_support_on_hex(
-	nid: String,
-	attacker: EvoTypes.Deme,
-	state: EvoTypes.WorldState,
-	seen: Dictionary
-) -> float:
-	var bonus := 0.0
-	for oid in (state.cells[nid] as EvoTypes.HexCell).deme_ids:
-		if seen.has(oid) or not state.demes.has(oid):
+static func ally_support_share(a_id: String, b_id: String, state: EvoTypes.WorldState) -> float:
+	var key := EvoTypes.make_pair_key(a_id, b_id)
+	if not state.relations.has(key):
+		return 0.0
+	var rel: EvoTypes.Relation = state.relations[key]
+	if rel.vassal_turns > 0 and (rel.vassal_of == a_id or rel.vassal_of == b_id):
+		return 0.25
+	if rel.pact_turns <= 0 or rel.trust < 0.0:
+		return 0.0
+	return clampf(0.10 + 0.25 * rel.trust, 0.10, 0.35)
+
+
+static func combat_allies(
+	supported: EvoTypes.Deme,
+	excluded_id: String,
+	anchor_deme: EvoTypes.Deme,
+	state: EvoTypes.WorldState
+) -> Array[Dictionary]:
+	var allies: Array[Dictionary] = []
+	for other: EvoTypes.Deme in state.demes.values():
+		if other.id == supported.id or other.id == excluded_id or other.population <= 0:
 			continue
-		seen[oid] = true
-		if EvoTypes.is_pact_active(state, attacker.id, oid):
-			var other: EvoTypes.Deme = state.demes[oid]
-			bonus += ALLY_SUPPORT_SHARE * float(other.population) * cohesion_multiplier(other, state)
-	return bonus
+		var share := ally_support_share(supported.id, other.id, state)
+		if share <= 0.0:
+			continue
+		var d_anchor := min_urban_distance(other, anchor_deme, state)
+		if d_anchor <= 2:
+			var power := share * hop_efficiency(d_anchor) * float(other.population) * cohesion_multiplier(other, state)
+			allies.append({"deme": other, "power": power})
+	return allies
 
 
 static func flanking_support(
 	attacker: EvoTypes.Deme,
 	defender: EvoTypes.Deme,
-	target_field: EvoTypes.HexCell,
+	_target_field: EvoTypes.HexCell,
 	state: EvoTypes.WorldState
 ) -> float:
-	var seen: Dictionary = {attacker.id: true, defender.id: true}
 	var bonus := 0.0
-	for nid in EvoTypes.urban_perimeter_hex_ids(defender, state):
-		bonus += _ally_support_on_hex(nid, attacker, state, seen)
-	if target_field != null:
-		for fnid in HexMath.get_neighbor_ids(target_field.q, target_field.r, state.cells):
-			bonus += _ally_support_on_hex(fnid, attacker, state, seen)
+	for item in combat_allies(attacker, defender.id, defender, state):
+		bonus += float(item["power"])
 	return bonus
 
 
 static func cohesion_multiplier(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> float:
-	return 1.0 + 0.6 * maxf(0.0, vector(deme, state).social_cohesion)
+	var communal_resilience := 1.0 + 0.10 * float(deme.ethos["communal"])
+	return (1.0 + 0.6 * maxf(0.0, vector(deme, state).social_cohesion)) * communal_resilience
 
 
 static func defense_power(
@@ -348,15 +394,8 @@ static func defense_power(
 	var power := float(defender.population) * mobilized_share * cohesion_multiplier(defender, state) * (1.0 + wall_bonus)
 	if not with_allies:
 		return power
-	var seen_allies: Dictionary = {defender.id: true, attacker_id: true}
-	for nid in EvoTypes.urban_perimeter_hex_ids(defender, state):
-		for oid in (state.cells[nid] as EvoTypes.HexCell).deme_ids:
-			if seen_allies.has(oid):
-				continue
-			seen_allies[oid] = true
-			var other: EvoTypes.Deme = state.demes[oid]
-			if EvoTypes.is_pact_active(state, defender.id, oid):
-				power += ALLY_SUPPORT_SHARE * float(other.population) * cohesion_multiplier(other, state)
+	for item in combat_allies(defender, attacker_id, defender, state):
+		power += float(item["power"])
 	return power
 
 
@@ -386,7 +425,8 @@ static func raid_odds(attacker: EvoTypes.Deme, defender: EvoTypes.Deme, state: E
 			"attacker_loss_lose": int(roundf(float(troops) * 0.30)),
 			"defender_loss_lose": 1
 		}
-	var attack := float(troops) * attack_multiplier(attacker, state) * hop_efficiency(dist) + (0.0 if surprise else flanking_support(attacker, defender, target_field, state))
+	var cb_mult := (1.0 + CASUS_BELLI_RAID_BONUS) if attacker.casus_belli.has(defender.id) else 1.0
+	var attack := float(troops) * attack_multiplier(attacker, state) * cb_mult * hop_efficiency(dist) + (0.0 if surprise else flanking_support(attacker, defender, target_field, state))
 	var mobilized := SURPRISE_MOBILIZATION if surprise else float(POSTURE_RURAL_MOBILIZATION[defender.defense_posture])
 	var defense := defense_power(defender, attacker.id, mobilized, not surprise, state, not border_only, 0.0 if border_only else 0.5)
 	var field_loot := field_plunder_amount(target_field, defender, surprise)

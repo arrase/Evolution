@@ -8,50 +8,56 @@ static func build_strategy_form(modal: Control, form_vbox: VBoxContainer) -> voi
 	form_vbox.add_child(modal._doctrine_row)
 
 	modal._doctrine_lbl = Label.new()
-	modal._doctrine_lbl.custom_minimum_size = Vector2(110, 0)
+	modal._doctrine_lbl.custom_minimum_size = Vector2(96.0, 0.0)
+	EvoUiStyle.style_label(modal._doctrine_lbl, "secondary")
 	modal._doctrine_row.add_child(modal._doctrine_lbl)
 
 	modal.doctrine_edit = TextEdit.new()
-	modal.doctrine_edit.custom_minimum_size = Vector2(0, 52)
+	modal.doctrine_edit.custom_minimum_size = Vector2(0.0, 44.0)
 	modal.doctrine_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	modal.doctrine_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	EvoUiStyle.style_line_edit(modal.doctrine_edit)
 	modal._doctrine_row.add_child(modal.doctrine_edit)
 
 	modal._strategy_emblem_row = HBoxContainer.new()
-	modal._strategy_emblem_row.add_theme_constant_override("separation", 10)
+	modal._strategy_emblem_row.add_theme_constant_override("separation", 8)
 	form_vbox.add_child(modal._strategy_emblem_row)
 
 	modal._strategy_icon_lbl = Label.new()
-	modal._strategy_icon_lbl.custom_minimum_size = Vector2(110, 0)
+	modal._strategy_icon_lbl.custom_minimum_size = Vector2(96.0, 0.0)
+	EvoUiStyle.style_label(modal._strategy_icon_lbl, "secondary")
 	modal._strategy_emblem_row.add_child(modal._strategy_icon_lbl)
 
 	modal.strategy_icon_option = OptionButton.new()
-	modal.strategy_icon_option.custom_minimum_size = Vector2(90, 0)
+	modal.strategy_icon_option.custom_minimum_size = Vector2(78.0, 0.0)
 	for i in range(modal.STRATEGY_ICONS.size()):
 		modal.strategy_icon_option.add_item(modal.STRATEGY_ICONS[i], i)
 		modal.strategy_icon_option.set_item_metadata(i, modal.STRATEGY_ICONS[i])
+	EvoUiStyle.style_option_button(modal.strategy_icon_option)
 	modal._strategy_emblem_row.add_child(modal.strategy_icon_option)
 
 	modal._strategy_color_lbl = Label.new()
+	EvoUiStyle.style_label(modal._strategy_color_lbl, "secondary")
 	modal._strategy_emblem_row.add_child(modal._strategy_color_lbl)
 
 	modal.strategy_color_picker = ColorPickerButton.new()
-	modal.strategy_color_picker.custom_minimum_size = Vector2(56, 28)
+	modal.strategy_color_picker.custom_minimum_size = Vector2(48.0, 26.0)
 	modal.strategy_color_picker.edit_alpha = false
 	modal.strategy_color_picker.color = Color("#10B981")
 	modal._strategy_emblem_row.add_child(modal.strategy_color_picker)
 
 	for swatch_hex in modal.STRATEGY_SWATCH_COLORS:
 		var swatch_btn := Button.new()
-		swatch_btn.custom_minimum_size = Vector2(22, 22)
+		swatch_btn.custom_minimum_size = Vector2(22.0, 22.0)
 		var col := Color(swatch_hex)
 		swatch_btn.add_theme_stylebox_override("normal", EvoUiStyle.make_button_style(col, col.darkened(0.35), 1, 2, 2))
-		swatch_btn.add_theme_stylebox_override("hover", EvoUiStyle.make_button_style(col.lightened(0.15), EvoUiStyle.COLOR_GOLD_BRIGHT, 2, 2, 2))
+		swatch_btn.add_theme_stylebox_override("hover", EvoUiStyle.make_button_style(col.lightened(0.15), EvoUiStyle.ACCENT_GOLD_BRIGHT, 2, 2, 2))
 		swatch_btn.pressed.connect(func() -> void: modal.strategy_color_picker.color = col)
 		modal._strategy_emblem_row.add_child(swatch_btn)
 
+	# Compact 2-Column Trait Grid Card
 	modal._strategy_traits_card = PanelContainer.new()
-	modal._strategy_traits_card.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_card(Color("#fbf2de"), EvoUiStyle.COLOR_PARCHMENT_BORDER, 10))
+	modal._strategy_traits_card.add_theme_stylebox_override("panel", EvoUiStyle.make_elevated_panel(10, 8, EvoUiStyle.RADIUS_MD))
 	form_vbox.add_child(modal._strategy_traits_card)
 
 	var strat_traits_outer := VBoxContainer.new()
@@ -59,32 +65,29 @@ static func build_strategy_form(modal: Control, form_vbox: VBoxContainer) -> voi
 	modal._strategy_traits_card.add_child(strat_traits_outer)
 
 	modal._strategy_traits_title_lbl = Label.new()
-	modal._strategy_traits_title_lbl.add_theme_font_size_override("font_size", 14)
-	modal._strategy_traits_title_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
+	EvoUiStyle.style_label(modal._strategy_traits_title_lbl, "section")
 	strat_traits_outer.add_child(modal._strategy_traits_title_lbl)
 
 	modal.strategy_traits_box = VBoxContainer.new()
-	modal.strategy_traits_box.add_theme_constant_override("separation", 4)
+	modal.strategy_traits_box.add_theme_constant_override("separation", 6)
 	strat_traits_outer.add_child(modal.strategy_traits_box)
 
+	# 6-Axis Bipolar Vector Chart Card (replaces raw float dump)
 	modal._strategy_vector_card = PanelContainer.new()
-	modal._strategy_vector_card.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_card(Color("#f4e2b8"), EvoUiStyle.COLOR_GOLD_BEVEL, 10))
+	modal._strategy_vector_card.add_theme_stylebox_override("panel", EvoUiStyle.make_elevated_panel(10, 8, EvoUiStyle.RADIUS_MD))
 	form_vbox.add_child(modal._strategy_vector_card)
 
 	var strat_vec_vbox := VBoxContainer.new()
-	strat_vec_vbox.add_theme_constant_override("separation", 4)
+	strat_vec_vbox.add_theme_constant_override("separation", 6)
 	modal._strategy_vector_card.add_child(strat_vec_vbox)
 
 	modal._strategy_vector_title_lbl = Label.new()
-	modal._strategy_vector_title_lbl.add_theme_font_size_override("font_size", 14)
-	modal._strategy_vector_title_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
+	EvoUiStyle.style_label(modal._strategy_vector_title_lbl, "section")
 	strat_vec_vbox.add_child(modal._strategy_vector_title_lbl)
 
-	modal.strategy_vector_label = Label.new()
-	modal.strategy_vector_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	modal.strategy_vector_label.add_theme_font_size_override("font_size", 12)
-	modal.strategy_vector_label.add_theme_color_override("font_color", EvoUiStyle.COLOR_INK)
-	strat_vec_vbox.add_child(modal.strategy_vector_label)
+	modal.strategy_vector_chart = EvoUiWidgets.BipolarVectorChart.new()
+	modal.strategy_vector_chart.custom_minimum_size = Vector2(260.0, 114.0)
+	strat_vec_vbox.add_child(modal.strategy_vector_chart)
 
 
 static func build_matchup_and_inject_rows(modal: Control, form_vbox: VBoxContainer) -> void:
@@ -94,11 +97,13 @@ static func build_matchup_and_inject_rows(modal: Control, form_vbox: VBoxContain
 
 	modal.use_strategy_a_button = Button.new()
 	modal.use_strategy_a_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	EvoUiStyle.style_button(modal.use_strategy_a_button, "secondary")
 	modal.use_strategy_a_button.pressed.connect(modal._on_use_strategy_slot_pressed.bind("a"))
 	modal._strategy_matchup_row.add_child(modal.use_strategy_a_button)
 
 	modal.use_strategy_b_button = Button.new()
 	modal.use_strategy_b_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	EvoUiStyle.style_button(modal.use_strategy_b_button, "secondary")
 	modal.use_strategy_b_button.pressed.connect(modal._on_use_strategy_slot_pressed.bind("b"))
 	modal._strategy_matchup_row.add_child(modal.use_strategy_b_button)
 
@@ -107,15 +112,18 @@ static func build_matchup_and_inject_rows(modal: Control, form_vbox: VBoxContain
 	form_vbox.add_child(modal._inject_row)
 
 	modal._inject_deme_lbl = Label.new()
+	EvoUiStyle.style_label(modal._inject_deme_lbl, "secondary")
 	modal._inject_row.add_child(modal._inject_deme_lbl)
 
 	modal.inject_deme_option = OptionButton.new()
 	modal.inject_deme_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	EvoUiStyle.style_option_button(modal.inject_deme_option)
 	modal.inject_deme_option.item_selected.connect(modal._on_inject_deme_option_selected)
 	modal._inject_row.add_child(modal.inject_deme_option)
 
 	modal.inject_button = Button.new()
 	modal.inject_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	EvoUiStyle.style_button(modal.inject_button, "secondary")
 	modal.inject_button.pressed.connect(modal._on_inject_pressed)
 	modal._inject_row.add_child(modal.inject_button)
 
@@ -162,8 +170,8 @@ static func refresh_strategy_and_inject_labels(modal: Control, is_strat: bool) -
 	modal._doctrine_lbl.text = EvoUiStyle.tr_text(modal._lang, "Doctrina:", "Doctrine:")
 	modal._strategy_icon_lbl.text = EvoI18n.t(modal._lang, "lab_strat_icon") + ":"
 	modal._strategy_color_lbl.text = EvoI18n.t(modal._lang, "lab_strat_color") + ":"
-	modal._strategy_traits_title_lbl.text = EvoI18n.t(modal._lang, "lab_strat_traits")
-	modal._strategy_vector_title_lbl.text = EvoI18n.t(modal._lang, "lab_strat_vector")
+	modal._strategy_traits_title_lbl.text = EvoI18n.t(modal._lang, "lab_strat_traits").to_upper()
+	modal._strategy_vector_title_lbl.text = EvoI18n.t(modal._lang, "lab_strat_vector").to_upper()
 	modal.use_strategy_a_button.text = EvoI18n.t(modal._lang, "lab_use_strat_a")
 	modal.use_strategy_b_button.text = EvoI18n.t(modal._lang, "lab_use_strat_b")
 
@@ -174,8 +182,8 @@ static func refresh_strategy_and_inject_labels(modal: Control, is_strat: bool) -
 	modal._strategy_matchup_row.visible = is_strat
 	modal._inject_row.visible = (modal._current_tab in ["biological", "cultural"])
 
-	modal._inject_deme_lbl.text = EvoUiStyle.tr_text(modal._lang, "Aldea:", "Village:")
-	modal.inject_button.text = EvoUiStyle.tr_text(modal._lang, "💉 Inyectar en Aldea", "💉 Inject into Village")
+	modal._inject_deme_lbl.text = EvoUiStyle.tr_text(modal._lang, "Aldea:", "Settlement:")
+	modal.inject_button.text = EvoUiStyle.tr_text(modal._lang, "Inyectar en Aldea", "Inject into Settlement")
 	modal.inject_button.disabled = (
 		modal._selected_deme_id == ""
 		or modal._world_state == null
@@ -187,16 +195,20 @@ static func rebuild_strategy_trait_checks(modal: Control) -> void:
 	if modal.strategy_traits_box == null:
 		return
 	for child in modal.strategy_traits_box.get_children():
+		modal.strategy_traits_box.remove_child(child)
 		child.queue_free()
 	modal.strategy_trait_checks.clear()
 
 	var traits_cat: Dictionary = modal._world_state.traits_catalog if modal._world_state != null else EvoCatalog.create_base_traits_catalog(modal._lang)
 
-	var bio_hdr := Label.new()
-	bio_hdr.text = "🧬 " + EvoI18n.t(modal._lang, "panel.traits_bio")
-	bio_hdr.add_theme_font_size_override("font_size", 13)
-	bio_hdr.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
-	modal.strategy_traits_box.add_child(bio_hdr)
+	modal.strategy_traits_box.add_child(EvoUiWidgets.make_section_header(EvoI18n.t(modal._lang, "panel.traits_bio")))
+
+	var bio_grid := GridContainer.new()
+	bio_grid.columns = 2
+	bio_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bio_grid.add_theme_constant_override("h_separation", 10)
+	bio_grid.add_theme_constant_override("v_separation", 2)
+	modal.strategy_traits_box.add_child(bio_grid)
 
 	for tid in traits_cat.keys():
 		var t: EvoTypes.TraitDef = traits_cat[tid]
@@ -204,13 +216,16 @@ static func rebuild_strategy_trait_checks(modal: Control) -> void:
 			continue
 		var cb := make_strategy_trait_checkbox(modal, t)
 		modal.strategy_trait_checks[t.id] = cb
-		modal.strategy_traits_box.add_child(cb)
+		bio_grid.add_child(cb)
 
-	var cul_hdr := Label.new()
-	cul_hdr.text = "🔥 " + EvoI18n.t(modal._lang, "panel.traits_cul")
-	cul_hdr.add_theme_font_size_override("font_size", 13)
-	cul_hdr.add_theme_color_override("font_color", EvoUiStyle.COLOR_PURPLE_CULTURE)
-	modal.strategy_traits_box.add_child(cul_hdr)
+	modal.strategy_traits_box.add_child(EvoUiWidgets.make_section_header(EvoI18n.t(modal._lang, "panel.traits_cul")))
+
+	var cul_grid := GridContainer.new()
+	cul_grid.columns = 2
+	cul_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cul_grid.add_theme_constant_override("h_separation", 10)
+	cul_grid.add_theme_constant_override("v_separation", 2)
+	modal.strategy_traits_box.add_child(cul_grid)
 
 	for tid in traits_cat.keys():
 		var t: EvoTypes.TraitDef = traits_cat[tid]
@@ -218,18 +233,22 @@ static func rebuild_strategy_trait_checks(modal: Control) -> void:
 			continue
 		var cb := make_strategy_trait_checkbox(modal, t)
 		modal.strategy_trait_checks[t.id] = cb
-		modal.strategy_traits_box.add_child(cb)
+		cul_grid.add_child(cb)
 
 
 static func make_strategy_trait_checkbox(modal: Control, t: EvoTypes.TraitDef) -> CheckBox:
 	var cb := CheckBox.new()
 	var t_name := EvoI18n.trait_name(modal._lang, t)
 	var summary := format_trait_vector_summary(t.vector)
-	var culture_tag := ""
+	var culture_tag := " ★" if t.enables_cultural_transmission else ""
+	cb.text = "%s%s" % [t_name, culture_tag]
+	cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cb.clip_text = true
+	cb.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var culture_note := ""
 	if t.enables_cultural_transmission:
-		culture_tag = " [★ Cultura]" if modal._lang != "en" else " [★ Culture]"
-	cb.text = "%s%s  (%s)" % [t_name, culture_tag, summary]
-	cb.tooltip_text = EvoI18n.trait_description(modal._lang, t)
+		culture_note = "\n" + EvoUiStyle.tr_text(modal._lang, "★ Habilita transmisión cultural", "★ Enables cultural transmission")
+	cb.tooltip_text = "%s\n%s\n[%s]%s" % [t_name, EvoI18n.trait_description(modal._lang, t), summary, culture_note]
 	cb.toggled.connect(modal._on_strategy_trait_toggled.bind(t.id))
 	return cb
 
@@ -414,21 +433,12 @@ static func build_strategy_from_form(modal: Control) -> EvoTypes.StrategyDef:
 
 
 static func update_strategy_vector_preview(modal: Control) -> void:
-	if modal.strategy_vector_label == null:
+	if modal.strategy_vector_chart == null:
 		return
 	var temp_strat := build_strategy_from_form(modal)
 	var traits_cat: Dictionary = modal._world_state.traits_catalog if modal._world_state != null else EvoCatalog.create_base_traits_catalog(modal._lang)
 	var vec := EvoCatalog.compute_strategy_vector(temp_strat, traits_cat)
-	modal.strategy_vector_label.text = (
-		"%s: %+.2f   |   %s: %+.2f   |   %s: %+.2f\n%s: %+.2f   |   %s: %+.2f   |   %s: %.2f" % [
-			EvoI18n.t(modal._lang, "axis.metabolic_cost"), vec.metabolic_cost,
-			EvoI18n.t(modal._lang, "axis.extraction_efficiency"), vec.extraction_efficiency,
-			EvoI18n.t(modal._lang, "axis.ecological_impact"), vec.ecological_impact,
-			EvoI18n.t(modal._lang, "axis.spatial_mobility"), vec.spatial_mobility,
-			EvoI18n.t(modal._lang, "axis.social_cohesion"), vec.social_cohesion,
-			EvoI18n.t(modal._lang, "axis.transmission_threshold"), vec.transmission_threshold
-		]
-	)
+	modal.strategy_vector_chart.set_vector(vec, modal._lang)
 
 
 static func select_strategy_icon(modal: Control, icon: String) -> void:
@@ -476,7 +486,7 @@ static func on_use_strategy_slot_pressed(modal: Control, slot: String) -> void:
 		elif slot == "b":
 			modal._world_state.strategy_b_id = modal._selected_id
 	modal.strategy_assigned.emit(slot, modal._selected_id)
-	modal._feedback_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_GREEN_OK)
+	modal._feedback_lbl.add_theme_color_override("font_color", EvoUiStyle.STATUS_OK)
 	modal._feedback_lbl.text = "%s: %s" % [
 		EvoI18n.t(modal._lang, "lab_use_strat_a" if slot == "a" else "lab_use_strat_b"),
 		modal._selected_id
@@ -569,20 +579,20 @@ static func on_inject_pressed(modal: Control) -> void:
 	if modal._current_tab == "cultural" and modal._world_state != null and modal._world_state.demes.has(modal._selected_deme_id):
 		var target_deme: EvoTypes.Deme = modal._world_state.demes[modal._selected_deme_id]
 		if not EvoCatalog.deme_has_cultural_capacity(target_deme, modal._world_state.traits_catalog):
-			modal._feedback_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_GOLD_WARN)
+			modal._feedback_lbl.add_theme_color_override("font_color", EvoUiStyle.STATUS_WARN)
 			modal._feedback_lbl.text = EvoUiStyle.tr_text(
 				modal._lang,
 				"⚠ La aldea seleccionada carece de capacidad cultural (requiere Encefalización o Sociabilidad Instintiva).",
-				"⚠ Selected village lacks cultural capacity (requires Encephalization or Instinctive Sociability)."
+				"⚠ Selected settlement lacks cultural capacity (requires Encephalization or Instinctive Sociability)."
 			)
 			return
 	if not is_selected_builtin_trait_unmodified(modal):
 		modal._save_current_item()
-	modal._feedback_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_GREEN_OK)
+	modal._feedback_lbl.add_theme_color_override("font_color", EvoUiStyle.STATUS_OK)
 	modal.inject_trait_requested.emit(modal._selected_deme_id, modal._selected_id)
 	modal._update_labels()
 	modal._feedback_lbl.text = EvoUiStyle.tr_text(
 		modal._lang,
-		"💉 Rasgo '%s' inyectado en la aldea seleccionada." % modal.name_edit.text,
-		"💉 Trait '%s' injected into selected village." % modal.name_edit.text
+		"✓ Rasgo '%s' inyectado en la aldea seleccionada." % modal.name_edit.text,
+		"✓ Trait '%s' injected into selected settlement." % modal.name_edit.text
 	)

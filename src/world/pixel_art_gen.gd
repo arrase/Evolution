@@ -5,7 +5,17 @@ const ASSET_SCHEMA_VERSION: String = "v5_diorama_craft"
 
 static var _texture_cache: Dictionary = {}
 static var _villager_colored_cache: Dictionary = {}
+static var _villager_layer_cache: Dictionary = {}
 static var _initialized: bool = false
+
+const VILLAGER_TINT_POSES: Array[String] = [
+	"villager_idle",
+	"villager_walk1",
+	"villager_walk2",
+	"villager_work",
+	"traveler",
+	"raider"
+]
 
 const HEX_TILE_SPRITES: Array[String] = [
 	"hex_tile_tropical_forest",
@@ -250,6 +260,12 @@ static func ensure_all_assets(force_rebuild: bool = false) -> void:
 		_generate_and_register(s_name, "res://assets/sprites/villages/%s.png" % s_name, should_rebuild)
 	for s_name in UI_SPRITES:
 		_generate_and_register(s_name, "res://assets/sprites/ui/%s.png" % s_name, should_rebuild)
+	if force_rebuild:
+		_villager_layer_cache.clear()
+		_villager_colored_cache.clear()
+	for pose_name in VILLAGER_TINT_POSES:
+		if not _villager_layer_cache.has(pose_name):
+			_villager_layer_cache[pose_name] = _build_villager_tinted_layers(pose_name)
 
 	if should_rebuild:
 		var f := FileAccess.open(schema_path, FileAccess.WRITE)
@@ -271,6 +287,63 @@ static func get_texture(sprite_name: String) -> ImageTexture:
 	_texture_cache[canonical] = ImageTexture.create_from_image(img)
 	_texture_cache[sprite_name] = _texture_cache[canonical]
 	return _texture_cache[canonical]
+
+
+static func get_villager_tinted_layers(pose: String) -> Dictionary:
+	if not _initialized:
+		ensure_all_assets()
+	var canon_pose := _resolve_alias(pose)
+	if _villager_layer_cache.has(canon_pose):
+		return _villager_layer_cache[canon_pose]
+	var layers := _build_villager_tinted_layers(canon_pose)
+	_villager_layer_cache[canon_pose] = layers
+	return layers
+
+
+static func _build_villager_tinted_layers(canon_pose: String) -> Dictionary:
+	var img_black := EvoVillageUiSprites.draw_villager_unit(canon_pose, Color(0.0, 0.0, 0.0, 1.0))
+	var img_white := EvoVillageUiSprites.draw_villager_unit(canon_pose, Color(1.0, 1.0, 1.0, 1.0))
+	var w := img_black.get_width()
+	var h := img_black.get_height()
+	var base_img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var tunic_img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	base_img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	# White RGB across transparent tunic pixels avoids dark fringes under bilinear/mipmap filtering.
+	tunic_img.fill(Color(1.0, 1.0, 1.0, 0.0))
+
+	for y in range(h):
+		for x in range(w):
+			var c0 := img_black.get_pixel(x, y)
+			var c1 := img_white.get_pixel(x, y)
+			var a := c0.a
+			if a <= 0.001:
+				continue
+			var s := clampf(((c1.r - c0.r) + (c1.g - c0.g) + (c1.b - c0.b)) / 3.0, 0.0, 1.0)
+			if s < 0.005:
+				base_img.set_pixel(x, y, c0)
+				continue
+			var ta := clampf(a * s, 0.0, 1.0)
+			tunic_img.set_pixel(x, y, Color(1.0, 1.0, 1.0, ta))
+			var inv_s := 1.0 - s
+			if inv_s >= 0.004:
+				var ba := clampf((a * inv_s) / (1.0 - ta), 0.0, 1.0)
+				base_img.set_pixel(
+					x,
+					y,
+					Color(
+						clampf(c0.r / inv_s, 0.0, 1.0),
+						clampf(c0.g / inv_s, 0.0, 1.0),
+						clampf(c0.b / inv_s, 0.0, 1.0),
+						ba
+					)
+				)
+
+	base_img.generate_mipmaps()
+	tunic_img.generate_mipmaps()
+	return {
+		"base": ImageTexture.create_from_image(base_img),
+		"tunic": ImageTexture.create_from_image(tunic_img)
+	}
 
 
 static func get_villager_texture(pose: String, tunic_color: Color) -> ImageTexture:

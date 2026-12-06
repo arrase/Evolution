@@ -26,7 +26,7 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	var west: EvoTypes.Deme = rift.demes["deme-rift-west"]
 	var east: EvoTypes.Deme = rift.demes["deme-rift-east"]
 
-	r._assert(EvoActionMenu.MAX_NEIGHBORS == 5 and EvoActionMenu.MAX_SETTLE_OPTIONS == 3 and EvoActionMenu.MAX_OPTIONS == 18, "EvoActionMenu caps are MAX_NEIGHBORS=5, MAX_SETTLE_OPTIONS=3, MAX_OPTIONS=18")
+	r._assert(EvoActionMenu.MAX_NEIGHBORS == 4 and EvoActionMenu.MAX_SETTLE_OPTIONS == 3 and EvoActionMenu.MAX_OPTIONS == 18, "EvoActionMenu caps are MAX_NEIGHBORS=4, MAX_SETTLE_OPTIONS=3, MAX_OPTIONS=18")
 
 	var dom_menu := EvoActionMenu.build_domestic(west, rift)
 	r._assert(dom_menu.has("forage") and dom_menu.has("intensify") and dom_menu.has("fortify") and dom_menu.has("innovate"), "EvoActionMenu.build_domestic includes forage, intensify, plus fortify and innovate when eligible")
@@ -35,39 +35,21 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	var neutral_posture := EvoOutcomeForecast._describe_posture_formatted("open_harvest", 100.0, 105.0, 60.0, 1, 2, 1)
 	r._assert(not neutral_posture.contains("unnecessarily") and not neutral_posture.contains("HIGH RISK!"), "EvoOutcomeForecast._describe_posture_formatted uses neutral quantitative wording")
 
-	# Generation-0 isolation across all 3 presets (1v1 founders, zero premature diplomatic/military actions)
-	var social_military_types: Array[String] = [
-		"offer_pact", "accept_pact", "trade", "aid",
-		"demand_tribute", "pay_tribute", "raid", "conquer",
-		"betray", "unite", "accept_union"
-	]
+	# Generation-0 immediate dist-2 social contact across all 4 presets (3 1v1 + 1 four-realms)
 	for pid in EvoCatalog.PRESET_IDS:
 		var pw := EvoCatalog.create_preset_world(pid, "en", "strat-cooperation", "strat-war")
-		r._assert(pw.demes.size() == 2, "Preset %s initializes 1v1 with 2 demes at Generation 0" % pid)
+		var expected_demes := 4 if pid == "preset-four-realms" else 2
+		r._assert(pw.demes.size() == expected_demes, "Preset %s initializes with %d demes at Generation 0" % [pid, expected_demes])
 		for did in pw.demes.keys():
 			var d: EvoTypes.Deme = pw.demes[did]
-			r._assert(EvoActionMenu.contact_demes(d, pw).is_empty(), "Preset %s founder %s has empty contact_demes at Generation 0" % [pid, did])
+			r._assert(not EvoActionMenu.contact_demes(d, pw).is_empty(), "Preset %s founder %s has immediate Generation-0 dist-2 contact_demes" % [pid, did])
 			var gen0_menu := EvoActionMenu.build(d, pw)
-			var has_social_mil := false
-			var only_none_or_settle := true
-			for opt in gen0_menu:
-				var otype := str(opt["type"])
-				if otype in social_military_types:
-					has_social_mil = true
-				if otype != "none" and otype != "settle":
-					only_none_or_settle = false
-			r._assert(
-				not has_social_mil and only_none_or_settle,
-				"Preset %s founder %s Generation-0 external menu excludes social and military actions" % [pid, did]
-			)
+			r._assert(gen0_menu.size() >= 2 and gen0_menu.size() <= EvoActionMenu.MAX_OPTIONS, "Preset %s founder %s exposes bounded Generation-0 external actions (%d)" % [pid, did, gen0_menu.size()])
+			r._assert(gen0_menu.any(func(o: Dictionary) -> bool: return str(o["type"]) == "trade"), "Preset %s founder %s unlocks trade at Generation 0" % [pid, did])
 			if d.biological_trait_ids.has("bio-r-strategy") and d.population >= EvoPayoffs.settle_min_pop(d):
 				r._assert(gen0_menu.any(func(o: Dictionary) -> bool: return str(o["type"]) == "settle"), "Preset %s r-strategy founder %s unlocks settle at Generation 0" % [pid, did])
-			else:
-				r._assert(gen0_menu.size() == 1 and str(gen0_menu[0]["key"]) == "none", "Preset %s K-strategy founder %s starts with only 'none' external action at Generation 0" % [pid, did])
 
-	var menu := EvoActionMenu.build(west, rift)
 	var east_menu := EvoActionMenu.build(east, rift)
-	r._assert(menu.size() == 1 and str(menu[0]["key"]) == "none", "Isolated Gen-0 K-strategy founder external menu contains only 'none'")
 	r._assert(east_menu.size() >= 2 and east_menu.size() <= EvoActionMenu.MAX_OPTIONS, "EvoActionMenu.build generates bounded feasible external menu for r-strategy founder (%d options)" % east_menu.size())
 	var has_none := false
 	var has_domestic_in_external := false
@@ -107,20 +89,22 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	(border_world.cells["0,0"] as EvoTypes.HexCell).deme_ids.assign([bw_a.id])
 	(border_world.cells["2,0"] as EvoTypes.HexCell).deme_ids.assign([bw_b.id])
 
-	# Verify '- isolated' when a settlement has no passable perimeter neighbors or contacts
+	# Verify '- isolated' and solitaire menu when a settlement has no passable perimeter neighbors or contacts
 	for nid in HexMath.get_neighbor_ids(0, 0, border_world.cells):
 		(border_world.cells[nid] as EvoTypes.HexCell).biome = "ocean"
+	var isolated_menu := EvoActionMenu.build(bw_a, border_world)
+	r._assert(isolated_menu.size() == 1 and str(isolated_menu[0]["key"]) == "none", "Isolated ocean-surrounded settlement external menu contains only 'none'")
 	var isolated_report := EvoSituationReport.build(bw_a, border_world)
 	r._assert(isolated_report.contains("Neighbors & borders:\n- isolated"), "EvoSituationReport reports '- isolated' when settlement has no passable neighbors")
 	for nid in HexMath.get_neighbor_ids(0, 0, border_world.cells):
 		(border_world.cells[nid] as EvoTypes.HexCell).biome = "savanna"
 
-	# Distance-2 unclaimed wilderness ("1,0" wild) grants NO social or conquest contact; claiming "1,0" as crops grants both
+	# Distance-2 passable corridor grants social contact without conquest; claiming "1,0" as crops unlocks conquest
 	r._assert(
 		(border_world.cells["1,0"] as EvoTypes.HexCell).owner_deme_id == ""
-		and not EvoActionMenu.has_social_contact(bw_a, bw_b, border_world)
+		and EvoActionMenu.has_social_contact(bw_a, bw_b, border_world)
 		and not EvoActionMenu.can_reach_for_conquest(bw_a, bw_b, border_world),
-		"Distance-2 demes separated by unclaimed wild (1,0) have has_social_contact == false and can_reach_for_conquest == false"
+		"Distance-2 passable corridor grants has_social_contact == true while keeping can_reach_for_conquest == false until borders touch"
 	)
 	(border_world.cells["1,0"] as EvoTypes.HexCell).owner_deme_id = bw_a.id
 	(border_world.cells["1,0"] as EvoTypes.HexCell).land_use = "crops"
@@ -156,11 +140,71 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 		"Distance-3 territorial contact unlocks border raid and demand_tribute without urban conquer or unite"
 	)
 
-	# Prepare /v1/systemone job & payload (3 questions: posture, domestic, decision)
+	# Balanced category quotas with 4 adjacent peaceful neighbors (never truncates raid/conquer/demand_tribute) + break_pact & revolt
+	var quad_world := EvoCatalog.create_preset_world("preset-four-realms", "en")
+	var hub: EvoTypes.Deme = quad_world.demes["deme-realm-forest"]
+	hub.hex_id = "0,0"
+	hub.urban_hex_ids = ["0,0"]
+	hub.population = 180
+	hub.energy_reserves = 160.0
+	for cid in quad_world.cells.keys():
+		var qc: EvoTypes.HexCell = quad_world.cells[cid]
+		qc.deme_ids.clear()
+		qc.owner_deme_id = ""
+		qc.land_use = "wild"
+		qc.biome = "savanna"
+		qc.altitude = 0.45
+		qc.current_resources = 200.0
+	(quad_world.cells["0,0"] as EvoTypes.HexCell).deme_ids.assign([hub.id])
+	var ring_hexes: Array[String] = ["1,0", "0,1", "-1,1", "-1,0"]
+	var other_ids: Array[String] = ["deme-realm-steppe", "deme-realm-delta", "deme-realm-hills"]
+	var extra_d := EvoTypes.Deme.new()
+	extra_d.id = "deme-realm-extra"
+	extra_d.name = "Extra Neighbour"
+	extra_d.lineage_id = "lineage-extra"
+	extra_d.strategy_id = "strat-trade"
+	extra_d.population = 100
+	extra_d.energy_reserves = 90.0
+	quad_world.demes[extra_d.id] = extra_d
+	other_ids.append(extra_d.id)
+	for i in range(4):
+		var od: EvoTypes.Deme = quad_world.demes[other_ids[i]]
+		od.hex_id = ring_hexes[i]
+		od.urban_hex_ids = [ring_hexes[i]]
+		od.population = 100
+		od.energy_reserves = 90.0
+		(quad_world.cells[ring_hexes[i]] as EvoTypes.HexCell).deme_ids.assign([od.id])
+	var quad_menu := EvoActionMenu.build(hub, quad_world)
+	r._assert(
+		quad_menu.size() <= EvoActionMenu.MAX_OPTIONS
+		and quad_menu.any(func(o: Dictionary) -> bool: return str(o["type"]) == "trade")
+		and quad_menu.any(func(o: Dictionary) -> bool: return str(o["type"]) == "raid")
+		and quad_menu.any(func(o: Dictionary) -> bool: return str(o["type"]) == "conquer")
+		and quad_menu.any(func(o: Dictionary) -> bool: return str(o["type"]) == "demand_tribute"),
+		"EvoActionMenu balanced category quotas preserve raid, conquer, and demand_tribute alongside diplomacy with 4 peaceful neighbors"
+	)
+
+	var ally_rel := EvoTypes.Relation.new()
+	ally_rel.pact_turns = 2
+	ally_rel.trust = 0.40
+	quad_world.relations[EvoTypes.make_pair_key(hub.id, other_ids[0])] = ally_rel
+	var vassal_rel := EvoTypes.Relation.new()
+	vassal_rel.vassal_turns = 3
+	vassal_rel.vassal_of = other_ids[1]
+	quad_world.relations[EvoTypes.make_pair_key(hub.id, other_ids[1])] = vassal_rel
+	var treaty_menu := EvoActionMenu.build(hub, quad_world)
+	r._assert(
+		treaty_menu.any(func(o: Dictionary) -> bool: return str(o["key"]) == "break_pact:" + other_ids[0])
+		and treaty_menu.any(func(o: Dictionary) -> bool: return str(o["key"]) == "revolt:" + other_ids[1])
+		and not treaty_menu.any(func(o: Dictionary) -> bool: return str(o["type"]) in ["raid", "conquer", "demand_tribute"] and str(o["target"]) == other_ids[1]),
+		"EvoActionMenu exposes break_pact for allies and revolt (without standard raid/conquer/tribute) against overlord"
+	)
+
+	# Prepare /v1/systemone, batched /v1/systemone, and KV-cached /api/chat payloads
 	var job := EvoActionPolicy.prepare_deme_menu(west, rift)
-	var payload := EvoOllamaClient.build_payload(job, "d3:4b")
+	var payload := EvoOllamaClient.build_payload(job, "tev1:4b")
 	r._assert(typeof(payload["state"]) == TYPE_STRING and str(payload["state"]) != "", "/v1/systemone payload['state'] is a non-empty plain String")
-	r._assert(not payload.has("options"), "/v1/systemone payload omits options override so models use native context")
+	r._assert(not payload.has("options") and str(payload["keep_alive"]) == "30m", "/v1/systemone payload omits options override and sets keep_alive='30m'")
 	var questions: Dictionary = payload["questions"]
 	r._assert(questions.size() == 3 and questions.has("posture") and questions.has("domestic") and questions.has("decision"), "/v1/systemone payload['questions'] has exact 3 entries: 'posture', 'domestic', and 'decision'")
 	var q_posture: Dictionary = questions["posture"]
@@ -170,21 +214,68 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	r._assert(str(q_domestic["type"]) == "choice" and (q_domestic["criteria"] as Dictionary).size() == dom_menu.size(), "'domestic' question is type 'choice' with domestic priority criteria")
 	r._assert(str(q_decision["type"]) == "choice" and not (q_decision["criteria"] as Dictionary).is_empty(), "'decision' question is type 'choice' with external action forecast criteria")
 
-	# Pure ethos/identity instructions (no if/then numeric rules)
-	var strat_coop: EvoTypes.StrategyDef = rift.strategies_catalog[west.strategy_id]
-	var instr := EvoActionPolicy.build_instructions(west, rift)
-	r._assert(instr.contains(strat_coop.description) and instr.contains("Cooperative Alliance"), "EvoActionPolicy.build_instructions embeds StrategyDef.description and doctrine")
-	for axis_tok in ["K-strategy", "social_cohesion", "spatial_mobility", "innovation_rate", "ecological_impact", "transmission_threshold"]:
-		r._assert(instr.contains(axis_tok), "EvoActionPolicy.build_instructions includes biophysical profile metric '%s'" % axis_tok)
+	# KV-cached /api/chat payload contract
+	r._assert(EvoActionPolicy.CHAT_SYSTEM_PROMPT.length() >= 2200, "CHAT_SYSTEM_PROMPT is long enough (>= 2200 chars / >= 512 tokens) to pin KV-cache Checkpoint 1")
+	r._assert(int(EvoActionPolicy.CHAT_OPTIONS["num_predict"]) >= 192, "CHAT_OPTIONS['num_predict'] >= 192 prevents mid-JSON truncation")
+	var chat_payload := EvoOllamaClient.build_chat_payload(job, "gemma4:e4b-it-qat")
+	var chat_msgs: Array = chat_payload["messages"]
+	var chat_fmt: Dictionary = chat_payload["format"]
+	var chat_props: Dictionary = chat_fmt["properties"]
 	r._assert(
-		instr.contains("civic endurance")
-		and instr.contains("solidarity with kin")
-		and instr.contains("ecological balance")
-		and not instr.contains("if "),
-		"EvoActionPolicy.build_instructions uses pure ethos/identity trait directives without if/then numeric rules"
+		str(chat_payload["model"]) == "gemma4:e4b-it-qat"
+		and bool(chat_payload["stream"]) == false
+		and bool(chat_payload["think"]) == false
+		and str(chat_payload["keep_alive"]) == "30m"
+		and chat_payload["options"] == EvoActionPolicy.CHAT_OPTIONS,
+		"build_chat_payload sets fixed CHAT_OPTIONS, stream=false, think=false, keep_alive='30m'"
+	)
+	r._assert(
+		chat_msgs.size() == 2
+		and str((chat_msgs[0] as Dictionary)["role"]) == "system"
+		and str((chat_msgs[0] as Dictionary)["content"]) == EvoActionPolicy.CHAT_SYSTEM_PROMPT
+		and str((chat_msgs[1] as Dictionary)["role"]) == "user"
+		and str((chat_msgs[1] as Dictionary)["content"]).length() > 80
+		and str((chat_msgs[1] as Dictionary)["content"]).length() < 2400,
+		"build_chat_payload uses immutable CHAT_SYSTEM_PROMPT prefix and compact user turn"
+	)
+	r._assert(
+		(chat_props["posture"] as Dictionary)["enum"] == west.posture_forecasts.keys()
+		and (chat_props["domestic"] as Dictionary)["enum"] == west.domestic_forecasts.keys()
+		and (chat_props["action"] as Dictionary)["enum"] == west.action_forecasts.keys()
+		and (chat_fmt["required"] as Array).has("reason")
+		and (chat_fmt["required"] as Array).has("envoy")
+		and (chat_fmt["required"] as Array).has("plan"),
+		"build_chat_payload JSON schema enums match legal posture/domestic/action menus and require reason/envoy/plan"
 	)
 
-	# Situation report: Neighbors & borders, Regional radar (3-4 hexes), Horizons, domestic/posture, scorched ruins, Recent history
+	# Batched /v1/systemone shared-state multi-deme payload
+	var four_realms := EvoCatalog.create_preset_world("preset-four-realms", "en")
+	var fr_demes: Array[EvoTypes.Deme] = []
+	var fr_jobs: Array[Dictionary] = []
+	for did in ["deme-realm-forest", "deme-realm-steppe"]:
+		var d_fr: EvoTypes.Deme = four_realms.demes[did]
+		fr_demes.append(d_fr)
+		fr_jobs.append(EvoActionPolicy.prepare_deme_menu(d_fr, four_realms))
+	var shared_state := EvoSituationReport.build_shared_world_state(four_realms, fr_demes)
+	var batched := EvoOllamaClient.build_batched_systemone_payload(fr_jobs, shared_state, "tev1:4b")
+	var bq: Dictionary = batched["questions"]
+	r._assert(
+		str(batched["model"]) == "tev1:4b"
+		and str(batched["keep_alive"]) == "30m"
+		and str(batched["state"]) == shared_state
+		and bq.has("deme-realm-forest__posture") and bq.has("deme-realm-forest__domestic") and bq.has("deme-realm-forest__decision")
+		and bq.has("deme-realm-steppe__posture") and bq.has("deme-realm-steppe__domestic") and bq.has("deme-realm-steppe__decision"),
+		"build_batched_systemone_payload shares one world state across namespaced multi-deme questions"
+	)
+
+	# Purified ethos/doctrine instructions (zero raw biophysical float dumps or numeric if-rules)
+	var instr := EvoActionPolicy.build_instructions(west, rift)
+	r._assert(instr.contains(EvoSituationReport.doctrine_of(west, rift)) and instr.contains("Cooperative Alliance") and instr.contains("Ethos:"), "EvoActionPolicy.build_instructions embeds doctrine, culture name, and evolving ethos")
+	for raw_axis in ["social_cohesion", "spatial_mobility", "innovation_rate", "ecological_impact", "transmission_threshold"]:
+		r._assert(not instr.contains(raw_axis), "EvoActionPolicy.build_instructions excludes raw biophysical float label '%s'" % raw_axis)
+	r._assert(not instr.contains("if "), "EvoActionPolicy.build_instructions contains no hardcoded if/then rules")
+
+	# Situation report: stable-to-volatile blocks, Horizons, Neighbors & borders, Regional radar (3-4 hexes), scorched ruins, Recent history
 	var perim_ids := EvoTypes.urban_perimeter_hex_ids(west, rift)
 	for nid in perim_ids:
 		var pc: EvoTypes.HexCell = rift.cells[nid]
@@ -201,47 +292,98 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	r._assert(not west.memory.is_empty() and not east.memory.is_empty(), "EvoTurnEngine records domestic economic actions in deme.memory when external action is 'none'")
 
 	var report := EvoSituationReport.build(west, rift)
-	r._assert(report.contains("Horizons:"), "EvoSituationReport.build includes Horizons:")
-	r._assert(report.contains("Neighbors & borders:") and report.contains("Regional radar (3-4 hexes):"), "EvoSituationReport.build includes Neighbors & borders and Regional radar (3-4 hexes)")
+	r._assert(report.contains("IDENTITY:") and report.contains("DOCTRINE:") and report.contains("ETHOS:") and report.contains("Horizons:"), "EvoSituationReport.build includes stable identity, doctrine, ethos, and Horizons blocks")
+	r._assert(report.contains("Neighbors & borders:"), "EvoSituationReport.build includes Neighbors & borders")
 	r._assert(report.contains("domestic forage, posture open harvest"), "EvoSituationReport.build includes active domestic focus and rural defense posture")
-	r._assert(report.contains("scorched ruins (1 turns to recover)"), "EvoSituationReport.build reports nearby ruined fields and recovery countdown")
+	r._assert(report.contains("scorched ruins 1 turns to recover"), "EvoSituationReport.build reports nearby ruined fields and recovery countdown")
 	r._assert(report.contains("Recent history:") and report.contains("foraged"), "EvoSituationReport.build includes Recent history with deme's own past turn actions")
+	var fr_report := EvoSituationReport.build(four_realms.demes["deme-realm-forest"], four_realms)
+	r._assert(fr_report.contains("Regional radar (3-4 hexes):"), "EvoSituationReport.build reports Regional radar (3-4 hexes) for 3-4 hex distant realms")
 
 
 static func _test_slot_routing_and_deterministic_turn_sampling(r) -> void:
 	print("-- Testing Faction Slot Routing, Control Mode & Deterministic TEMPERATURE=0.45 Turn Sampling --")
 	r._assert(is_equal_approx(EvoActionPolicy.TEMPERATURE, 0.45), "EvoActionPolicy.TEMPERATURE is 0.45")
 
+	var prev_mode := EvoUserSettings.cognitive_mode
 	var prev_p := EvoUserSettings.primary_model
 	var prev_s := EvoUserSettings.secondary_model
+	var prev_so := EvoUserSettings.systemone_model
+	var prev_duel := EvoUserSettings.dual_model_duel
 
-	# 1. Independent routing for Slot A vs Slot B + identical-model scientific control mode
-	EvoUserSettings.primary_model = "d3:4b"
-	EvoUserSettings.secondary_model = "tev1:4b"
-	r._assert(EvoDecisionModel.resolve_model_for_slot("A") == "d3:4b" and EvoDecisionModel.resolve_model_for_slot("B") == "tev1:4b", "resolve_model_for_slot routes A -> primary_model and B -> secondary_model")
+	# 1. Single-pinned default model routing (zero VRAM swap) + opt-in dual_model_duel A/B routing
+	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_CHAT_JSON
+	EvoUserSettings.primary_model = "gemma4:e4b-it-qat"
+	EvoUserSettings.secondary_model = "ornith-1.5:9b"
+	EvoUserSettings.dual_model_duel = false
+	r._assert(
+		EvoDecisionModel.resolve_model_for_slot("A") == "gemma4:e4b-it-qat"
+		and EvoDecisionModel.resolve_model_for_slot("B") == "gemma4:e4b-it-qat",
+		"Single-pinned default (dual_model_duel=false) routes all slots to primary active model"
+	)
 
 	var world := EvoCatalog.create_preset_world("preset-rift-savanna", "en", "strat-expansion", "strat-trade")
 	var da: EvoTypes.Deme = world.demes["deme-rift-west"]
 	var db: EvoTypes.Deme = world.demes["deme-rift-east"]
 	EvoDecisionModel.reassign_world_models(world)
-	r._assert(da.decision_model_tag == "d3:4b" and db.decision_model_tag == "tev1:4b", "reassign_world_models assigns distinct models by faction_slot")
+	r._assert(da.decision_model_tag == "gemma4:e4b-it-qat" and db.decision_model_tag == "gemma4:e4b-it-qat", "reassign_world_models pins single active model across all demes by default")
 
-	EvoUserSettings.primary_model = "d3:4b"
-	EvoUserSettings.secondary_model = "d3:4b"
+	EvoUserSettings.dual_model_duel = true
 	EvoDecisionModel.reassign_world_models(world)
-	r._assert(da.decision_model_tag == "d3:4b" and db.decision_model_tag == "d3:4b", "Control mode (primary_model == secondary_model) assigns identical model to both slots")
+	r._assert(da.decision_model_tag == "gemma4:e4b-it-qat" and db.decision_model_tag == "ornith-1.5:9b", "Opt-in dual_model_duel=true assigns distinct models by faction_slot")
 
+	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_SYSTEMONE_BATCHED
+	EvoUserSettings.systemone_model = "tev1:4b"
+	EvoUserSettings.dual_model_duel = false
+	EvoDecisionModel.reassign_world_models(world)
+	r._assert(da.decision_model_tag == "tev1:4b" and db.decision_model_tag == "tev1:4b", "systemone_batched mode pins single decision model across all slots")
+
+	# Mode-switch status race safety: stale status from opposite mode still resolves active mode's model pool
+	var stale_chat_status := {
+		"cognitive_mode": EvoUserSettings.MODE_CHAT_JSON,
+		"primary_tag": "gemma4:e4b-it-qat",
+		"secondary_tag": "gemma4:e4b-it-qat",
+		"primary_ready": true,
+		"secondary_ready": true,
+		"chat_models": ["gemma4:e4b-it-qat"],
+		"decision_models": ["tev1:4b", "d3:4b"]
+	}
+	r._assert(
+		EvoOllamaClient._resolve_ollama_model_for_tag("tev1:4b", stale_chat_status) == "tev1:4b",
+		"Mode switch chat_json -> systemone_batched resolves decision model 'tev1:4b' even with stale chat_json status"
+	)
+	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_CHAT_JSON
+	var stale_s1_status := {
+		"cognitive_mode": EvoUserSettings.MODE_SYSTEMONE_BATCHED,
+		"primary_tag": "tev1:4b",
+		"secondary_tag": "tev1:4b",
+		"primary_ready": true,
+		"secondary_ready": true,
+		"chat_models": ["gemma4:e4b-it-qat"],
+		"decision_models": ["tev1:4b", "d3:4b"]
+	}
+	r._assert(
+		EvoOllamaClient._resolve_ollama_model_for_tag("gemma4:e4b-it-qat", stale_s1_status) == "gemma4:e4b-it-qat",
+		"Mode switch systemone_batched -> chat_json resolves chat model 'gemma4:e4b-it-qat' even with stale systemone status"
+	)
+
+	EvoUserSettings.cognitive_mode = prev_mode
 	EvoUserSettings.primary_model = prev_p
 	EvoUserSettings.secondary_model = prev_s
+	EvoUserSettings.systemone_model = prev_so
+	EvoUserSettings.dual_model_duel = prev_duel
 
-	# 2. Category-level sharpening at TEMPERATURE=0.45: singletons sharpen upward, multi-target social actions avoid dilution
+	# 2. Flat per-option Boltzmann sharpening at TEMPERATURE=0.45 (no multi-target category inflation)
 	var single_sharp := EvoActionPolicy._sharpen_and_normalize({"forage": 0.55, "intensify": 0.45}, ["forage", "intensify"])
 	r._assert(float(single_sharp["forage"]) > 0.55, "TEMPERATURE=0.45 sharpens singleton raw probability 0.55 upward (%.4f)" % float(single_sharp["forage"]))
 	var multi_keys: Array = ["none", "trade:b", "trade:c", "trade:d"]
 	var multi_raw := {"none": 0.25, "trade:b": 0.15, "trade:c": 0.15, "trade:d": 0.15}
 	var multi_sharp := EvoActionPolicy._sharpen_and_normalize(multi_raw, multi_keys)
-	var trade_mass := float(multi_sharp["trade:b"]) + float(multi_sharp["trade:c"]) + float(multi_sharp["trade:d"])
-	r._assert(trade_mass > float(multi_sharp["none"]) and trade_mass > 0.70, "Category-level sharpening preserves multi-target trade mass (%.4f) above singleton none (%.4f)" % [trade_mass, float(multi_sharp["none"])])
+	r._assert(
+		float(multi_sharp["none"]) > 0.45
+		and float(multi_sharp["none"]) > float(multi_sharp["trade:b"]) * 2.5,
+		"Flat Boltzmann sharpening preserves stronger singleton 'none' (%.4f) without N^2.22 multi-target inflation (each trade=%.4f)" % [float(multi_sharp["none"]), float(multi_sharp["trade:b"])]
+	)
 
 	# 3. apply_live_result sets deterministic argmax preview on action, domestic, and posture WITHOUT consuming state.rng
 	db.population = 150
@@ -324,6 +466,49 @@ static func _test_slot_routing_and_deterministic_turn_sampling(r) -> void:
 		if saw_intensify and saw_none:
 			break
 	r._assert(saw_intensify and saw_none, "sample_turn_decisions samples non-dominant domestic and external options proportionally at TEMPERATURE=0.45")
+
+	# 5. Dual-mode chat_json apply_live_result: populates reason/plan/envoy and clears envoy for non-deme targets
+	var chat_trade_key := "trade:" + db.id
+	var chat_entry := {
+		"mode": EvoUserSettings.MODE_CHAT_JSON,
+		"chosen_action_key": chat_trade_key,
+		"domestic_action": "forage",
+		"defense_posture": "patrol_fields",
+		"reason": "Trade strengthens our commercial ties safely.",
+		"envoy": "Let our caravans prosper together.",
+		"plan": "Build trust toward a formal alliance.",
+		"confidence": 0.88
+	}
+	EvoActionPolicy.apply_live_result(da, chat_entry, world)
+	r._assert(
+		str(da.chosen_action["key"]) == chat_trade_key
+		and da.domestic_action == "forage"
+		and da.defense_posture == "patrol_fields"
+		and da.last_reason == "Trade strengthens our commercial ties safely."
+		and da.current_plan == "Build trust toward a formal alliance."
+		and da.last_envoy_sent == "Let our caravans prosper together.",
+		"chat_json apply_live_result populates action, posture, domestic, last_reason, current_plan, and last_envoy_sent"
+	)
+	EvoActionPolicy.sample_turn_decisions(da, test_rng)
+	r._assert(str(da.chosen_action["key"]) == chat_trade_key and da.domestic_action == "forage", "sample_turn_decisions preserves coherent chat_json choice without overriding LLM reasoning")
+
+	var settle_key := ""
+	for k in da.action_forecasts.keys():
+		if str(k).begins_with("settle:"):
+			settle_key = str(k)
+			break
+	var chat_non_deme := {
+		"mode": EvoUserSettings.MODE_CHAT_JSON,
+		"chosen_action_key": settle_key if settle_key != "" else "none",
+		"domestic_action": "forage",
+		"defense_posture": "open_harvest",
+		"reason": "Expanding onto fertile frontier land.",
+		"envoy": "This envoy should be cleared for hex targets.",
+		"plan": "Establish new frontier outpost.",
+		"confidence": 0.88
+	}
+	EvoActionPolicy.apply_live_result(da, chat_non_deme, world)
+	r._assert(da.last_envoy_sent == "", "chat_json apply_live_result clears last_envoy_sent on non-deme targets (settle/none)")
 	EvoOllamaClient.clear_cache()
 
 
@@ -340,6 +525,10 @@ static func _test_nonblocking_async_decision_and_smooth_panning(r) -> void:
 	main.quit_on_close_enabled = false
 	r.root.add_child(main)
 	if main.camera == null:
+		main.get_node("WorldRenderer")._ready()
+		main.get_node("CameraController")._ready()
+		main.get_node("HudLayer/WorldLabelsOverlay")._ready()
+		main.get_node("HudLayer/MainHud")._ready()
 		main._ready()
 
 	main.load_preset("preset-rift-savanna")
@@ -382,15 +571,17 @@ static func _test_nonblocking_async_decision_and_smooth_panning(r) -> void:
 
 	main.world_renderer.refresh()
 	main.world_renderer._process(0.016)
-	r._assert(not main.world_renderer._column_state_cache.is_empty(), "WorldRenderer column visual state cache populated")
-	r._assert(not main.world_renderer._cell_flora_cache.is_empty(), "WorldRenderer static flora prop cache populated")
+	r._assert(main.world_renderer.terrain != null and main.world_renderer.terrain._terrain_mesh_inst.mesh != null, "WorldRenderer 3D terrain mesh populated")
+	r._assert(main.world_renderer.flora != null and main.world_renderer.flora.get_draw_call_count() > 0, "WorldRenderer 3D instanced flora batches populated")
+	r._assert(main.world_renderer.settlements != null and main.world_renderer.settlements._anchors.size() >= 16, "WorldRenderer 3D settlement anchors populated for all 16+ demes")
+	r._assert(main.world_renderer.interactions != null and main.world_renderer.interactions._layer1_root.get_child_count() >= 4, "WorldRenderer 3D interaction layers populated")
 
 	var max_step_and_frame_ms: float = 0.0
 	var max_pan_frame_ms: float = 0.0
 	for _step_i in range(6):
 		EvoOllamaClient.clear_cache()
-		main.camera.pan_offset += Vector2(28.0, -18.0)
-		main.camera._target_pan = main.camera.pan_offset
+		main.camera.focus_world_pos(main.camera.get_target_pos() + Vector3(0.45, 0.0, -0.30), main.camera.get_distance(), false)
+		main.camera.set_yaw(main.camera.get_yaw() + 0.08, false)
 		var frame_t0 := Time.get_ticks_usec()
 		main.step_generation()
 		main.camera._process(0.016)
@@ -399,8 +590,7 @@ static func _test_nonblocking_async_decision_and_smooth_panning(r) -> void:
 		var frame_ms := float(Time.get_ticks_usec() - frame_t0) / 1000.0
 		max_step_and_frame_ms = maxf(max_step_and_frame_ms, frame_ms)
 
-		main.camera.pan_offset += Vector2(-14.0, 10.0)
-		main.camera._target_pan = main.camera.pan_offset
+		main.camera.focus_world_pos(main.camera.get_target_pos() + Vector3(-0.25, 0.0, 0.18), main.camera.get_distance(), false)
 		var pan_t0 := Time.get_ticks_usec()
 		main.camera._process(0.016)
 		main.world_renderer._process(0.016)
@@ -410,21 +600,37 @@ static func _test_nonblocking_async_decision_and_smooth_panning(r) -> void:
 	print("[PERF] check_ollama_status=%.3f ms | evaluate_all_demes(16)=%.3f ms | max_turn_step_while_panning=%.3f ms | max_pan_frame=%.3f ms" % [
 		status_ms, eval_ms, max_step_and_frame_ms, max_pan_frame_ms
 	])
-	r._assert(max_pan_frame_ms < 10.0, "Camera panning frame with 16 demes renders smoothly without rebuild stutter (max %.3f ms)" % max_pan_frame_ms)
-	r._assert(max_step_and_frame_ms < 45.0, "Turn step (3-question prep) + renderer rebuild while panning with 16 demes completes promptly (max %.3f ms)" % max_step_and_frame_ms)
+	r._assert(max_pan_frame_ms < 10.0, "3D camera panning frame with 16 demes renders smoothly without rebuild stutter (max %.3f ms)" % max_pan_frame_ms)
+	r._assert(max_step_and_frame_ms < 75.0, "Turn step + 3D diorama rebuild while orbiting with 16 demes completes promptly (max %.3f ms)" % max_step_and_frame_ms)
 
-	main.camera.reset_camera()
-	main.camera.pan_offset = main.camera._target_pan
-	main.camera.zoom_level = main.camera._target_zoom
-	var cursor_offset := Vector2(320.0, -180.0)
-	var world_pt_before := (cursor_offset - main.camera._target_pan) / main.camera._target_zoom
-	main.camera.zoom_by(0.45, cursor_offset)
-	var world_pt_after := (cursor_offset - main.camera._target_pan) / main.camera._target_zoom
-	r._assert(world_pt_before.distance_to(world_pt_after) < 0.01, "Zoom around cursor pivot preserves exact world point under cursor")
+	main.camera.reset_camera(true)
+	r._assert(
+		is_equal_approx(main.camera.get_yaw(), EvoCameraRig3D.DEFAULT_YAW)
+		and is_equal_approx(main.camera.get_distance(), EvoCameraRig3D.DEFAULT_DISTANCE),
+		"3D camera reset_camera(true) restores default yaw and distance"
+	)
 
-	main.camera._target_zoom = EvoCameraController.MAX_ZOOM
+	main.camera.set_yaw(0.85, true)
+	r._assert(is_equal_approx(main.camera.get_yaw(), 0.85), "3D camera set_yaw(0.85, true) updates yaw immediately")
+
+	main.camera.apply_preset("fit", true)
+	var fit_dist := main.camera.get_distance()
+	r._assert(fit_dist >= EvoCameraRig3D.MIN_DISTANCE and fit_dist <= EvoCameraRig3D.MAX_DISTANCE, "3D camera apply_preset('fit', true) sets bounded fit distance (%.2f)" % fit_dist)
+
+	main.camera.apply_preset("high", true)
+	r._assert(is_equal_approx(main.camera.get_pitch_deg(), 72.0), "3D camera apply_preset('high', true) switches pitch to 72 degrees")
+
+	main.camera.zoom_by(-0.25)
+	for _z in range(25):
+		main.camera._process(0.05)
+	r._assert(main.camera.get_distance() < fit_dist, "3D camera zoom_by(-0.25) smoothly decreases camera distance")
+
+	var outer_xz := EvoWorldCoords.hex_to_xz(5, 0)
 	main.camera.focus_on_hex(5, 0, 0.5)
-	r._assert(main.camera._target_pan.length() > 5000.0, "Outer ring hexes are reachable at MAX_ZOOM without premature clamping")
+	for _f in range(30):
+		main.camera._process(0.05)
+	var focused_pos := main.camera.get_target_pos()
+	r._assert(Vector2(focused_pos.x, focused_pos.z).distance_to(Vector2(outer_xz.x, outer_xz.z)) < 0.25, "Outer ring hex (5,0) is reachable via focus_on_hex without premature clamping")
 
 	var max_id_len: int = 0
 	for did in state.demes.keys():

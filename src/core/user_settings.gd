@@ -1,12 +1,33 @@
 class_name EvoUserSettings
 extends RefCounted
 
-const DEFAULT_PRIMARY_MODEL: String = "d3:4b"
+const MODE_CHAT_JSON: String = "chat_json"
+const MODE_SYSTEMONE_BATCHED: String = "systemone_batched"
+
+const DEFAULT_COGNITIVE_MODE: String = MODE_CHAT_JSON
+const DEFAULT_PRIMARY_MODEL: String = "gemma4:e4b-it-qat"
+const DEFAULT_SYSTEMONE_MODEL: String = "tev1:4b"
 const DEFAULT_SECONDARY_MODEL: String = "tev1:4b"
 
+static var cognitive_mode: String = DEFAULT_COGNITIVE_MODE
 static var primary_model: String = DEFAULT_PRIMARY_MODEL
+static var systemone_model: String = DEFAULT_SYSTEMONE_MODEL
 static var secondary_model: String = DEFAULT_SECONDARY_MODEL
+static var dual_model_duel: bool = false
+static var show_intentions_overlay: bool = false
 static var config_path_override: String = ""
+
+
+static func is_chat_json_mode() -> bool:
+	return cognitive_mode == MODE_CHAT_JSON
+
+
+static func get_active_model(faction_slot: String = "") -> String:
+	if dual_model_duel and faction_slot == "B":
+		return secondary_model
+	if cognitive_mode == MODE_SYSTEMONE_BATCHED:
+		return systemone_model
+	return primary_model
 
 
 static func get_config_dir() -> String:
@@ -35,10 +56,19 @@ static func load_settings() -> void:
 	file.close()
 	if parsed is Dictionary:
 		var data := parsed as Dictionary
-		if data.has("primary_model") and str(data["primary_model"]).strip_edges() != "":
-			primary_model = str(data["primary_model"]).strip_edges()
+		var has_mode := data.has("cognitive_mode") and str(data["cognitive_mode"]) in [MODE_CHAT_JSON, MODE_SYSTEMONE_BATCHED]
+		if has_mode:
+			cognitive_mode = str(data["cognitive_mode"])
+			if data.has("primary_model") and str(data["primary_model"]).strip_edges() != "":
+				primary_model = str(data["primary_model"]).strip_edges()
+		if data.has("systemone_model") and str(data["systemone_model"]).strip_edges() != "":
+			systemone_model = str(data["systemone_model"]).strip_edges()
 		if data.has("secondary_model") and str(data["secondary_model"]).strip_edges() != "":
 			secondary_model = str(data["secondary_model"]).strip_edges()
+		if data.has("dual_model_duel"):
+			dual_model_duel = bool(data["dual_model_duel"])
+		if data.has("show_intentions_overlay"):
+			show_intentions_overlay = bool(data["show_intentions_overlay"])
 
 
 static func save_settings() -> void:
@@ -47,8 +77,12 @@ static func save_settings() -> void:
 	if file == null:
 		return
 	var payload := {
+		"cognitive_mode": cognitive_mode,
 		"primary_model": primary_model,
-		"secondary_model": secondary_model
+		"systemone_model": systemone_model,
+		"secondary_model": secondary_model,
+		"dual_model_duel": dual_model_duel,
+		"show_intentions_overlay": show_intentions_overlay
 	}
 	file.store_string(JSON.stringify(payload, "\t") + "\n")
 	file.close()

@@ -1,311 +1,804 @@
 class_name EvoHudSettingsModals
-extends RefCounted
+extends Control
+
+signal settings_popover_toggled(is_open: bool)
+signal cognitive_settings_changed()
+signal decision_models_changed()
+signal settings_changed(auto_pause: bool, unlimited_pressure: bool, free_sandbox: bool)
+signal camera_preset_requested(action: String, value: float)
+signal language_changed(lang: String)
+signal export_requested()
+signal import_requested()
+signal startup_blocked_changed(blocked: bool)
+signal quit_requested()
+
+const CAMERA_PRESETS: Array[Dictionary] = [
+	{"i18n": "camera.low_diorama", "action": "pitch", "value": 30.0},
+	{"i18n": "camera.isometric", "action": "pitch", "value": 55.0},
+	{"i18n": "camera.tactical", "action": "pitch", "value": 58.0},
+	{"i18n": "camera.strategic_top", "action": "pitch", "value": 72.0},
+	{"i18n": "camera.fit_map", "action": "fit", "value": 0.0},
+	{"i18n": "camera.reset_orbit", "action": "reset_orbit", "value": 0.0}
+]
+
+var _lang: String = "es"
+var _last_state: EvoTypes.WorldState = null
+var _suppress_cognitive_signal: bool = false
+var _startup_models_checked: bool = false
+var _ollama_startup_blocked: bool = false
+var _pull_in_progress: bool = false
+var _pending_missing_models: Array[String] = []
+
+# Settings Popover widgets
+var _settings_popup: PanelContainer
+var _title_lbl: Label
+var _ollama_status_pill: EvoUiWidgets.StatusPill
+var _models_diag_lbl: Label
+var _cognitive_mode_lbl: Label
+var _cognitive_mode_opt: OptionButton
+var _primary_model_lbl: Label
+var _primary_model_opt: OptionButton
+var _kv_hint_lbl: Label
+var _dual_duel_check: CheckBox
+var _secondary_row: HBoxContainer
+var _secondary_model_lbl: Label
+var _secondary_model_opt: OptionButton
+var _refresh_models_btn: Button
+
+var _rules_hdr_lbl: Label
+var _auto_pause_check: CheckBox
+var _unlimited_pressure_check: CheckBox
+var _free_sandbox_check: CheckBox
+
+var _cam_hdr_lbl: Label
+var _cam_buttons: Array[Button] = []
+
+var _data_hdr_lbl: Label
+var _lang_lbl: Label
+var _lang_es_btn: Button
+var _lang_en_btn: Button
+var _export_btn: Button
+var _import_btn: Button
+
+# Blocking Ollama Offline / Missing Models Modal widgets
+var _ollama_modal: ColorRect
+var _modal_title_lbl: Label
+var _modal_desc_lbl: Label
+var _modal_progress_bar: ProgressBar
+var _modal_status_lbl: Label
+var _modal_retry_btn: Button
+var _modal_download_btn: Button
+var _modal_skip_btn: Button
 
 
-static func build_settings_popup(hud: Control) -> void:
-	hud._settings_popup = PanelContainer.new()
-	hud._settings_popup.visible = false
-	hud._settings_popup.anchor_left = 1.0
-	hud._settings_popup.anchor_right = 1.0
-	hud._settings_popup.anchor_top = 0.0
-	hud._settings_popup.anchor_bottom = 0.0
-	hud._settings_popup.offset_left = -736
-	hud._settings_popup.offset_right = -364
-	hud._settings_popup.offset_top = 10
-	hud._settings_popup.offset_bottom = 420
-	hud._settings_popup.z_index = 30
-	hud._settings_popup.add_theme_stylebox_override("panel", EvoUiStyle.make_wood_frame_box(8))
-	hud.add_child(hud._settings_popup)
-
-	var inner := PanelContainer.new()
-	inner.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_panel(8, false))
-	hud._settings_popup.add_child(inner)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
-	inner.add_child(vbox)
-
-	# System 1 Ollama Models Diagnostic & Selection Card
-	var diag_card := PanelContainer.new()
-	diag_card.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_card(Color("#fbf2de"), EvoUiStyle.COLOR_GOLD_BEVEL, 6))
-	vbox.add_child(diag_card)
-
-	var diag_vbox := VBoxContainer.new()
-	diag_vbox.add_theme_constant_override("separation", 5)
-	diag_card.add_child(diag_vbox)
-
-	hud._models_diag_lbl = Label.new()
-	hud._models_diag_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hud._models_diag_lbl.add_theme_font_size_override("font_size", 11)
-	hud._models_diag_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
-	diag_vbox.add_child(hud._models_diag_lbl)
-
-	# Primary Decision Model Row
-	var p_row := HBoxContainer.new()
-	p_row.add_theme_constant_override("separation", 6)
-	diag_vbox.add_child(p_row)
-
-	hud._primary_model_lbl = Label.new()
-	hud._primary_model_lbl.custom_minimum_size = Vector2(140, 0)
-	hud._primary_model_lbl.add_theme_font_size_override("font_size", 11)
-	hud._primary_model_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
-	p_row.add_child(hud._primary_model_lbl)
-
-	hud._primary_model_opt = OptionButton.new()
-	hud._primary_model_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hud._primary_model_opt.fit_to_longest_item = false
-	hud._primary_model_opt.clip_text = true
-	hud._primary_model_opt.add_theme_font_size_override("font_size", 11)
-	hud._primary_model_opt.item_selected.connect(hud._on_primary_model_selected)
-	p_row.add_child(hud._primary_model_opt)
-
-	# Secondary Decision Model Row
-	var s_row := HBoxContainer.new()
-	s_row.add_theme_constant_override("separation", 6)
-	diag_vbox.add_child(s_row)
-
-	hud._secondary_model_lbl = Label.new()
-	hud._secondary_model_lbl.custom_minimum_size = Vector2(140, 0)
-	hud._secondary_model_lbl.add_theme_font_size_override("font_size", 11)
-	hud._secondary_model_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
-	s_row.add_child(hud._secondary_model_lbl)
-
-	hud._secondary_model_opt = OptionButton.new()
-	hud._secondary_model_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hud._secondary_model_opt.fit_to_longest_item = false
-	hud._secondary_model_opt.clip_text = true
-	hud._secondary_model_opt.add_theme_font_size_override("font_size", 11)
-	hud._secondary_model_opt.item_selected.connect(hud._on_secondary_model_selected)
-	s_row.add_child(hud._secondary_model_opt)
-
-	# Dedicated Full-Width Refresh Models Button
-	hud._refresh_models_btn = Button.new()
-	hud._refresh_models_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hud._refresh_models_btn.add_theme_font_size_override("font_size", 11)
-	hud._refresh_models_btn.pressed.connect(hud._on_refresh_models_pressed)
-	diag_vbox.add_child(hud._refresh_models_btn)
-
-	# Language Row
-	var lang_row := HBoxContainer.new()
-	lang_row.add_theme_constant_override("separation", 6)
-	vbox.add_child(lang_row)
-
-	var lang_lbl := Label.new()
-	lang_lbl.text = "🌐 Idioma / Language:"
-	lang_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lang_row.add_child(lang_lbl)
-
-	hud._lang_es_btn = Button.new()
-	hud._lang_es_btn.text = "ES"
-	hud._lang_es_btn.pressed.connect(hud._on_lang_selected.bind("es"))
-	lang_row.add_child(hud._lang_es_btn)
-
-	hud._lang_en_btn = Button.new()
-	hud._lang_en_btn.text = "EN"
-	hud._lang_en_btn.pressed.connect(hud._on_lang_selected.bind("en"))
-	lang_row.add_child(hud._lang_en_btn)
-
-	hud._auto_pause_check = CheckBox.new()
-	hud._auto_pause_check.toggled.connect(hud._on_settings_toggled)
-	vbox.add_child(hud._auto_pause_check)
-
-	hud._unlimited_pressure_check = CheckBox.new()
-	hud._unlimited_pressure_check.toggled.connect(hud._on_settings_toggled)
-	vbox.add_child(hud._unlimited_pressure_check)
-
-	hud._free_sandbox_check = CheckBox.new()
-	hud._free_sandbox_check.toggled.connect(hud._on_settings_toggled)
-	vbox.add_child(hud._free_sandbox_check)
-
-	hud._cam_lbl = Label.new()
-	hud._cam_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
-	vbox.add_child(hud._cam_lbl)
-
-	var cam_flow := HFlowContainer.new()
-	cam_flow.add_theme_constant_override("h_separation", 5)
-	cam_flow.add_theme_constant_override("v_separation", 5)
-	vbox.add_child(cam_flow)
-
-	for deg in [32.0, 48.0, 68.0]:
-		var b := Button.new()
-		b.text = "%d°" % int(deg)
-		b.pressed.connect(hud._on_cam_preset_pressed.bind("pitch", deg))
-		cam_flow.add_child(b)
-
-	var fit_cam_btn := Button.new()
-	fit_cam_btn.text = "Mapa"
-	fit_cam_btn.tooltip_text = "Vista de mapa completo (Tecla F / 0)"
-	fit_cam_btn.pressed.connect(hud._on_cam_preset_pressed.bind("fit", 0.0))
-	cam_flow.add_child(fit_cam_btn)
-
-	var reset_cam_btn := Button.new()
-	reset_cam_btn.text = "🎯 Reset"
-	reset_cam_btn.pressed.connect(hud._on_cam_preset_pressed.bind("reset", 0.0))
-	cam_flow.add_child(reset_cam_btn)
-
-
-static func build_missing_models_modal(hud: Control) -> void:
-	hud._missing_models_modal = ColorRect.new()
-	hud._missing_models_modal.visible = false
-	hud._missing_models_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hud._missing_models_modal.color = Color(0.06, 0.04, 0.03, 0.72)
-	hud._missing_models_modal.mouse_filter = Control.MOUSE_FILTER_STOP
-	hud._missing_models_modal.z_index = 60
-	hud.add_child(hud._missing_models_modal)
-
-	var mm_card := PanelContainer.new()
-	mm_card.anchor_left = 0.5
-	mm_card.anchor_right = 0.5
-	mm_card.anchor_top = 0.5
-	mm_card.anchor_bottom = 0.5
-	mm_card.offset_left = -230
-	mm_card.offset_right = 230
-	mm_card.offset_top = -120
-	mm_card.offset_bottom = 120
-	mm_card.add_theme_stylebox_override("panel", EvoUiStyle.make_wood_frame_box(8))
-	hud._missing_models_modal.add_child(mm_card)
-
-	var mm_inner := PanelContainer.new()
-	mm_inner.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_panel(10, false))
-	mm_card.add_child(mm_inner)
-
-	var mm_vbox := VBoxContainer.new()
-	mm_vbox.add_theme_constant_override("separation", 8)
-	mm_inner.add_child(mm_vbox)
-
-	hud._missing_models_title_lbl = Label.new()
-	hud._missing_models_title_lbl.add_theme_font_size_override("font_size", 14)
-	hud._missing_models_title_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
-	hud._missing_models_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	mm_vbox.add_child(hud._missing_models_title_lbl)
-
-	hud._missing_models_desc_lbl = Label.new()
-	hud._missing_models_desc_lbl.add_theme_font_size_override("font_size", 11)
-	hud._missing_models_desc_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_INK)
-	hud._missing_models_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	mm_vbox.add_child(hud._missing_models_desc_lbl)
-
-	hud._missing_models_progress_bar = ProgressBar.new()
-	hud._missing_models_progress_bar.visible = false
-	hud._missing_models_progress_bar.min_value = 0.0
-	hud._missing_models_progress_bar.max_value = 100.0
-	hud._missing_models_progress_bar.value = 0.0
-	hud._missing_models_progress_bar.show_percentage = true
-	hud._missing_models_progress_bar.custom_minimum_size = Vector2(0, 16)
-	EvoUiStyle.style_progress_bar(hud._missing_models_progress_bar, EvoUiStyle.COLOR_GREEN_OK)
-	mm_vbox.add_child(hud._missing_models_progress_bar)
-
-	hud._missing_models_status_lbl = Label.new()
-	hud._missing_models_status_lbl.visible = false
-	hud._missing_models_status_lbl.add_theme_font_size_override("font_size", 11)
-	hud._missing_models_status_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_SEPIA)
-	hud._missing_models_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	mm_vbox.add_child(hud._missing_models_status_lbl)
-
-	var mm_btns := HBoxContainer.new()
-	mm_btns.alignment = BoxContainer.ALIGNMENT_END
-	mm_btns.add_theme_constant_override("separation", 8)
-	mm_vbox.add_child(mm_btns)
-
-	hud._missing_models_skip_btn = Button.new()
-	hud._missing_models_skip_btn.pressed.connect(hud._on_missing_models_skip_pressed)
-	mm_btns.add_child(hud._missing_models_skip_btn)
-
-	hud._missing_models_download_btn = Button.new()
-	hud._missing_models_download_btn.pressed.connect(hud._on_missing_models_download_pressed)
-	mm_btns.add_child(hud._missing_models_download_btn)
-
-
-static func refresh_settings_static_labels(hud: Control) -> void:
-	EvoUiStyle.apply_button_active(hud._lang_es_btn, hud._lang == "es")
-	EvoUiStyle.apply_button_active(hud._lang_en_btn, hud._lang == "en")
-
-	hud._primary_model_lbl.text = EvoUiStyle.tr_text(hud._lang, "Modelo Estrategia A:", "Strategy A Model:")
-	hud._secondary_model_lbl.text = EvoUiStyle.tr_text(hud._lang, "Modelo Estrategia B:", "Strategy B Model:")
-	hud._refresh_models_btn.text = EvoUiStyle.tr_text(hud._lang, "🔄 Actualizar modelos de decisión", "🔄 Refresh decision models")
-	hud._refresh_models_btn.tooltip_text = EvoUiStyle.tr_text(
-		hud._lang,
-		"Volver a consultar en Ollama los modelos de decisión descargados en la máquina",
-		"Re-query Ollama for downloaded decision models on this machine"
-	)
-	refresh_decision_model_selectors(hud)
-	hud._auto_pause_check.text = EvoUiStyle.tr_text(hud._lang, "Auto-pausa en hitos", "Auto-pause on milestones")
-	hud._unlimited_pressure_check.text = EvoUiStyle.tr_text(hud._lang, "Energía Ilimitada", "Unlimited Energy")
-	hud._free_sandbox_check.text = EvoUiStyle.tr_text(hud._lang, "Sandbox Libre", "Free Sandbox")
-	hud._cam_lbl.text = EvoUiStyle.tr_text(hud._lang, "🎥 Ángulo y Rotación de Cámara:", "🎥 Camera Angle & Orbit:")
-
-
-static func refresh_settings_popup(hud: Control) -> void:
-	if hud._world_state == null:
+func setup(lang: String = "es") -> void:
+	_lang = lang
+	if _settings_popup != null:
+		set_language(lang)
 		return
-	var p_model := EvoUserSettings.primary_model
-	var s_model := EvoUserSettings.secondary_model
+
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	z_index = 35
+
+	_build_settings_popover()
+	_build_ollama_modal()
+	set_language(lang)
+
+
+func set_settings_open(open: bool) -> void:
+	if _settings_popup == null or _settings_popup.visible == open:
+		return
+	_settings_popup.visible = open
+	if open:
+		EvoDecisionModel.check_ollama_status(true)
+		refresh_decision_model_selectors()
+		if _last_state != null:
+			refresh(_last_state, _lang)
+
+
+func is_settings_open() -> bool:
+	return _settings_popup != null and _settings_popup.visible
+
+
+func is_ollama_modal_visible() -> bool:
+	return _ollama_modal != null and _ollama_modal.visible
+
+
+func is_startup_blocked() -> bool:
+	return _ollama_startup_blocked
+
+
+func set_startup_blocked(blocked: bool) -> void:
+	if _ollama_startup_blocked == blocked:
+		return
+	_ollama_startup_blocked = blocked
+	startup_blocked_changed.emit(blocked)
+
+
+func set_language(lang: String) -> void:
+	_lang = lang
+	if _settings_popup == null:
+		return
+
+	_title_lbl.text = EvoUiStyle.tr_text(_lang, "Ajustes y Motor IA", "Settings & AI Engine")
+	_cognitive_mode_lbl.text = EvoI18n.t(_lang, "ui.cognitive_engine")
+	_primary_model_lbl.text = (
+		EvoUiStyle.tr_text(_lang, "Modelo Estrategia A", "Strategy A Model")
+		if EvoUserSettings.dual_model_duel
+		else EvoI18n.t(_lang, "ui.single_pinned_model")
+	)
+	_secondary_model_lbl.text = EvoUiStyle.tr_text(_lang, "Modelo Estrategia B", "Strategy B Model")
+	_kv_hint_lbl.text = EvoUiStyle.tr_text(
+		_lang,
+		"1 modelo fijo comparte caché KV en Ollama y evita recargas de VRAM.",
+		"1 pinned model shares Ollama's KV cache and prevents VRAM swaps."
+	)
+	_dual_duel_check.text = EvoI18n.t(_lang, "ui.dual_model_duel")
+	_dual_duel_check.tooltip_text = EvoUiStyle.tr_text(
+		_lang,
+		"Asigna un segundo modelo a la Estrategia B (alternar dos modelos causa recargas de VRAM).",
+		"Assigns a second model to Strategy B (switching two models causes VRAM swaps)."
+	)
+	_refresh_models_btn.text = EvoUiStyle.tr_text(_lang, "Actualizar modelos Ollama", "Refresh Ollama models")
+
+	_rules_hdr_lbl.text = EvoUiStyle.tr_text(_lang, "REGLAS DEL MUNDO", "WORLD RULES")
+	_auto_pause_check.text = EvoI18n.t(_lang, "top.auto_pause")
+	_unlimited_pressure_check.text = EvoUiStyle.tr_text(_lang, "Presión ambiental ilimitada", "Unlimited selective pressure")
+	_free_sandbox_check.text = EvoUiStyle.tr_text(_lang, "Sandbox libre (sin ley termodinámica)", "Free sandbox (no thermodynamic law)")
+
+	_cam_hdr_lbl.text = EvoI18n.t(_lang, "camera.title").to_upper()
+	for i in range(CAMERA_PRESETS.size()):
+		var preset := CAMERA_PRESETS[i]
+		var lbl := EvoI18n.t(_lang, str(preset["i18n"]))
+		_cam_buttons[i].text = lbl
+		_cam_buttons[i].tooltip_text = "%s (%d°)" % [lbl, int(preset["value"])] if str(preset["action"]) == "pitch" else lbl
+
+	_data_hdr_lbl.text = EvoUiStyle.tr_text(_lang, "IDIOMA Y GUARDADO", "LANGUAGE & DATA")
+	_lang_lbl.text = EvoI18n.t(_lang, "top.lang")
+	EvoUiStyle.style_button(_lang_es_btn, "active" if _lang == "es" else "secondary")
+	EvoUiStyle.style_button(_lang_en_btn, "active" if _lang == "en" else "secondary")
+	_export_btn.text = EvoI18n.t(_lang, "top.export_json")
+	_import_btn.text = EvoI18n.t(_lang, "top.import_json")
+
+	refresh_decision_model_selectors()
+	if _last_state != null:
+		refresh(_last_state, _lang)
+
+
+func refresh(state: EvoTypes.WorldState, lang: String) -> void:
+	_last_state = state
+	_lang = lang
+	if state == null or _settings_popup == null:
+		return
+
+	var status := EvoDecisionModel.check_ollama_status(false)
+	_update_ollama_status_pill(status)
+
+	var is_chat := EvoUserSettings.is_chat_json_mode()
+	var mode_short := "Chat JSON" if is_chat else "SystemOne"
+	var p_model := EvoUserSettings.get_active_model("A")
+	var s_model := EvoUserSettings.get_active_model("B")
+	var total_villages := state.demes.size()
 	var primary_count := 0
 	var secondary_count := 0
 	var avg_conf := 0.0
-	for d_key in hud._world_state.demes.keys():
-		var d: EvoTypes.Deme = hud._world_state.demes[d_key]
+	for d_val in state.demes.values():
+		var d: EvoTypes.Deme = d_val
 		if d.faction_slot == "B":
 			secondary_count += 1
 		else:
 			primary_count += 1
 		avg_conf += d.last_confidence
-	if not hud._world_state.demes.is_empty():
-		avg_conf /= float(hud._world_state.demes.size())
+	if total_villages > 0:
+		avg_conf /= float(total_villages)
+	var conf_pct := int(round(avg_conf * 100.0))
 
-	hud._settings_btn.text = ""
-	hud._settings_btn.icon = EvoUiStyle.get_pixel_icon("settings_gear")
-	hud._settings_btn.tooltip_text = "🧠 A: %s (%d) · B: %s (%d)" % [p_model, primary_count, s_model, secondary_count]
-	hud._models_diag_lbl.text = EvoUiStyle.tr_text(
-		hud._lang,
-		"🧠 Motores Cognitivos:\n• Estrategia A (%s): %d aldeas\n• Estrategia B (%s): %d aldeas\n• Confianza media: %d%%" % [p_model, primary_count, s_model, secondary_count, int(round(avg_conf * 100.0))],
-		"🧠 Cognitive Engines:\n• Strategy A (%s): %d villages\n• Strategy B (%s): %d villages\n• Avg confidence: %d%%" % [p_model, primary_count, s_model, secondary_count, int(round(avg_conf * 100.0))]
+	if EvoUserSettings.dual_model_duel:
+		_models_diag_lbl.text = EvoUiStyle.tr_text(
+			_lang,
+			"%s · A: %s (%d) · B: %s (%d) · Conf. %d%%" % [mode_short, p_model, primary_count, s_model, secondary_count, conf_pct],
+			"%s · A: %s (%d) · B: %s (%d) · Conf. %d%%" % [mode_short, p_model, primary_count, s_model, secondary_count, conf_pct]
+		)
+	else:
+		_models_diag_lbl.text = EvoUiStyle.tr_text(
+			_lang,
+			"%s · %s (%d aldeas) · Conf. %d%%" % [mode_short, p_model, total_villages, conf_pct],
+			"%s · %s (%d villages) · Conf. %d%%" % [mode_short, p_model, total_villages, conf_pct]
+		)
+
+	_primary_model_lbl.text = (
+		EvoUiStyle.tr_text(_lang, "Modelo Estrategia A", "Strategy A Model")
+		if EvoUserSettings.dual_model_duel
+		else EvoI18n.t(_lang, "ui.single_pinned_model")
 	)
-	if (hud._settings_popup != null and hud._settings_popup.visible) or (hud._primary_model_opt != null and hud._primary_model_opt.item_count == 0):
-		refresh_decision_model_selectors(hud)
+	_suppress_cognitive_signal = true
+	_dual_duel_check.set_pressed_no_signal(EvoUserSettings.dual_model_duel)
+	_secondary_row.visible = EvoUserSettings.dual_model_duel
+	_suppress_cognitive_signal = false
 
-	hud._auto_pause_check.set_pressed_no_signal(hud._world_state.auto_pause_on_milestone)
-	hud._unlimited_pressure_check.set_pressed_no_signal(hud._world_state.unlimited_pressure_mode)
-	hud._free_sandbox_check.set_pressed_no_signal(hud._world_state.free_sandbox_mode)
+	if _settings_popup.visible or _primary_model_opt.item_count == 0:
+		refresh_decision_model_selectors()
+
+	_auto_pause_check.set_pressed_no_signal(state.auto_pause_on_milestone)
+	_unlimited_pressure_check.set_pressed_no_signal(state.unlimited_pressure_mode)
+	_free_sandbox_check.set_pressed_no_signal(state.free_sandbox_mode)
 
 
-static func refresh_decision_model_selectors(hud: Control) -> void:
-	if hud._primary_model_opt == null or hud._secondary_model_opt == null:
+func get_settings_summary_tooltip(state: EvoTypes.WorldState) -> String:
+	var mode_short := "Chat JSON" if EvoUserSettings.is_chat_json_mode() else "SystemOne"
+	var p_model := EvoUserSettings.get_active_model("A")
+	var total := state.demes.size() if state != null else 0
+	if EvoUserSettings.dual_model_duel:
+		var s_model := EvoUserSettings.get_active_model("B")
+		return "%s · A: %s · B: %s" % [mode_short, p_model, s_model]
+	return "%s · %s (%d)" % [mode_short, p_model, total]
+
+
+func refresh_decision_model_selectors() -> void:
+	if _primary_model_opt == null or _secondary_model_opt == null:
 		return
+	_suppress_cognitive_signal = true
+
+	_cognitive_mode_opt.clear()
+	_cognitive_mode_opt.add_item(EvoI18n.t(_lang, "ui.mode_chat_json"), 0)
+	_cognitive_mode_opt.set_item_metadata(0, EvoUserSettings.MODE_CHAT_JSON)
+	_cognitive_mode_opt.add_item(EvoI18n.t(_lang, "ui.mode_systemone_batched"), 1)
+	_cognitive_mode_opt.set_item_metadata(1, EvoUserSettings.MODE_SYSTEMONE_BATCHED)
+	_cognitive_mode_opt.select(0 if EvoUserSettings.is_chat_json_mode() else 1)
+
+	_dual_duel_check.set_pressed_no_signal(EvoUserSettings.dual_model_duel)
+	_secondary_row.visible = EvoUserSettings.dual_model_duel
+
 	var status := EvoDecisionModel.check_ollama_status(false)
-	var decision_models: Array = status["decision_models"] if status.has("decision_models") else []
-	var p_model := EvoUserSettings.primary_model
+	_update_ollama_status_pill(status)
+	var is_chat := EvoUserSettings.is_chat_json_mode()
+	var models: Array[String] = (
+		EvoOllamaClient.get_available_chat_models()
+		if is_chat
+		else EvoOllamaClient.get_available_decision_models()
+	)
+	var p_model := EvoUserSettings.primary_model if is_chat else EvoUserSettings.systemone_model
 	var s_model := EvoUserSettings.secondary_model
 
-	hud._primary_model_opt.clear()
-	hud._secondary_model_opt.clear()
+	_primary_model_opt.clear()
+	_secondary_model_opt.clear()
 
-	if decision_models.is_empty():
-		var empty_lbl := EvoUiStyle.tr_text(hud._lang, "Sin modelos de decisión descargados", "No decision models downloaded")
-		hud._primary_model_opt.add_item("%s (%s)" % [p_model, empty_lbl], 0)
-		hud._primary_model_opt.set_item_metadata(0, p_model)
-		hud._primary_model_opt.disabled = true
-		hud._secondary_model_opt.add_item("%s (%s)" % [s_model, empty_lbl], 0)
-		hud._secondary_model_opt.set_item_metadata(0, s_model)
-		hud._secondary_model_opt.disabled = true
+	if models.is_empty():
+		var empty_lbl := EvoUiStyle.tr_text(_lang, "Sin modelos descargados", "No models downloaded")
+		_primary_model_opt.add_item("%s (%s)" % [p_model, empty_lbl], 0)
+		_primary_model_opt.set_item_metadata(0, p_model)
+		_primary_model_opt.disabled = true
+		_secondary_model_opt.add_item("%s (%s)" % [s_model, empty_lbl], 0)
+		_secondary_model_opt.set_item_metadata(0, s_model)
+		_secondary_model_opt.disabled = true
+		_suppress_cognitive_signal = false
 		return
 
-	hud._primary_model_opt.disabled = false
-	hud._secondary_model_opt.disabled = false
+	_primary_model_opt.disabled = false
+	_secondary_model_opt.disabled = false
 
 	var p_idx := 0
 	var s_idx := 0
-	for i in range(decision_models.size()):
-		var m_tag := str(decision_models[i])
-		hud._primary_model_opt.add_item(m_tag, i)
-		hud._primary_model_opt.set_item_metadata(i, m_tag)
+	for i in range(models.size()):
+		var m_tag := models[i]
+		_primary_model_opt.add_item(m_tag, i)
+		_primary_model_opt.set_item_metadata(i, m_tag)
 		if m_tag == p_model:
 			p_idx = i
-
-		hud._secondary_model_opt.add_item(m_tag, i)
-		hud._secondary_model_opt.set_item_metadata(i, m_tag)
+		_secondary_model_opt.add_item(m_tag, i)
+		_secondary_model_opt.set_item_metadata(i, m_tag)
 		if m_tag == s_model:
 			s_idx = i
 
-	hud._primary_model_opt.select(p_idx)
-	hud._secondary_model_opt.select(s_idx)
+	_primary_model_opt.select(p_idx)
+	_secondary_model_opt.select(s_idx)
+	_suppress_cognitive_signal = false
+
+
+func poll_ollama(state: EvoTypes.WorldState) -> void:
+	_last_state = state
+	if not _startup_models_checked:
+		var status := EvoDecisionModel.check_ollama_status(false)
+		if bool(status["probed"]):
+			_startup_models_checked = true
+			refresh_decision_model_selectors()
+			if not bool(status["connected"]):
+				show_ollama_offline_popup()
+			else:
+				var missing: Array = status["missing_models"]
+				if not missing.is_empty():
+					_pending_missing_models.clear()
+					for m in missing:
+						_pending_missing_models.append(str(m))
+					show_missing_models_popup(_pending_missing_models)
+				else:
+					_ollama_modal.visible = false
+					set_startup_blocked(false)
+
+	if _pull_in_progress and _ollama_modal != null and _ollama_modal.visible:
+		var pull_st := EvoOllamaClient.get_pull_state()
+		if bool(pull_st["running"]):
+			_modal_progress_bar.value = float(pull_st["percent"])
+			_modal_status_lbl.text = str(pull_st["status_text"])
+		elif bool(pull_st["done"]):
+			_pull_in_progress = false
+			set_startup_blocked(false)
+			_ollama_modal.visible = false
+			apply_decision_models_update(state)
+		elif bool(pull_st["failed"]):
+			_pull_in_progress = false
+			_modal_download_btn.disabled = false
+			_modal_status_lbl.text = EvoUiStyle.tr_text(
+				_lang,
+				"Error al descargar los modelos desde Ollama.",
+				"Failed to download models from Ollama."
+			)
+
+
+func show_ollama_offline_popup() -> void:
+	if _ollama_modal == null:
+		return
+	set_startup_blocked(true)
+	_modal_title_lbl.text = EvoUiStyle.tr_text(_lang, "Ollama está desconectado", "Ollama Is Offline")
+	_modal_desc_lbl.text = EvoUiStyle.tr_text(
+		_lang,
+		"No se ha podido conectar con el servidor local de Ollama (http://127.0.0.1:11434).\n\nEvolution requiere que Ollama esté activo para que los modelos cognitivos gobiernen las poblaciones.",
+		"Could not connect to the local Ollama server (http://127.0.0.1:11434).\n\nEvolution requires Ollama to be running so cognitive models can govern populations."
+	)
+	_modal_progress_bar.visible = false
+	_modal_progress_bar.value = 0.0
+	_modal_status_lbl.visible = false
+	_modal_download_btn.visible = false
+	_modal_retry_btn.visible = true
+	_modal_retry_btn.disabled = false
+	_modal_retry_btn.text = EvoUiStyle.tr_text(_lang, "Reintentar conexión", "Retry connection")
+	_modal_skip_btn.text = EvoUiStyle.tr_text(_lang, "Cerrar aplicación", "Close application")
+	_ollama_modal.visible = true
+
+
+func show_missing_models_popup(missing_models: Array) -> void:
+	if _ollama_modal == null or missing_models.is_empty():
+		return
+	set_startup_blocked(true)
+	var models_str := ", ".join(PackedStringArray(missing_models))
+	_modal_title_lbl.text = EvoUiStyle.tr_text(_lang, "Modelo de Ollama no descargado", "Missing Ollama Model")
+	_modal_desc_lbl.text = EvoUiStyle.tr_text(
+		_lang,
+		"El modelo configurado para el motor cognitivo activo no está disponible en Ollama:\n• %s\n\nDescárgalo automáticamente para iniciar la simulación." % models_str,
+		"The model configured for the active cognitive engine is not downloaded in Ollama:\n• %s\n\nDownload it automatically to start the simulation." % models_str
+	)
+	_modal_progress_bar.visible = false
+	_modal_progress_bar.value = 0.0
+	_modal_status_lbl.visible = false
+	_modal_retry_btn.visible = false
+	_modal_download_btn.visible = true
+	_modal_download_btn.disabled = false
+	_modal_download_btn.text = EvoUiStyle.tr_text(_lang, "Descargar automáticamente", "Download automatically")
+	_modal_skip_btn.text = EvoUiStyle.tr_text(_lang, "Cerrar aplicación", "Close application")
+	_ollama_modal.visible = true
+
+
+func dismiss_ollama_modal() -> void:
+	if _pull_in_progress:
+		EvoOllamaClient.cancel_pull()
+		_pull_in_progress = false
+	if _ollama_modal != null:
+		_ollama_modal.visible = false
+	quit_requested.emit()
+
+
+func apply_decision_models_update(state: EvoTypes.WorldState) -> void:
+	EvoOllamaClient.clear_cache()
+	EvoDecisionModel.check_ollama_status(true)
+	if state != null:
+		EvoDecisionModel.reassign_world_models(state)
+		EvoDecisionModel.evaluate_all_demes(state, _lang)
+		refresh(state, _lang)
+	decision_models_changed.emit()
+
+
+func _build_settings_popover() -> void:
+	_settings_popup = PanelContainer.new()
+	_settings_popup.visible = false
+	_settings_popup.anchor_left = 1.0
+	_settings_popup.anchor_right = 1.0
+	_settings_popup.anchor_top = 0.0
+	_settings_popup.anchor_bottom = 0.0
+	_settings_popup.offset_left = -392
+	_settings_popup.offset_right = -12
+	_settings_popup.offset_top = 64
+	_settings_popup.offset_bottom = 616
+	_settings_popup.add_theme_stylebox_override("panel", EvoUiStyle.make_glass_panel(14, 12, EvoUiStyle.RADIUS_LG))
+	add_child(_settings_popup)
+
+	var outer_vb := VBoxContainer.new()
+	outer_vb.add_theme_constant_override("separation", 10)
+	_settings_popup.add_child(outer_vb)
+
+	# Popover Header
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 8)
+	outer_vb.add_child(hdr)
+
+	_title_lbl = Label.new()
+	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	EvoUiStyle.style_label(_title_lbl, "title")
+	hdr.add_child(_title_lbl)
+
+	_ollama_status_pill = EvoUiWidgets.StatusPill.new()
+	hdr.add_child(_ollama_status_pill)
+
+	var close_btn := Button.new()
+	close_btn.text = "×"
+	close_btn.custom_minimum_size = Vector2(26, 26)
+	EvoUiStyle.style_button(close_btn, "ghost")
+	close_btn.pressed.connect(func() -> void:
+		set_settings_open(false)
+		settings_popover_toggled.emit(false)
+	)
+	hdr.add_child(close_btn)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer_vb.add_child(scroll)
+
+	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 10)
+	scroll.add_child(vbox)
+
+	# Section 1: Cognitive Engine
+	var diag_card := PanelContainer.new()
+	diag_card.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(10, 10, EvoUiStyle.RADIUS_MD))
+	vbox.add_child(diag_card)
+
+	var diag_vb := VBoxContainer.new()
+	diag_vb.add_theme_constant_override("separation", 6)
+	diag_card.add_child(diag_vb)
+
+	_models_diag_lbl = Label.new()
+	_models_diag_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	EvoUiStyle.style_label(_models_diag_lbl, "mono")
+	_models_diag_lbl.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_XS)
+	_models_diag_lbl.add_theme_color_override("font_color", EvoUiStyle.ACCENT_GOLD_BRIGHT)
+	diag_vb.add_child(_models_diag_lbl)
+
+	_cognitive_mode_lbl = Label.new()
+	EvoUiStyle.style_label(_cognitive_mode_lbl, "secondary")
+	diag_vb.add_child(_cognitive_mode_lbl)
+
+	_cognitive_mode_opt = OptionButton.new()
+	_cognitive_mode_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cognitive_mode_opt.custom_minimum_size = Vector2(0, 28)
+	_cognitive_mode_opt.fit_to_longest_item = false
+	_cognitive_mode_opt.clip_text = true
+	EvoUiStyle.style_option_button(_cognitive_mode_opt)
+	_cognitive_mode_opt.item_selected.connect(_on_cognitive_mode_selected)
+	diag_vb.add_child(_cognitive_mode_opt)
+
+	_primary_model_lbl = Label.new()
+	EvoUiStyle.style_label(_primary_model_lbl, "secondary")
+	diag_vb.add_child(_primary_model_lbl)
+
+	_primary_model_opt = OptionButton.new()
+	_primary_model_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_primary_model_opt.custom_minimum_size = Vector2(0, 28)
+	_primary_model_opt.fit_to_longest_item = false
+	_primary_model_opt.clip_text = true
+	EvoUiStyle.style_option_button(_primary_model_opt)
+	_primary_model_opt.item_selected.connect(_on_primary_model_selected)
+	diag_vb.add_child(_primary_model_opt)
+
+	_kv_hint_lbl = Label.new()
+	_kv_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	EvoUiStyle.style_label(_kv_hint_lbl, "muted")
+	diag_vb.add_child(_kv_hint_lbl)
+
+	_dual_duel_check = CheckBox.new()
+	_dual_duel_check.toggled.connect(_on_dual_duel_toggled)
+	diag_vb.add_child(_dual_duel_check)
+
+	_secondary_row = HBoxContainer.new()
+	_secondary_row.visible = EvoUserSettings.dual_model_duel
+	_secondary_row.add_theme_constant_override("separation", 6)
+	diag_vb.add_child(_secondary_row)
+
+	_secondary_model_lbl = Label.new()
+	_secondary_model_lbl.custom_minimum_size = Vector2(126, 0)
+	EvoUiStyle.style_label(_secondary_model_lbl, "secondary")
+	_secondary_row.add_child(_secondary_model_lbl)
+
+	_secondary_model_opt = OptionButton.new()
+	_secondary_model_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_secondary_model_opt.custom_minimum_size = Vector2(0, 28)
+	_secondary_model_opt.fit_to_longest_item = false
+	_secondary_model_opt.clip_text = true
+	EvoUiStyle.style_option_button(_secondary_model_opt)
+	_secondary_model_opt.item_selected.connect(_on_secondary_model_selected)
+	_secondary_row.add_child(_secondary_model_opt)
+
+	_refresh_models_btn = Button.new()
+	_refresh_models_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_refresh_models_btn.custom_minimum_size = Vector2(0, 28)
+	EvoUiStyle.style_button(_refresh_models_btn, "secondary")
+	_refresh_models_btn.pressed.connect(_on_refresh_models_pressed)
+	diag_vb.add_child(_refresh_models_btn)
+
+	# Section 2: World Rules
+	var rules_hdr := _make_section_row()
+	_rules_hdr_lbl = rules_hdr["lbl"] as Label
+	vbox.add_child(rules_hdr["row"] as Control)
+
+	_auto_pause_check = CheckBox.new()
+	_auto_pause_check.toggled.connect(_on_world_rule_toggled)
+	vbox.add_child(_auto_pause_check)
+
+	_unlimited_pressure_check = CheckBox.new()
+	_unlimited_pressure_check.toggled.connect(_on_world_rule_toggled)
+	vbox.add_child(_unlimited_pressure_check)
+
+	_free_sandbox_check = CheckBox.new()
+	_free_sandbox_check.toggled.connect(_on_world_rule_toggled)
+	vbox.add_child(_free_sandbox_check)
+
+	# Section 3: 3D Camera Presets (3x2 grid)
+	var cam_hdr := _make_section_row()
+	_cam_hdr_lbl = cam_hdr["lbl"] as Label
+	vbox.add_child(cam_hdr["row"] as Control)
+
+	var cam_grid := GridContainer.new()
+	cam_grid.columns = 3
+	cam_grid.add_theme_constant_override("h_separation", 6)
+	cam_grid.add_theme_constant_override("v_separation", 6)
+	vbox.add_child(cam_grid)
+
+	_cam_buttons.clear()
+	for preset in CAMERA_PRESETS:
+		var btn := Button.new()
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0, 28)
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		EvoUiStyle.style_button(btn, "secondary")
+		var act := str(preset["action"])
+		var val := float(preset["value"])
+		btn.pressed.connect(func() -> void: camera_preset_requested.emit(act, val))
+		cam_grid.add_child(btn)
+		_cam_buttons.append(btn)
+
+	# Section 4: Language & Save/Load JSON
+	var data_hdr := _make_section_row()
+	_data_hdr_lbl = data_hdr["lbl"] as Label
+	vbox.add_child(data_hdr["row"] as Control)
+
+	var lang_row := HBoxContainer.new()
+	lang_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(lang_row)
+
+	_lang_lbl = Label.new()
+	_lang_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	EvoUiStyle.style_label(_lang_lbl, "secondary")
+	lang_row.add_child(_lang_lbl)
+
+	_lang_es_btn = Button.new()
+	_lang_es_btn.text = "ES"
+	_lang_es_btn.custom_minimum_size = Vector2(48, 28)
+	_lang_es_btn.pressed.connect(func() -> void: language_changed.emit("es"))
+	lang_row.add_child(_lang_es_btn)
+
+	_lang_en_btn = Button.new()
+	_lang_en_btn.text = "EN"
+	_lang_en_btn.custom_minimum_size = Vector2(48, 28)
+	_lang_en_btn.pressed.connect(func() -> void: language_changed.emit("en"))
+	lang_row.add_child(_lang_en_btn)
+
+	var io_row := HBoxContainer.new()
+	io_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(io_row)
+
+	_export_btn = Button.new()
+	_export_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_export_btn.custom_minimum_size = Vector2(0, 30)
+	EvoUiStyle.style_button(_export_btn, "secondary")
+	_export_btn.pressed.connect(func() -> void: export_requested.emit())
+	io_row.add_child(_export_btn)
+
+	_import_btn = Button.new()
+	_import_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_import_btn.custom_minimum_size = Vector2(0, 30)
+	EvoUiStyle.style_button(_import_btn, "secondary")
+	_import_btn.pressed.connect(func() -> void: import_requested.emit())
+	io_row.add_child(_import_btn)
+
+
+func _build_ollama_modal() -> void:
+	_ollama_modal = ColorRect.new()
+	_ollama_modal.visible = false
+	_ollama_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ollama_modal.color = EvoUiStyle.BG_BACKDROP
+	_ollama_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	_ollama_modal.z_index = 25
+	add_child(_ollama_modal)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ollama_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(468, 0)
+	card.add_theme_stylebox_override("panel", EvoUiStyle.make_modal_panel(18))
+	center.add_child(card)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	card.add_child(vb)
+
+	_modal_title_lbl = Label.new()
+	_modal_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	EvoUiStyle.style_label(_modal_title_lbl, "display")
+	vb.add_child(_modal_title_lbl)
+
+	_modal_desc_lbl = Label.new()
+	_modal_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	EvoUiStyle.style_label(_modal_desc_lbl, "body")
+	vb.add_child(_modal_desc_lbl)
+
+	_modal_progress_bar = ProgressBar.new()
+	_modal_progress_bar.visible = false
+	_modal_progress_bar.min_value = 0.0
+	_modal_progress_bar.max_value = 100.0
+	_modal_progress_bar.value = 0.0
+	_modal_progress_bar.show_percentage = true
+	_modal_progress_bar.custom_minimum_size = Vector2(0, 18)
+	EvoUiStyle.style_progress_bar(_modal_progress_bar, EvoUiStyle.STATUS_OK)
+	vb.add_child(_modal_progress_bar)
+
+	_modal_status_lbl = Label.new()
+	_modal_status_lbl.visible = false
+	_modal_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	EvoUiStyle.style_label(_modal_status_lbl, "secondary")
+	vb.add_child(_modal_status_lbl)
+
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_END
+	btns.add_theme_constant_override("separation", 8)
+	vb.add_child(btns)
+
+	_modal_skip_btn = Button.new()
+	_modal_skip_btn.custom_minimum_size = Vector2(0, 32)
+	EvoUiStyle.style_button(_modal_skip_btn, "danger")
+	_modal_skip_btn.pressed.connect(dismiss_ollama_modal)
+	btns.add_child(_modal_skip_btn)
+
+	_modal_retry_btn = Button.new()
+	_modal_retry_btn.visible = false
+	_modal_retry_btn.custom_minimum_size = Vector2(0, 32)
+	EvoUiStyle.style_button(_modal_retry_btn, "primary")
+	_modal_retry_btn.pressed.connect(_on_retry_ollama_pressed)
+	btns.add_child(_modal_retry_btn)
+
+	_modal_download_btn = Button.new()
+	_modal_download_btn.custom_minimum_size = Vector2(0, 32)
+	EvoUiStyle.style_button(_modal_download_btn, "primary")
+	_modal_download_btn.pressed.connect(_on_download_models_pressed)
+	btns.add_child(_modal_download_btn)
+
+
+func _make_section_row() -> Dictionary:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 8)
+	var lbl := Label.new()
+	EvoUiStyle.style_label(lbl, "section")
+	hb.add_child(lbl)
+	var line := HSeparator.new()
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(line)
+	return {"row": hb, "lbl": lbl}
+
+
+func _update_ollama_status_pill(status: Dictionary) -> void:
+	if _ollama_status_pill == null:
+		return
+	if not bool(status["probed"]):
+		_ollama_status_pill.set_status(EvoUiStyle.tr_text(_lang, "Comprobando", "Checking"), EvoUiStyle.STATUS_WARN)
+	elif bool(status["connected"]):
+		_ollama_status_pill.set_status("Ollama Online", EvoUiStyle.STATUS_OK)
+	else:
+		_ollama_status_pill.set_status("Ollama Offline", EvoUiStyle.STATUS_DANGER)
+
+
+func _on_cognitive_mode_selected(index: int) -> void:
+	if _suppress_cognitive_signal or index < 0 or index >= _cognitive_mode_opt.item_count:
+		return
+	var mode_id := str(_cognitive_mode_opt.get_item_metadata(index))
+	if mode_id == "" or mode_id == EvoUserSettings.cognitive_mode:
+		return
+	EvoUserSettings.cognitive_mode = mode_id
+	EvoUserSettings.save_settings()
+	refresh_decision_model_selectors()
+	cognitive_settings_changed.emit()
+
+
+func _on_dual_duel_toggled(toggled_on: bool) -> void:
+	if _suppress_cognitive_signal:
+		return
+	EvoUserSettings.dual_model_duel = toggled_on
+	EvoUserSettings.save_settings()
+	_secondary_row.visible = toggled_on
+	cognitive_settings_changed.emit()
+
+
+func _on_primary_model_selected(index: int) -> void:
+	if _suppress_cognitive_signal or index < 0 or index >= _primary_model_opt.item_count:
+		return
+	var selected_tag := str(_primary_model_opt.get_item_metadata(index))
+	if selected_tag == "":
+		return
+	if EvoUserSettings.is_chat_json_mode():
+		if selected_tag == EvoUserSettings.primary_model:
+			return
+		EvoUserSettings.primary_model = selected_tag
+	else:
+		if selected_tag == EvoUserSettings.systemone_model:
+			return
+		EvoUserSettings.systemone_model = selected_tag
+	EvoUserSettings.save_settings()
+	cognitive_settings_changed.emit()
+
+
+func _on_secondary_model_selected(index: int) -> void:
+	if _suppress_cognitive_signal or index < 0 or index >= _secondary_model_opt.item_count:
+		return
+	var selected_tag := str(_secondary_model_opt.get_item_metadata(index))
+	if selected_tag == "" or selected_tag == EvoUserSettings.secondary_model:
+		return
+	EvoUserSettings.secondary_model = selected_tag
+	EvoUserSettings.save_settings()
+	cognitive_settings_changed.emit()
+
+
+func _on_refresh_models_pressed() -> void:
+	EvoOllamaClient.refresh_ollama_status_async()
+	refresh_decision_model_selectors()
+	if _last_state != null:
+		refresh(_last_state, _lang)
+
+
+func _on_world_rule_toggled(_pressed: bool) -> void:
+	var ap := _auto_pause_check.button_pressed
+	var up := _unlimited_pressure_check.button_pressed
+	var fs := _free_sandbox_check.button_pressed
+	if _last_state != null:
+		_last_state.auto_pause_on_milestone = ap
+		_last_state.unlimited_pressure_mode = up
+		_last_state.free_sandbox_mode = fs
+	settings_changed.emit(ap, up, fs)
+
+
+func _on_retry_ollama_pressed() -> void:
+	_modal_retry_btn.disabled = true
+	_modal_status_lbl.visible = true
+	_modal_status_lbl.text = EvoUiStyle.tr_text(_lang, "Reconectando con Ollama...", "Reconnecting to Ollama...")
+	_startup_models_checked = false
+	EvoOllamaClient.refresh_ollama_status_async()
+
+
+func _on_download_models_pressed() -> void:
+	if _pending_missing_models.is_empty():
+		_ollama_modal.visible = false
+		return
+	_pull_in_progress = true
+	_modal_download_btn.disabled = true
+	_modal_progress_bar.visible = true
+	_modal_progress_bar.value = 0.0
+	_modal_status_lbl.visible = true
+	_modal_status_lbl.text = EvoUiStyle.tr_text(
+		_lang,
+		"Iniciando descarga desde Ollama...",
+		"Starting download from Ollama..."
+	)
+	EvoOllamaClient.start_pull_models(_pending_missing_models)

@@ -56,11 +56,12 @@ var strategy_icon_option: OptionButton
 var strategy_color_picker: ColorPickerButton
 var strategy_traits_box: VBoxContainer
 var strategy_trait_checks: Dictionary = {}
-var strategy_vector_label: Label
+var strategy_vector_chart: EvoUiWidgets.BipolarVectorChart
 var use_strategy_a_button: Button
 var use_strategy_b_button: Button
 
 # Internal layout & labels
+var _shell: PanelContainer
 var _title_label: Label
 var _close_btn: Button
 var _form_header_lbl: Label
@@ -85,6 +86,7 @@ var _slider_val_labels: Dictionary = {}
 var _thermo_card: PanelContainer
 var _thermo_title_lbl: Label
 var _thermo_metrics_lbl: Label
+var _thermo_overlay: Control
 var _inject_row: HBoxContainer
 var _inject_deme_lbl: Label
 var _feedback_lbl: Label
@@ -104,10 +106,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and _shell != null:
+		_fit_shell_to_viewport()
+
+
+func _fit_shell_to_viewport() -> void:
+	var vp := get_viewport_rect().size if is_inside_tree() else Vector2(1600.0, 960.0)
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		vp = Vector2(1600.0, 960.0)
+	_shell.custom_minimum_size = Vector2(
+		clampf(vp.x - 48.0, 680.0, 1080.0),
+		clampf(vp.y - 48.0, 460.0, 680.0)
+	)
+
+
 func _build_ui() -> void:
 	var backdrop := ColorRect.new()
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.06, 0.03, 0.01, 0.72)
+	backdrop.color = EvoUiStyle.BG_BACKDROP
 	backdrop.gui_input.connect(_on_backdrop_input)
 	add_child(backdrop)
 
@@ -116,35 +133,35 @@ func _build_ui() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 
-	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(1020, 680)
-	frame.add_theme_stylebox_override("panel", EvoUiStyle.make_wood_frame_box(14))
-	center.add_child(frame)
+	_shell = PanelContainer.new()
+	_shell.add_theme_stylebox_override("panel", EvoUiStyle.make_modal_panel(16))
+	center.add_child(_shell)
+	_fit_shell_to_viewport()
 
 	var main_vbox := VBoxContainer.new()
 	main_vbox.add_theme_constant_override("separation", 10)
-	frame.add_child(main_vbox)
+	_shell.add_child(main_vbox)
 
 	# Header
-	var header_panel := PanelContainer.new()
-	header_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_wood_header_box(12, 8))
-	main_vbox.add_child(header_panel)
-
 	var header_hbox := HBoxContainer.new()
-	header_hbox.add_theme_constant_override("separation", 12)
-	header_panel.add_child(header_hbox)
+	header_hbox.add_theme_constant_override("separation", 10)
+	main_vbox.add_child(header_hbox)
+
+	header_hbox.add_child(EvoUiWidgets.VectorGlyph.new("forge", EvoUiStyle.ACCENT_GOLD_BRIGHT, 20.0))
 
 	_title_label = Label.new()
-	_title_label.add_theme_color_override("font_color", EvoUiStyle.COLOR_GOLD_TEXT)
-	_title_label.add_theme_font_size_override("font_size", 18)
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	EvoUiStyle.style_label(_title_label, "display")
 	header_hbox.add_child(_title_label)
 
 	_close_btn = Button.new()
+	_close_btn.text = "×"
+	_close_btn.custom_minimum_size = Vector2(32, 30)
+	EvoUiStyle.style_button(_close_btn, "ghost")
 	_close_btn.pressed.connect(close_modal)
 	header_hbox.add_child(_close_btn)
 
-	# 3 Tabs bar
+	# 3 Tabs Bar
 	var tabs_hbox := HBoxContainer.new()
 	tabs_hbox.add_theme_constant_override("separation", 8)
 	main_vbox.add_child(tabs_hbox)
@@ -161,16 +178,16 @@ func _build_ui() -> void:
 	tab_cul_btn.pressed.connect(_switch_tab.bind("cultural"))
 	tabs_hbox.add_child(tab_cul_btn)
 
-	# Body split: Left catalog list + Right editor
+	# Body Split: Left Catalog Sidebar + Right Editor Panel
 	var body_hbox := HBoxContainer.new()
 	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_hbox.add_theme_constant_override("separation", 10)
+	body_hbox.add_theme_constant_override("separation", 12)
 	main_vbox.add_child(body_hbox)
 
 	var left_panel := PanelContainer.new()
-	left_panel.custom_minimum_size = Vector2(300, 0)
+	left_panel.custom_minimum_size = Vector2(284.0, 0.0)
 	left_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_panel(10, true))
+	left_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(10, 10, EvoUiStyle.RADIUS_MD))
 	body_hbox.add_child(left_panel)
 
 	var left_vbox := VBoxContainer.new()
@@ -178,12 +195,14 @@ func _build_ui() -> void:
 	left_panel.add_child(left_vbox)
 
 	new_item_button = Button.new()
+	EvoUiStyle.style_button(new_item_button, "secondary")
 	new_item_button.pressed.connect(_start_new_item)
 	left_vbox.add_child(new_item_button)
 
 	var list_scroll := ScrollContainer.new()
 	list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	list_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	left_vbox.add_child(list_scroll)
 
 	item_list = VBoxContainer.new()
@@ -191,16 +210,17 @@ func _build_ui() -> void:
 	item_list.add_theme_constant_override("separation", 6)
 	list_scroll.add_child(item_list)
 
-	# Right panel: Editor Form
+	# Right Panel: Compact Obsidian Editor Form
 	var right_panel := PanelContainer.new()
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_panel(12, false))
+	right_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(14, 12, EvoUiStyle.RADIUS_MD))
 	body_hbox.add_child(right_panel)
 
 	var right_scroll := ScrollContainer.new()
 	right_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right_panel.add_child(right_scroll)
 
 	var form_vbox := VBoxContainer.new()
@@ -209,46 +229,46 @@ func _build_ui() -> void:
 	right_scroll.add_child(form_vbox)
 
 	_form_header_lbl = Label.new()
-	_form_header_lbl.add_theme_font_size_override("font_size", 16)
-	_form_header_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
+	EvoUiStyle.style_label(_form_header_lbl, "title")
 	form_vbox.add_child(_form_header_lbl)
 
-	var id_row := HBoxContainer.new()
-	id_row.add_theme_constant_override("separation", 8)
-	form_vbox.add_child(id_row)
+	# Compact ID + Name on one horizontal row
+	var identity_row := HBoxContainer.new()
+	identity_row.add_theme_constant_override("separation", 8)
+	form_vbox.add_child(identity_row)
 
 	_id_lbl = Label.new()
-	_id_lbl.custom_minimum_size = Vector2(110, 0)
-	id_row.add_child(_id_lbl)
+	EvoUiStyle.style_label(_id_lbl, "secondary")
+	identity_row.add_child(_id_lbl)
 
 	id_edit = LineEdit.new()
-	id_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	id_row.add_child(id_edit)
-
-	var name_row := HBoxContainer.new()
-	name_row.add_theme_constant_override("separation", 8)
-	form_vbox.add_child(name_row)
+	id_edit.custom_minimum_size = Vector2(180.0, 0.0)
+	EvoUiStyle.style_line_edit(id_edit)
+	identity_row.add_child(id_edit)
 
 	_name_lbl = Label.new()
-	_name_lbl.custom_minimum_size = Vector2(110, 0)
-	name_row.add_child(_name_lbl)
+	EvoUiStyle.style_label(_name_lbl, "secondary")
+	identity_row.add_child(_name_lbl)
 
 	name_edit = LineEdit.new()
 	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_row.add_child(name_edit)
+	EvoUiStyle.style_line_edit(name_edit)
+	identity_row.add_child(name_edit)
 
 	var desc_row := HBoxContainer.new()
 	desc_row.add_theme_constant_override("separation", 8)
 	form_vbox.add_child(desc_row)
 
 	_desc_lbl = Label.new()
-	_desc_lbl.custom_minimum_size = Vector2(110, 0)
+	_desc_lbl.custom_minimum_size = Vector2(96.0, 0.0)
+	EvoUiStyle.style_label(_desc_lbl, "secondary")
 	desc_row.add_child(_desc_lbl)
 
 	desc_edit = TextEdit.new()
-	desc_edit.custom_minimum_size = Vector2(0, 56)
+	desc_edit.custom_minimum_size = Vector2(0.0, 44.0)
 	desc_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	desc_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	EvoUiStyle.style_line_edit(desc_edit)
 	desc_row.add_child(desc_edit)
 
 	EvoLabStrategyEditor.build_strategy_form(self, form_vbox)
@@ -261,14 +281,15 @@ func _build_ui() -> void:
 
 	save_item_button = Button.new()
 	save_item_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	EvoUiStyle.style_button(save_item_button, "primary")
 	save_item_button.pressed.connect(_save_current_item)
 	actions_hbox.add_child(save_item_button)
 
 	EvoLabStrategyEditor.build_matchup_and_inject_rows(self, form_vbox)
 
 	_feedback_lbl = Label.new()
-	_feedback_lbl.add_theme_font_size_override("font_size", 12)
-	_feedback_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_GREEN_OK)
+	EvoUiStyle.style_label(_feedback_lbl, "secondary")
+	_feedback_lbl.add_theme_color_override("font_color", EvoUiStyle.STATUS_OK)
 	form_vbox.add_child(_feedback_lbl)
 
 	_rebuild_strategy_trait_checks()
@@ -300,6 +321,7 @@ func setup(state: EvoTypes.WorldState, lang: String = "es", selected_deme_id: St
 func open_modal(world_state: EvoTypes.WorldState, lang: String = "es", selected_deme_id: String = "") -> void:
 	setup(world_state, lang, selected_deme_id)
 	visible = true
+	_fit_shell_to_viewport()
 
 
 func refresh(world_state: EvoTypes.WorldState = null, selected_deme_id: String = "") -> void:
@@ -342,7 +364,7 @@ func close_modal() -> void:
 func _switch_tab(tab: String) -> void:
 	if _title_label == null:
 		_ready()
-	_current_tab = tab
+	_current_tab = "strategy" if tab == "strategies" else tab
 	_start_new_item()
 
 
@@ -407,7 +429,7 @@ func _resolve_target_id(prefix: String) -> String:
 
 
 func _show_saved_feedback(saved_id: String) -> void:
-	_feedback_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_GREEN_OK)
+	_feedback_lbl.add_theme_color_override("font_color", EvoUiStyle.STATUS_OK)
 	_feedback_lbl.text = EvoUiStyle.tr_text(
 		_lang,
 		"✓ Guardado en el catálogo (%s)" % saved_id,
@@ -422,17 +444,17 @@ func _update_labels() -> void:
 
 	_title_label.text = EvoUiStyle.tr_text(
 		_lang,
-		"⚗️ Forja de Estrategias y Rasgos — Laboratorio Evolutivo",
-		"⚗️ Strategy & Trait Forge — Evolutionary Laboratory"
+		"Forja de Estrategias y Rasgos — Laboratorio Evolutivo",
+		"Strategy & Trait Forge — Evolutionary Laboratory"
 	)
-	_close_btn.text = EvoUiStyle.tr_text(_lang, "✕ Cerrar", "✕ Close")
+	_close_btn.tooltip_text = EvoUiStyle.tr_text(_lang, "Cerrar (Esc)", "Close (Esc)")
 	tab_strategy_btn.text = EvoI18n.t(_lang, "lab_tab_strat")
-	tab_bio_btn.text = EvoUiStyle.tr_text(_lang, "🧬 Rasgos Biológicos", "🧬 Biological Traits")
-	tab_cul_btn.text = EvoUiStyle.tr_text(_lang, "🔥 Tradiciones Culturales", "🔥 Cultural Traditions")
+	tab_bio_btn.text = EvoI18n.t(_lang, "panel.traits_bio")
+	tab_cul_btn.text = EvoI18n.t(_lang, "panel.traits_cul")
 
-	EvoUiStyle.apply_button_active(tab_strategy_btn, _current_tab == "strategy")
-	EvoUiStyle.apply_button_active(tab_bio_btn, _current_tab == "biological")
-	EvoUiStyle.apply_button_active(tab_cul_btn, _current_tab == "cultural")
+	EvoUiStyle.style_button(tab_strategy_btn, "active" if _current_tab == "strategy" else "secondary")
+	EvoUiStyle.style_button(tab_bio_btn, "active" if _current_tab == "biological" else "secondary")
+	EvoUiStyle.style_button(tab_cul_btn, "active" if _current_tab == "cultural" else "secondary")
 
 	new_item_button.text = EvoI18n.t(_lang, "lab_new_strat") if is_strat else EvoUiStyle.tr_text(_lang, "+ Crear Nuevo", "+ Create New")
 	_id_lbl.text = "ID:"
@@ -443,18 +465,19 @@ func _update_labels() -> void:
 	EvoLabStrategyEditor.refresh_strategy_and_inject_labels(self, is_strat)
 	EvoLabThermoForm.refresh_thermo_labels(self, is_strat)
 
-	save_item_button.text = EvoI18n.t(_lang, "lab_save_strat") if is_strat else EvoUiStyle.tr_text(_lang, "💾 Guardar en el Catálogo", "💾 Save to Catalog")
+	save_item_button.text = EvoI18n.t(_lang, "lab_save_strat") if is_strat else EvoUiStyle.tr_text(_lang, "Guardar en el Catálogo", "Save to Catalog")
 
 	if _selected_id == "":
-		_form_header_lbl.text = EvoI18n.t(_lang, "lab_new_strat") if is_strat else EvoUiStyle.tr_text(_lang, "✨ Nuevo Elemento Experimental", "✨ New Experimental Item")
+		_form_header_lbl.text = EvoI18n.t(_lang, "lab_new_strat") if is_strat else EvoUiStyle.tr_text(_lang, "Nuevo Elemento Experimental", "New Experimental Item")
 	else:
-		_form_header_lbl.text = EvoUiStyle.tr_text(_lang, "🛠️ Editando: %s" % _selected_id, "🛠️ Editing: %s" % _selected_id)
+		_form_header_lbl.text = EvoUiStyle.tr_text(_lang, "Editando: %s" % _selected_id, "Editing: %s" % _selected_id)
 
 
 func _rebuild_catalog_list() -> void:
 	if item_list == null:
 		return
 	for child in item_list.get_children():
+		item_list.remove_child(child)
 		child.queue_free()
 
 	if _world_state == null:
@@ -469,13 +492,21 @@ func _rebuild_catalog_list() -> void:
 			var traits_word := "traits" if _lang == "en" else "rasgos"
 			btn.text = "%s %s (%d %s)" % [strat.icon, strat_title, trait_count, traits_word]
 			btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			btn.clip_text = true
 			btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			var accent_col := Color.from_string(strat.color, Color("#10B981"))
 			var is_sel := (_selected_id == strat.id)
-			var bg_col := EvoUiStyle.COLOR_BTN_ACTIVE_BG.lerp(accent_col, 0.25) if is_sel else EvoUiStyle.COLOR_BTN_NORMAL.lerp(accent_col, 0.16)
-			var style_box := EvoUiStyle.make_button_style(bg_col, accent_col, 3 if is_sel else 2)
-			btn.add_theme_stylebox_override("normal", style_box)
-			btn.add_theme_stylebox_override("hover", EvoUiStyle.make_button_style(bg_col.lightened(0.08), accent_col, 3))
+			var bg_col := Color(accent_col.r, accent_col.g, accent_col.b, 0.24) if is_sel else EvoUiStyle.BG_ELEVATED
+			var border_col := accent_col if is_sel else accent_col.lerp(EvoUiStyle.BORDER_DEFAULT, 0.45)
+			var style_norm := EvoUiStyle.make_button_style(bg_col, border_col, 2 if is_sel else 1, 10, 6)
+			style_norm.border_width_left = 4
+			var style_hov := EvoUiStyle.make_button_style(Color(accent_col.r, accent_col.g, accent_col.b, 0.30), accent_col, 2, 10, 6)
+			style_hov.border_width_left = 4
+			btn.add_theme_stylebox_override("normal", style_norm)
+			btn.add_theme_stylebox_override("hover", style_hov)
+			btn.add_theme_stylebox_override("pressed", style_hov)
+			btn.add_theme_color_override("font_color", EvoUiStyle.TEXT_PRIMARY)
+			btn.add_theme_color_override("font_hover_color", EvoUiStyle.ACCENT_GOLD_BRIGHT)
 			btn.pressed.connect(_on_catalog_strategy_clicked.bind(strat.id))
 			item_list.add_child(btn)
 	else:
@@ -486,8 +517,9 @@ func _rebuild_catalog_list() -> void:
 			var btn := Button.new()
 			btn.text = EvoI18n.trait_name(_lang, t)
 			btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			btn.clip_text = true
 			btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			EvoUiStyle.apply_button_active(btn, _selected_id == t.id)
+			EvoUiStyle.style_button(btn, "active" if _selected_id == t.id else "secondary")
 			btn.pressed.connect(_on_catalog_trait_clicked.bind(t.id))
 			item_list.add_child(btn)
 

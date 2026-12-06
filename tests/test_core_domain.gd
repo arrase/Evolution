@@ -44,7 +44,26 @@ static func _test_catalog_and_presets(r) -> void:
 		"Rift Savanna starts with 2 autonomous founding clans (1 Slot A, 1 Slot B)"
 	)
 	r._assert(rift.traits_catalog.size() == 11, "Base catalog has 11 traits (6 bio + 5 cul)")
-	r._assert(rift.decisions_catalog.size() == 17 and rift.decisions_catalog.has("none"), "Base catalog has 17 decisions including 'none'")
+	r._assert(
+		rift.decisions_catalog.size() == 19
+		and rift.decisions_catalog.has("none")
+		and rift.decisions_catalog.has("break_pact")
+		and rift.decisions_catalog.has("revolt"),
+		"Base catalog has 19 decisions including 'none', 'break_pact', and 'revolt'"
+	)
+	var all_traits_balanced := true
+	for tid in rift.traits_catalog.keys():
+		var tr: EvoTypes.TraitDef = rift.traits_catalog[tid]
+		if not bool(EvoThermodynamics.evaluate_thermodynamics(tr.vector)["is_balanced"]):
+			all_traits_balanced = false
+	r._assert(all_traits_balanced, "All 11 base catalog traits satisfy thermodynamic conservation law")
+	var cul_war: EvoTypes.TraitDef = rift.traits_catalog["cul-warrior-expansion"]
+	var cul_cons: EvoTypes.TraitDef = rift.traits_catalog["cul-communal-conservation"]
+	r._assert(
+		cul_war.mutually_exclusive_with.has("cul-communal-conservation")
+		and cul_cons.mutually_exclusive_with.has("cul-warrior-expansion"),
+		"Opposing cultural traits cul-warrior-expansion and cul-communal-conservation are mutually exclusive"
+	)
 
 	var darwin := EvoCatalog.create_preset_world("preset-darwin-archipelago", "en")
 	r._assert(darwin.map_radius == 5 and darwin.cells.size() == 91, "Darwin Archipelago radius 5 has 91 cells")
@@ -64,6 +83,22 @@ static func _test_catalog_and_presets(r) -> void:
 		and island.demes.has("deme-island-2"),
 		"Finite Island starts with 2 autonomous founding clans (1 Slot A, 1 Slot B)"
 	)
+
+	var four_realms := EvoCatalog.create_preset_world("preset-four-realms", "en")
+	r._assert(EvoCatalog.PRESET_IDS.has("preset-four-realms"), "PRESET_IDS includes preset-four-realms")
+	r._assert(four_realms.map_radius == 5 and four_realms.cells.size() == 91, "Crossroads Basin (preset-four-realms) radius 5 has 91 cells")
+	r._assert(four_realms.demes.size() == 4 and four_realms.lineage_tree.size() == 4, "preset-four-realms spawns 4 founding societies and 4 distinct lineages")
+	var fr_slots: Dictionary = {}
+	var fr_strats: Dictionary = {}
+	var fr_ethos_ok := true
+	for did in four_realms.demes.keys():
+		var d: EvoTypes.Deme = four_realms.demes[did]
+		fr_slots[d.faction_slot] = true
+		fr_strats[d.strategy_id] = true
+		var expected_ethos := EvoCatalog.get_strategy_initial_ethos(d.strategy_id)
+		if not is_equal_approx(float(d.ethos["martial"]), float(expected_ethos["martial"])) or not is_equal_approx(float(d.ethos["communal"]), float(expected_ethos["communal"])):
+			fr_ethos_ok = false
+	r._assert(fr_slots.size() == 4 and fr_strats.size() == 4 and fr_ethos_ok, "preset-four-realms assigns 4 distinct slots (A/B/C/D), 4 distinct strategies, and initialized ethos")
 
 	for preset_spec in [
 		[rift, ["deme-rift-west"], ["deme-rift-east"]],
@@ -129,7 +164,10 @@ static func _test_strategy_duel_and_forge(r) -> void:
 		r._assert(base_strats.has(sid), "Base strategies catalog includes %s" % sid)
 		var s: EvoTypes.StrategyDef = base_strats[sid]
 		var vec := EvoCatalog.compute_strategy_vector(s, base_traits)
-		r._assert(vec != null and vec.extraction_efficiency > 0.0 and s.doctrine != "", "Strategy %s computes valid biophysical vector and doctrine" % sid)
+		r._assert(
+			vec != null and vec.extraction_efficiency > 0.0 and vec.extraction_efficiency < 0.85 and vec.social_cohesion < 0.85 and s.doctrine != "",
+			"Strategy %s computes desaturated biophysical vector (extract=%.2f, coh=%.2f) and doctrine" % [sid, vec.extraction_efficiency, vec.social_cohesion]
+		)
 
 	# 2. 1v1 strategy matchup initialization in create_preset_world
 	var duel_world := EvoCatalog.create_preset_world("preset-rift-savanna", "en", "strat-trade", "strat-innovation")
@@ -223,6 +261,10 @@ static func _test_strategy_duel_and_forge(r) -> void:
 	main.quit_on_close_enabled = false
 	r.root.add_child(main)
 	if main.camera == null:
+		main.get_node("WorldRenderer")._ready()
+		main.get_node("CameraController")._ready()
+		main.get_node("HudLayer/WorldLabelsOverlay")._ready()
+		main.get_node("HudLayer/MainHud")._ready()
 		main._ready()
 	main.hud._set_startup_blocked(false)
 
@@ -246,6 +288,7 @@ static func _test_strategy_duel_and_forge(r) -> void:
 	lab.name_edit.text = "Duelist Doctrine"
 	lab.doctrine_edit.text = "Strike swiftly and claim high ground."
 	lab._save_current_item()
+	lab.close_modal()
 	r._assert(main.world_state.strategies_catalog.has("strat-custom-duelist"), "Saving custom strategy in Lab Modal adds it to strategies_catalog")
 	r._assert((main.world_state.strategies_catalog["strat-custom-duelist"] as EvoTypes.StrategyDef).doctrine == "Strike swiftly and claim high ground.", "Saving custom strategy in Lab Modal persists doctrine text")
 
@@ -303,6 +346,26 @@ static func _test_serialization(r) -> void:
 	w_deme.defense_posture = "patrol_fields"
 	w_deme.posture_probabilities = {"open_harvest": 0.15, "patrol_fields": 0.65, "mobilized_garrison": 0.20}
 	w_deme.posture_forecasts = {"open_harvest": "100% harvest", "patrol_fields": "90% harvest", "mobilized_garrison": "78% harvest"}
+	w_deme.ethos = {"martial": 0.42, "mercantile": -0.15, "communal": 0.65}
+	w_deme.social_memory.assign(["T1: Sealed alliance with East"])
+	w_deme.current_plan = "Secure central pass and trade grain"
+	w_deme.last_reason = "Peaceful trade yields surplus food"
+	w_deme.last_envoy_sent = "Let our caravans cross safely"
+	w_deme.inbox.assign([{"from_id": "deme-rift-east", "from_name": "East", "text": "Agreed!", "turn": 1}])
+	w_deme.under_siege_turns = 1
+	w_deme.besieged_by_id = "deme-rift-east"
+	w_deme.casus_belli = {"deme-rift-east": 2}
+	var s_rel := EvoTypes.get_relation(state, "deme-rift-west", "deme-rift-east")
+	s_rel.adjust_opinion("deme-rift-west", 0.35)
+	s_rel.adjust_opinion("deme-rift-east", -0.25)
+	s_rel.adjust_grievance("deme-rift-east", 0.40)
+	s_rel.adjust_favor("deme-rift-west", 0.30)
+	s_rel.vassal_of = "deme-rift-west"
+	s_rel.vassal_turns = 3
+	s_rel.trade_count = 4
+	state.weather_phase = "drought"
+	state.weather_turns_left = 2
+	state.next_weather_phase = "wet_bloom"
 	var ruin_cell: EvoTypes.HexCell = state.cells["0,0"]
 	ruin_cell.ruin_turns = 2
 	ruin_cell.has_ruins = true
@@ -327,3 +390,32 @@ static func _test_serialization(r) -> void:
 	r._assert(rw_deme.defense_posture == "patrol_fields" and is_equal_approx(float(rw_deme.posture_probabilities["patrol_fields"]), 0.65) and rw_deme.posture_forecasts.size() == 3, "Restored Deme preserves defense_posture, posture_probabilities and posture_forecasts")
 	var r_ruin_cell: EvoTypes.HexCell = restored.cells["0,0"]
 	r._assert(r_ruin_cell.ruin_turns == 2 and r_ruin_cell.has_ruins, "Restored HexCell preserves ruin_turns > 0 and has_ruins")
+	r._assert(
+		is_equal_approx(float(rw_deme.ethos["martial"]), 0.42)
+		and rw_deme.social_memory == ["T1: Sealed alliance with East"]
+		and rw_deme.current_plan == "Secure central pass and trade grain"
+		and rw_deme.last_reason == "Peaceful trade yields surplus food"
+		and rw_deme.last_envoy_sent == "Let our caravans cross safely"
+		and rw_deme.inbox.size() == 1
+		and rw_deme.under_siege_turns == 1
+		and rw_deme.besieged_by_id == "deme-rift-east"
+		and int(rw_deme.casus_belli["deme-rift-east"]) == 2,
+		"Restored Deme preserves ethos, social_memory, plan, reason, envoy, inbox, siege, and casus_belli"
+	)
+	var r_rel := EvoTypes.get_relation(restored, "deme-rift-west", "deme-rift-east")
+	r._assert(
+		is_equal_approx(r_rel.get_opinion_from("deme-rift-west"), 0.35)
+		and is_equal_approx(r_rel.get_opinion_from("deme-rift-east"), -0.25)
+		and is_equal_approx(r_rel.get_grievance("deme-rift-east"), 0.40)
+		and is_equal_approx(r_rel.get_favor("deme-rift-west"), 0.30)
+		and r_rel.vassal_of == "deme-rift-west"
+		and r_rel.vassal_turns == 3
+		and r_rel.trade_count == 4,
+		"Restored Relation preserves asymmetric opinions, grievances, favors, vassalage, and trade_count"
+	)
+	r._assert(
+		restored.weather_phase == "drought"
+		and restored.weather_turns_left == 2
+		and restored.next_weather_phase == "wet_bloom",
+		"Restored WorldState preserves weather_phase, weather_turns_left, and next_weather_phase"
+	)

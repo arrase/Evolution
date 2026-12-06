@@ -1,419 +1,916 @@
 class_name EvoUiStyle
 extends RefCounted
 
-const COLOR_WOOD_BG := Color("#5c3218")
-const COLOR_WOOD_DARK := Color("#3a1d0b")
-const COLOR_WOOD_LIGHT := Color("#7a4524")
-const COLOR_WOOD_PLANK := Color("#6b3b1e")
-const COLOR_GOLD_BEVEL := Color("#d99b43")
-const COLOR_GOLD_BRIGHT := Color("#f59e0b")
+# ==============================================================================
+# Obsidian Atlas — Dark Cartographic Glass Design System
+# ==============================================================================
 
-const COLOR_PARCHMENT := Color("#f6e7c8")
-const COLOR_PARCHMENT_ALT := Color("#edd6a8")
-const COLOR_PARCHMENT_DARK := Color("#dfc18d")
-const COLOR_PARCHMENT_BORDER := Color("#c49a6c")
+# Surface Elevation Palette
+const BG_GLASS_BASE := Color("#0C1118E0")
+const BG_SURFACE_CARD := Color("#131B26F0")
+const BG_ELEVATED := Color("#1B2636F5")
+const BG_MODAL_SHELL := Color("#0E151FF8")
+const BG_BACKDROP := Color("#05080DAD")
+const BG_INPUT := Color("#0B1017F0")
 
-const COLOR_SLOT_BG := Color("#e5c896")
-const COLOR_SLOT_HOVER := Color("#f7dfa8")
-const COLOR_SLOT_ACTIVE := Color("#fff3c4")
-const COLOR_SLOT_BORDER := Color("#8a5229")
+# Borders & Dividers
+const BORDER_SUBTLE := Color("#233042CC")
+const BORDER_DEFAULT := Color("#2F4057E0")
+const BORDER_STRONG := Color("#465D7BFF")
 
-const COLOR_BTN_NORMAL := Color("#f2ddb6")
-const COLOR_BTN_HOVER := Color("#ffe8b8")
-const COLOR_BTN_PRESSED := Color("#d9b478")
-const COLOR_BTN_ACTIVE_BG := Color("#fef3c7")
-const COLOR_BTN_ACTIVE_BORDER := Color("#f59e0b")
+# Accents
+const ACCENT_BRASS := Color("#D4A959")
+const ACCENT_GOLD_BRIGHT := Color("#F2C97D")
+const ACCENT_BRASS_DARK := Color("#8A6B2F")
 
-const COLOR_INK := Color("#3a2010")
-const COLOR_SEPIA := Color("#6e472b")
-const COLOR_MUTED := Color("#8c6244")
-const COLOR_CREAM_TEXT := Color("#fff5e0")
-const COLOR_GOLD_TEXT := Color("#ffd97d")
+# Text Hierarchy
+const TEXT_PRIMARY := Color("#F1F5F9")
+const TEXT_SECONDARY := Color("#94A3B8")
+const TEXT_MUTED := Color("#64748B")
+const TEXT_ON_ACCENT := Color("#0E141C")
 
-const COLOR_GREEN_OK := Color("#15803d")
-const COLOR_AMBER_WARN := Color("#b45309")
-const COLOR_GOLD_WARN := Color("#b45309")
-const COLOR_RED_DANGER := Color("#b91c1c")
-const COLOR_BLUE_INFO := Color("#1d4ed8")
-const COLOR_PURPLE_CULTURE := Color("#7e22ce")
+# Semantic Status Colors
+const STATUS_OK := Color("#22C55E")
+const STATUS_WARN := Color("#F59E0B")
+const STATUS_DANGER := Color("#EF4444")
+const STATUS_INFO := Color("#38BDF8")
+const STATUS_CULTURE := Color("#A855F7")
+
+# Spacing, Radius & Typography Scale
+const SPACE_XS := 4
+const SPACE_SM := 8
+const SPACE_MD := 12
+const SPACE_LG := 16
+
+const RADIUS_SM := 5
+const RADIUS_MD := 8
+const RADIUS_LG := 11
+const RADIUS_PILL := 999
+
+const FONT_SIZE_XS := 11
+const FONT_SIZE_SM := 12
+const FONT_SIZE_MD := 13
+const FONT_SIZE_LG := 15
+const FONT_SIZE_XL := 18
+
+# Single Source of Truth — Semantic Interaction Palette (shared by UI & 3D World)
+const INTERACTION_COLORS: Dictionary = {
+	# Conflict
+	"war": Color("#EF4444"),
+	"conquer": Color("#EF4444"),
+	"conflict": Color("#EF4444"),
+	"siege": Color("#DC2626"),
+	"raid": Color("#F97316"),
+	"pillage": Color("#EA580C"),
+	"betrayal": Color("#F43F5E"),
+	"betray": Color("#F43F5E"),
+	"revolt": Color("#FB7185"),
+	"vendetta": Color("#E11D48"),
+	"feud": Color("#E11D48"),
+	"war_repelled": Color("#38BDF8"),
+	"raid_repelled": Color("#38BDF8"),
+	"fortify": Color("#0EA5E9"),
+	"defense": Color("#0EA5E9"),
+	"ally_support": Color("#60A5FA"),
+	# Diplomacy
+	"pact": Color("#10B981"),
+	"accept_pact": Color("#10B981"),
+	"diplomacy": Color("#10B981"),
+	"offer_pact": Color("#34D399"),
+	"aid": Color("#2DD4BF"),
+	"cooperate": Color("#2DD4BF"),
+	"truce": Color("#67E8F9"),
+	"break_pact": Color("#FB923C"),
+	"proposal_rejected": Color("#94A3B8"),
+	"envoy": Color("#FCD34D"),
+	"vassal": Color("#C084FC"),
+	"walled_union": Color("#EAB308"),
+	"union": Color("#EAB308"),
+	"merge": Color("#EAB308"),
+	"absorption": Color("#EAB308"),
+	"offer_union": Color("#FACC15"),
+	"accept_union": Color("#EAB308"),
+	"unite": Color("#EAB308"),
+	# Economy
+	"trade": Color("#F59E0B"),
+	"exchange": Color("#F59E0B"),
+	"trade_blocked": Color("#B45309"),
+	"tribute": Color("#D97706"),
+	"demand_tribute": Color("#F59E0B"),
+	"pay_tribute": Color("#D97706"),
+	"symbiosis": Color("#14B8A6"),
+	"economy": Color("#84CC16"),
+	"harvest": Color("#22C55E"),
+	"forage": Color("#22C55E"),
+	"intensify": Color("#F59E0B"),
+	"overexploit": Color("#EA580C"),
+	# Ecology & Evolution
+	"colonize": Color("#0EA5E9"),
+	"settle": Color("#0EA5E9"),
+	"migration": Color("#0EA5E9"),
+	"migrate": Color("#0EA5E9"),
+	"refugee_flight": Color("#38BDF8"),
+	"city_split": Color("#F59E0B"),
+	"epidemic": Color("#84CC16"),
+	"epidemic_spread": Color("#A3E635"),
+	"plague": Color("#84CC16"),
+	"epidemic_recovered": Color("#06B6D4"),
+	"famine": Color("#EA580C"),
+	"tragedy_of_commons": Color("#D97706"),
+	"extinction": Color("#B91C1C"),
+	"total_extinction": Color("#991B1B"),
+	"baldwin_trait": Color("#14B8A6"),
+	"baldwin": Color("#14B8A6"),
+	"cultural_innovation": Color("#A855F7"),
+	"innovate": Color("#A855F7"),
+	"cultural_schism": Color("#C084FC"),
+	"cultural_loss": Color("#C2410C"),
+	"allopatric_speciation": Color("#3B82F6"),
+	"speciation": Color("#3B82F6"),
+	"weather": Color("#7DD3FC"),
+	"single_survivor": Color("#F2C97D"),
+	"ecological_equilibrium": Color("#10B981"),
+	"milestone": Color("#F2C97D"),
+	"none": Color("#64748B")
+}
+
+const INTERACTION_CATEGORIES: Dictionary = {
+	# Conflict
+	"war": "conflict",
+	"conquer": "conflict",
+	"conflict": "conflict",
+	"siege": "conflict",
+	"raid": "conflict",
+	"pillage": "conflict",
+	"betrayal": "conflict",
+	"betray": "conflict",
+	"revolt": "conflict",
+	"vendetta": "conflict",
+	"feud": "conflict",
+	"war_repelled": "conflict",
+	"raid_repelled": "conflict",
+	"fortify": "conflict",
+	"defense": "conflict",
+	"ally_support": "conflict",
+	# Diplomacy
+	"pact": "diplomacy",
+	"offer_pact": "diplomacy",
+	"accept_pact": "diplomacy",
+	"diplomacy": "diplomacy",
+	"aid": "diplomacy",
+	"cooperate": "diplomacy",
+	"truce": "diplomacy",
+	"break_pact": "diplomacy",
+	"proposal_rejected": "diplomacy",
+	"envoy": "diplomacy",
+	"vassal": "diplomacy",
+	"walled_union": "diplomacy",
+	"union": "diplomacy",
+	"merge": "diplomacy",
+	"absorption": "diplomacy",
+	"offer_union": "diplomacy",
+	"accept_union": "diplomacy",
+	"unite": "diplomacy",
+	# Economy
+	"trade": "economy",
+	"exchange": "economy",
+	"trade_blocked": "economy",
+	"tribute": "economy",
+	"demand_tribute": "economy",
+	"pay_tribute": "economy",
+	"symbiosis": "economy",
+	"economy": "economy",
+	"harvest": "economy",
+	"forage": "economy",
+	"intensify": "economy",
+	"overexploit": "economy",
+	# Ecology & Evolution
+	"colonize": "ecology",
+	"settle": "ecology",
+	"migration": "ecology",
+	"migrate": "ecology",
+	"refugee_flight": "ecology",
+	"city_split": "ecology",
+	"epidemic": "ecology",
+	"epidemic_spread": "ecology",
+	"plague": "ecology",
+	"epidemic_recovered": "ecology",
+	"famine": "ecology",
+	"tragedy_of_commons": "ecology",
+	"extinction": "ecology",
+	"total_extinction": "ecology",
+	"baldwin_trait": "ecology",
+	"baldwin": "ecology",
+	"cultural_innovation": "ecology",
+	"innovate": "ecology",
+	"cultural_schism": "ecology",
+	"cultural_loss": "ecology",
+	"allopatric_speciation": "ecology",
+	"speciation": "ecology",
+	"weather": "ecology",
+	"single_survivor": "ecology",
+	"ecological_equilibrium": "ecology",
+	"milestone": "ecology"
+}
+
+const INTERACTION_TAGS: Dictionary = {
+	"war": "WAR",
+	"conquer": "WAR",
+	"conflict": "WAR",
+	"siege": "SGE",
+	"raid": "RAD",
+	"pillage": "PLG",
+	"betrayal": "BTR",
+	"betray": "BTR",
+	"revolt": "RVL",
+	"vendetta": "FUD",
+	"feud": "FUD",
+	"war_repelled": "REP",
+	"raid_repelled": "REP",
+	"fortify": "DEF",
+	"defense": "DEF",
+	"ally_support": "SUP",
+	"pact": "PCT",
+	"offer_pact": "OFR",
+	"accept_pact": "PCT",
+	"diplomacy": "DIP",
+	"aid": "AID",
+	"cooperate": "COP",
+	"truce": "TRC",
+	"break_pact": "BRK",
+	"proposal_rejected": "REJ",
+	"envoy": "ENV",
+	"vassal": "VAS",
+	"walled_union": "UNI",
+	"union": "UNI",
+	"merge": "UNI",
+	"absorption": "ABS",
+	"offer_union": "UNI",
+	"accept_union": "UNI",
+	"unite": "UNI",
+	"trade": "TRD",
+	"exchange": "TRD",
+	"trade_blocked": "BLK",
+	"tribute": "TRB",
+	"demand_tribute": "TRB",
+	"pay_tribute": "TRB",
+	"symbiosis": "SYM",
+	"economy": "ECO",
+	"harvest": "HRV",
+	"forage": "FOR",
+	"intensify": "INT",
+	"overexploit": "OVX",
+	"colonize": "COL",
+	"settle": "COL",
+	"migration": "MIG",
+	"migrate": "MIG",
+	"refugee_flight": "REF",
+	"city_split": "SPL",
+	"epidemic": "EPI",
+	"epidemic_spread": "EPI",
+	"plague": "EPI",
+	"epidemic_recovered": "IMM",
+	"famine": "FAM",
+	"tragedy_of_commons": "ECO",
+	"extinction": "EXT",
+	"total_extinction": "EXT",
+	"baldwin_trait": "BLD",
+	"baldwin": "BLD",
+	"cultural_innovation": "INN",
+	"innovate": "INN",
+	"cultural_schism": "SCH",
+	"cultural_loss": "LOS",
+	"allopatric_speciation": "SPC",
+	"speciation": "SPC",
+	"weather": "WTH",
+	"single_survivor": "HEG",
+	"ecological_equilibrium": "EQL",
+	"milestone": "MIL",
+	"none": "IDL"
+}
+
+const INTERACTION_CALLOUTS: Dictionary = {
+	# Conflict
+	"war": ["⚔", "Guerra", "War"],
+	"conquer": ["⚔", "Conquista", "Conquer"],
+	"conflict": ["⚔", "Conflicto", "Conflict"],
+	"siege": ["🏰", "Asedio", "Siege"],
+	"raid": ["🔥", "Saqueo", "Raid"],
+	"pillage": ["🔥", "Pillaje", "Pillage"],
+	"betrayal": ["💔", "Traición", "Betrayal"],
+	"betray": ["💔", "Traición", "Betrayal"],
+	"revolt": ["✊", "Rebelión", "Revolt"],
+	"vendetta": ["⚔", "Vendetta", "Feud"],
+	"feud": ["⚔", "Rencor", "Feud"],
+	"war_repelled": ["🛡", "Repelido", "Repelled"],
+	"raid_repelled": ["🛡", "Repelido", "Repelled"],
+	"fortify": ["🛡", "Fortificar", "Fortify"],
+	"defense": ["🛡", "Defensa", "Defense"],
+	"ally_support": ["🛡", "Refuerzo", "Support"],
+	# Diplomacy
+	"pact": ["🤝", "Pacto", "Pact"],
+	"offer_pact": ["✉", "Propone Pacto", "Offer Pact"],
+	"accept_pact": ["🤝", "Pacto", "Pact"],
+	"diplomacy": ["🤝", "Diplomacia", "Diplomacy"],
+	"aid": ["✚", "Ayuda", "Aid"],
+	"cooperate": ["🤝", "Cooperar", "Cooperate"],
+	"truce": ["🕊", "Tregua", "Truce"],
+	"break_pact": ["💔", "Rompe Pacto", "Break Pact"],
+	"proposal_rejected": ["✖", "Rechazo", "Rejected"],
+	"envoy": ["✉", "Enviado", "Envoy"],
+	"vassal": ["👑", "Vasallo", "Vassal"],
+	"walled_union": ["🏛", "Unión", "Union"],
+	"union": ["🏛", "Unión", "Union"],
+	"merge": ["🏛", "Unión", "Union"],
+	"absorption": ["🏛", "Absorción", "Absorbed"],
+	"offer_union": ["🏛", "Propone Unión", "Offer Union"],
+	"accept_union": ["🏛", "Unión", "Union"],
+	"unite": ["🏛", "Unión", "Union"],
+	# Economy
+	"trade": ["⚖", "Comercio", "Trade"],
+	"exchange": ["⚖", "Comercio", "Trade"],
+	"trade_blocked": ["⛔", "Bloqueado", "Blocked"],
+	"tribute": ["👑", "Tributo", "Tribute"],
+	"demand_tribute": ["👑", "Exige Tributo", "Tribute"],
+	"pay_tribute": ["👑", "Tributo", "Tribute"],
+	"symbiosis": ["🌿", "Simbiosis", "Symbiosis"],
+	"economy": ["🌾", "Economía", "Economy"],
+	"harvest": ["🌾", "Cosecha", "Harvest"],
+	"forage": ["🌾", "Forrajeo", "Forage"],
+	"intensify": ["⛏", "Explotar", "Exploit"],
+	"overexploit": ["⛏", "Explotar", "Exploit"],
+	# Ecology & Evolution
+	"colonize": ["🌱", "Colonia", "Settle"],
+	"settle": ["🌱", "Colonia", "Settle"],
+	"migration": ["🌱", "Colonia", "Settle"],
+	"migrate": ["🌱", "Colonia", "Settle"],
+	"refugee_flight": ["🏃", "Refugiados", "Refugees"],
+	"city_split": ["⚡", "Escisión", "City Split"],
+	"epidemic": ["☣", "Epidemia", "Plague"],
+	"epidemic_spread": ["☣", "Contagio", "Plague"],
+	"plague": ["☣", "Epidemia", "Plague"],
+	"epidemic_recovered": ["✚", "Inmune", "Immune"],
+	"famine": ["⚠", "Hambruna", "Famine"],
+	"tragedy_of_commons": ["⚠", "Colapso K", "Depleted"],
+	"extinction": ["☠", "Extinción", "Extinction"],
+	"total_extinction": ["☠", "Extinción", "Extinction"],
+	"baldwin_trait": ["🧬", "Baldwin", "Baldwin"],
+	"baldwin": ["🧬", "Baldwin", "Baldwin"],
+	"cultural_innovation": ["✦", "Innovación", "Innovation"],
+	"innovate": ["✦", "Innovar", "Innovate"],
+	"cultural_schism": ["✦", "Cisma", "Schism"],
+	"cultural_loss": ["⚠", "Pérdida", "Loss"],
+	"allopatric_speciation": ["🧬", "Especiación", "Speciation"],
+	"speciation": ["🧬", "Especiación", "Speciation"],
+	"weather": ["🌤", "Clima", "Weather"],
+	"single_survivor": ["👑", "Hegemonía", "Hegemony"],
+	"ecological_equilibrium": ["🌿", "Equilibrio", "Equilibrium"],
+	"milestone": ["★", "Hito", "Milestone"],
+	"none": ["•", "Calma", "Idle"]
+}
 
 static var _cached_theme: Theme = null
+static var _cached_display_font: Font = null
+static var _cached_ui_font: Font = null
+static var _cached_ui_semibold_font: Font = null
+static var _cached_mono_font: Font = null
 static var _icon_cache: Dictionary = {}
 static var _stylebox_cache: Dictionary = {}
 
 
-static func tr_text(lang: String, es_text: String, en_text: String) -> String:
-	return en_text if lang == "en" else es_text
+# ==============================================================================
+# Typography (Cached SystemFont Stacks)
+# ==============================================================================
 
+static func _make_system_font(families: PackedStringArray, weight: int) -> Font:
+	var sf := SystemFont.new()
+	sf.font_names = families
+	sf.font_weight = weight
+	sf.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
+	return sf
+
+
+static func get_display_font() -> Font:
+	if _cached_display_font == null:
+		_cached_display_font = _make_system_font(PackedStringArray([
+			"IBM Plex Serif",
+			"Lato",
+			"Liberation Serif",
+			"DejaVu Serif",
+			"Noto Color Emoji",
+			"serif"
+		]), 600)
+	return _cached_display_font
+
+
+static func get_ui_font() -> Font:
+	if _cached_ui_font == null:
+		_cached_ui_font = _make_system_font(PackedStringArray([
+			"IBM Plex Sans",
+			"Lato",
+			"Liberation Sans",
+			"DejaVu Sans",
+			"Noto Color Emoji",
+			"sans-serif"
+		]), 400)
+	return _cached_ui_font
+
+
+static func get_ui_semibold_font() -> Font:
+	if _cached_ui_semibold_font == null:
+		_cached_ui_semibold_font = _make_system_font(PackedStringArray([
+			"IBM Plex Sans",
+			"Lato",
+			"Liberation Sans",
+			"DejaVu Sans",
+			"Noto Color Emoji",
+			"sans-serif"
+		]), 600)
+	return _cached_ui_semibold_font
+
+
+static func get_mono_font() -> Font:
+	if _cached_mono_font == null:
+		_cached_mono_font = _make_system_font(PackedStringArray([
+			"IBM Plex Mono",
+			"DM Mono",
+			"Liberation Mono",
+			"DejaVu Sans Mono",
+			"Noto Color Emoji",
+			"monospace"
+		]), 500)
+	return _cached_mono_font
+
+
+# ==============================================================================
+# Core Theme
+# ==============================================================================
 
 static func get_theme() -> Theme:
-	if _cached_theme != null:
-		return _cached_theme
-	_cached_theme = build_theme()
+	if _cached_theme == null:
+		_cached_theme = build_theme()
 	return _cached_theme
 
 
 static func build_theme() -> Theme:
 	var theme := Theme.new()
+	theme.default_font = get_ui_font()
+	theme.default_font_size = FONT_SIZE_SM
 
-	var btn_normal := make_button_style(COLOR_BTN_NORMAL, COLOR_WOOD_BG, 1, 5, 2)
-	var btn_hover := make_button_style(COLOR_BTN_HOVER, COLOR_GOLD_BEVEL, 1, 5, 2)
-	var btn_pressed := make_button_style(COLOR_BTN_PRESSED, COLOR_WOOD_DARK, 1, 5, 2)
-	var btn_disabled := make_button_style(Color("#e2d5be", 0.65), Color("#9e8468", 0.65), 1, 5, 2)
-	var btn_focus := make_button_style(COLOR_BTN_ACTIVE_BG, COLOR_BTN_ACTIVE_BORDER, 2, 5, 2)
+	var btn_normal := make_button_style(BG_ELEVATED, BORDER_DEFAULT, 1, 10, 5)
+	var btn_hover := make_button_style(Color("#253449F8"), BORDER_STRONG, 1, 10, 5)
+	var btn_pressed := make_button_style(Color("#121A26FA"), ACCENT_BRASS, 1, 10, 5)
+	var btn_disabled := make_button_style(Color("#121A2490"), Color("#23304280"), 1, 10, 5)
+	var btn_focus := make_button_style(Color("#223044F8"), ACCENT_BRASS, 2, 10, 5)
 
 	theme.set_stylebox("normal", "Button", btn_normal)
 	theme.set_stylebox("hover", "Button", btn_hover)
 	theme.set_stylebox("pressed", "Button", btn_pressed)
 	theme.set_stylebox("disabled", "Button", btn_disabled)
 	theme.set_stylebox("focus", "Button", btn_focus)
-
-	theme.set_color("font_color", "Button", COLOR_INK)
-	theme.set_color("font_hover_color", "Button", COLOR_INK)
-	theme.set_color("font_pressed_color", "Button", COLOR_WOOD_DARK)
-	theme.set_color("font_focus_color", "Button", COLOR_INK)
-	theme.set_color("font_disabled_color", "Button", COLOR_MUTED)
-	theme.set_font_size("font_size", "Button", 11)
+	theme.set_color("font_color", "Button", TEXT_PRIMARY)
+	theme.set_color("font_hover_color", "Button", ACCENT_GOLD_BRIGHT)
+	theme.set_color("font_pressed_color", "Button", ACCENT_GOLD_BRIGHT)
+	theme.set_color("font_focus_color", "Button", TEXT_PRIMARY)
+	theme.set_color("font_disabled_color", "Button", TEXT_MUTED)
+	theme.set_font_size("font_size", "Button", FONT_SIZE_SM)
 
 	theme.set_stylebox("normal", "OptionButton", btn_normal)
 	theme.set_stylebox("hover", "OptionButton", btn_hover)
 	theme.set_stylebox("pressed", "OptionButton", btn_pressed)
+	theme.set_stylebox("disabled", "OptionButton", btn_disabled)
 	theme.set_stylebox("focus", "OptionButton", btn_focus)
-	theme.set_color("font_color", "OptionButton", COLOR_INK)
-	theme.set_color("font_hover_color", "OptionButton", COLOR_INK)
-	theme.set_color("font_pressed_color", "OptionButton", COLOR_WOOD_DARK)
-	theme.set_font_size("font_size", "OptionButton", 11)
+	theme.set_color("font_color", "OptionButton", TEXT_PRIMARY)
+	theme.set_color("font_hover_color", "OptionButton", ACCENT_GOLD_BRIGHT)
+	theme.set_color("font_pressed_color", "OptionButton", ACCENT_GOLD_BRIGHT)
+	theme.set_color("font_disabled_color", "OptionButton", TEXT_MUTED)
+	theme.set_font_size("font_size", "OptionButton", FONT_SIZE_SM)
 
-	theme.set_color("font_color", "CheckBox", COLOR_INK)
-	theme.set_color("font_hover_color", "CheckBox", COLOR_INK)
-	theme.set_color("font_pressed_color", "CheckBox", COLOR_WOOD_DARK)
-	theme.set_font_size("font_size", "CheckBox", 11)
+	theme.set_color("font_color", "CheckBox", TEXT_PRIMARY)
+	theme.set_color("font_hover_color", "CheckBox", ACCENT_GOLD_BRIGHT)
+	theme.set_color("font_pressed_color", "CheckBox", TEXT_PRIMARY)
+	theme.set_color("font_hover_pressed_color", "CheckBox", ACCENT_GOLD_BRIGHT)
+	theme.set_font_size("font_size", "CheckBox", FONT_SIZE_SM)
 
-	theme.set_color("font_color", "Label", COLOR_INK)
-	theme.set_font_size("font_size", "Label", 11)
+	theme.set_color("font_color", "Label", TEXT_PRIMARY)
+	theme.set_font_size("font_size", "Label", FONT_SIZE_SM)
 
-	var tooltip_box := make_parchment_card(Color("#fff9eb", 0.96), COLOR_GOLD_BEVEL, 6)
-	tooltip_box.set_border_width_all(1)
-	theme.set_stylebox("panel", "TooltipPanel", tooltip_box)
-	theme.set_color("font_color", "TooltipLabel", COLOR_WOOD_DARK)
-	theme.set_font_size("font_size", "TooltipLabel", 11)
+	theme.set_color("default_color", "RichTextLabel", TEXT_PRIMARY)
+	theme.set_font_size("normal_font_size", "RichTextLabel", FONT_SIZE_SM)
 
-	theme.set_stylebox("panel", "PanelContainer", make_parchment_panel())
-	theme.set_stylebox("panel", "PopupMenu", make_wood_frame_box(5))
-	theme.set_color("font_color", "PopupMenu", COLOR_CREAM_TEXT)
-	theme.set_color("font_hover_color", "PopupMenu", COLOR_GOLD_TEXT)
-	theme.set_stylebox("hover", "PopupMenu", make_button_style(COLOR_WOOD_LIGHT, COLOR_GOLD_BEVEL, 1, 5, 2))
+	theme.set_stylebox("panel", "TooltipPanel", style_tooltip_panel())
+	theme.set_color("font_color", "TooltipLabel", TEXT_PRIMARY)
+	theme.set_font_size("font_size", "TooltipLabel", FONT_SIZE_SM)
 
-	var input_normal := make_parchment_card(Color("#fff9eb"), COLOR_PARCHMENT_BORDER)
-	var input_focus := make_parchment_card(Color("#fffdf7"), COLOR_GOLD_BRIGHT)
-	theme.set_stylebox("normal", "LineEdit", input_normal)
-	theme.set_stylebox("focus", "LineEdit", input_focus)
-	theme.set_color("font_color", "LineEdit", COLOR_INK)
-	theme.set_color("font_placeholder_color", "LineEdit", COLOR_MUTED)
-	theme.set_color("caret_color", "LineEdit", COLOR_WOOD_DARK)
+	theme.set_stylebox("panel", "PanelContainer", make_card_panel())
 
-	theme.set_stylebox("normal", "TextEdit", input_normal)
-	theme.set_stylebox("focus", "TextEdit", input_focus)
-	theme.set_color("font_color", "TextEdit", COLOR_INK)
-	theme.set_color("font_placeholder_color", "TextEdit", COLOR_MUTED)
-	theme.set_color("caret_color", "TextEdit", COLOR_WOOD_DARK)
+	var popup_hover := make_button_style(Color(ACCENT_BRASS, 0.22), Color(ACCENT_BRASS, 0.65), 1, 8, 4)
+	theme.set_stylebox("panel", "PopupMenu", make_elevated_panel(6, 6, RADIUS_MD))
+	theme.set_stylebox("hover", "PopupMenu", popup_hover)
+	theme.set_color("font_color", "PopupMenu", TEXT_PRIMARY)
+	theme.set_color("font_hover_color", "PopupMenu", ACCENT_GOLD_BRIGHT)
+	theme.set_color("font_disabled_color", "PopupMenu", TEXT_MUTED)
+	theme.set_font_size("font_size", "PopupMenu", FONT_SIZE_SM)
+
+	var input_normal := make_button_style(BG_INPUT, BORDER_DEFAULT, 1, 8, 5)
+	var input_focus := make_button_style(BG_INPUT, ACCENT_BRASS, 1, 8, 5)
+	for cls in ["LineEdit", "TextEdit"]:
+		theme.set_stylebox("normal", cls, input_normal)
+		theme.set_stylebox("focus", cls, input_focus)
+		theme.set_color("font_color", cls, TEXT_PRIMARY)
+		theme.set_color("font_placeholder_color", cls, TEXT_MUTED)
+		theme.set_color("caret_color", cls, ACCENT_GOLD_BRIGHT)
+		theme.set_color("selection_color", cls, Color(ACCENT_BRASS, 0.35))
+		theme.set_font_size("font_size", cls, FONT_SIZE_SM)
 
 	theme.set_stylebox("background", "ProgressBar", make_progress_bg())
-	theme.set_stylebox("fill", "ProgressBar", make_progress_fill(COLOR_GREEN_OK))
-	theme.set_color("font_color", "ProgressBar", COLOR_INK)
-	theme.set_font_size("font_size", "ProgressBar", 11)
+	theme.set_stylebox("fill", "ProgressBar", make_progress_fill(ACCENT_BRASS))
+	theme.set_color("font_color", "ProgressBar", TEXT_PRIMARY)
+	theme.set_font_size("font_size", "ProgressBar", FONT_SIZE_XS)
 
-	var slider_bg := StyleBoxFlat.new()
-	slider_bg.bg_color = COLOR_PARCHMENT_DARK
-	slider_bg.border_color = COLOR_WOOD_BG
-	slider_bg.set_border_width_all(1)
-	slider_bg.set_corner_radius_all(3)
-	slider_bg.content_margin_top = 4
-	slider_bg.content_margin_bottom = 4
-	theme.set_stylebox("slider", "HSlider", slider_bg)
+	var slider_track := _make_flat_box(BG_INPUT, BORDER_DEFAULT, 1, 3, 0, 0)
+	slider_track.content_margin_top = 3
+	slider_track.content_margin_bottom = 3
+	var slider_fill := _make_flat_box(ACCENT_BRASS, Color.TRANSPARENT, 0, 3, 0, 0)
+	theme.set_stylebox("slider", "HSlider", slider_track)
+	theme.set_stylebox("grabber_area", "HSlider", slider_fill)
+	theme.set_stylebox("grabber_area_highlight", "HSlider", _make_flat_box(ACCENT_GOLD_BRIGHT, Color.TRANSPARENT, 0, 3, 0, 0))
 
-	var grabber_area := StyleBoxFlat.new()
-	grabber_area.bg_color = COLOR_GOLD_BEVEL
-	grabber_area.set_corner_radius_all(3)
-	theme.set_stylebox("grabber_area", "HSlider", grabber_area)
-	theme.set_stylebox("grabber_area_highlight", "HSlider", grabber_area)
+	var tab_unselected := _make_flat_box(Color(0.0, 0.0, 0.0, 0.0), Color.TRANSPARENT, 0, RADIUS_SM, 10, 6)
+	var tab_hovered := _make_flat_box(Color("#1B2636AA"), Color.TRANSPARENT, 0, RADIUS_SM, 10, 6)
+	var tab_selected := _make_flat_box(Color("#1B2636E8"), ACCENT_BRASS, 0, RADIUS_SM, 10, 6)
+	tab_selected.border_width_bottom = 2
+	theme.set_stylebox("tab_unselected", "TabBar", tab_unselected)
+	theme.set_stylebox("tab_hovered", "TabBar", tab_hovered)
+	theme.set_stylebox("tab_selected", "TabBar", tab_selected)
+	theme.set_color("font_unselected_color", "TabBar", TEXT_SECONDARY)
+	theme.set_color("font_hovered_color", "TabBar", TEXT_PRIMARY)
+	theme.set_color("font_selected_color", "TabBar", ACCENT_GOLD_BRIGHT)
+	theme.set_font("font", "TabBar", get_ui_semibold_font())
+	theme.set_font_size("font_size", "TabBar", FONT_SIZE_SM)
+
+	var sep_h := make_divider_style(true)
+	var sep_v := make_divider_style(false)
+	theme.set_stylebox("separator", "HSeparator", sep_h)
+	theme.set_stylebox("separator", "VSeparator", sep_v)
+
+	var sb_track := _make_flat_box(Color("#0A0F1680"), Color.TRANSPARENT, 0, 4, 2, 2)
+	var sb_grabber := _make_flat_box(Color("#3B4E68CC"), Color.TRANSPARENT, 0, 4, 3, 3)
+	var sb_grabber_hl := _make_flat_box(Color(ACCENT_BRASS, 0.85), Color.TRANSPARENT, 0, 4, 3, 3)
+	for sb_cls in ["VScrollBar", "HScrollBar"]:
+		theme.set_stylebox("scroll", sb_cls, sb_track)
+		theme.set_stylebox("grabber", sb_cls, sb_grabber)
+		theme.set_stylebox("grabber_highlight", sb_cls, sb_grabber_hl)
+		theme.set_stylebox("grabber_pressed", sb_cls, sb_grabber_hl)
 
 	return theme
 
 
-static func make_wood_frame_box(padding: int = 5) -> StyleBoxFlat:
-	var key := "wood_frame:%d" % padding
-	if _stylebox_cache.has(key):
-		return _stylebox_cache[key]
+# ==============================================================================
+# Anti-Aliased StyleBoxFlat Factories
+# ==============================================================================
+
+static func _make_flat_box(
+	bg: Color,
+	border: Color,
+	border_w: int,
+	radius: int,
+	pad_h: int,
+	pad_v: int
+) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color(COLOR_WOOD_BG, 0.90)
-	box.border_color = COLOR_GOLD_BEVEL
-	box.set_border_width_all(2)
-	box.set_corner_radius_all(5)
-	box.shadow_color = Color(0.06, 0.03, 0.01, 0.36)
-	box.shadow_size = 4
-	box.shadow_offset = Vector2(0, 2)
-	box.content_margin_left = padding
-	box.content_margin_right = padding
-	box.content_margin_top = padding
-	box.content_margin_bottom = padding
-	_stylebox_cache[key] = box
-	return box
-
-
-static func make_wood_header_box(padding_h: int = 6, padding_v: int = 4) -> StyleBoxFlat:
-	var key := "wood_header:%d:%d" % [padding_h, padding_v]
-	if _stylebox_cache.has(key):
-		return _stylebox_cache[key]
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(COLOR_WOOD_DARK, 0.92)
-	box.border_color = COLOR_GOLD_BEVEL
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(4)
-	box.content_margin_left = padding_h
-	box.content_margin_right = padding_h
-	box.content_margin_top = padding_v
-	box.content_margin_bottom = padding_v
-	_stylebox_cache[key] = box
-	return box
-
-
-static func make_hotbar_frame_box(padding_h: int = 6, padding_v: int = 4) -> StyleBoxFlat:
-	var key := "hotbar_frame:%d:%d" % [padding_h, padding_v]
-	if _stylebox_cache.has(key):
-		return _stylebox_cache[key]
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(COLOR_WOOD_PLANK, 0.90)
-	box.border_color = COLOR_GOLD_BEVEL
-	box.set_border_width_all(2)
-	box.set_corner_radius_all(5)
-	box.shadow_color = Color(0.05, 0.02, 0.01, 0.40)
-	box.shadow_size = 4
-	box.shadow_offset = Vector2(0, 2)
-	box.content_margin_left = padding_h
-	box.content_margin_right = padding_h
-	box.content_margin_top = padding_v
-	box.content_margin_bottom = padding_v
-	_stylebox_cache[key] = box
-	return box
-
-
-static func make_hotbar_slot_style(is_active: bool, is_hover: bool = false) -> StyleBoxFlat:
-	var key := "hotbar_slot:%s:%s" % [str(is_active), str(is_hover)]
-	if _stylebox_cache.has(key):
-		return _stylebox_cache[key]
-	var box := StyleBoxFlat.new()
-	if is_active:
-		box.bg_color = Color(COLOR_SLOT_ACTIVE, 0.96)
-		box.border_color = Color("#dc2626")
-		box.set_border_width_all(2)
-		box.shadow_color = Color(0.96, 0.62, 0.04, 0.40)
-		box.shadow_size = 3
-	elif is_hover:
-		box.bg_color = Color(COLOR_SLOT_HOVER, 0.94)
-		box.border_color = COLOR_GOLD_BRIGHT
-		box.set_border_width_all(1)
-	else:
-		box.bg_color = Color(COLOR_SLOT_BG, 0.90)
-		box.border_color = COLOR_SLOT_BORDER
-		box.set_border_width_all(1)
-	box.set_corner_radius_all(4)
-	box.content_margin_left = 2
-	box.content_margin_right = 2
-	box.content_margin_top = 2
-	box.content_margin_bottom = 2
-	_stylebox_cache[key] = box
-	return box
-
-
-static func apply_hotbar_slot_style(btn: Button, is_active: bool) -> void:
-	btn.add_theme_stylebox_override("normal", make_hotbar_slot_style(is_active, false))
-	btn.add_theme_stylebox_override("hover", make_hotbar_slot_style(is_active, true))
-	btn.add_theme_stylebox_override("pressed", make_hotbar_slot_style(true, false))
-	btn.add_theme_stylebox_override("focus", make_hotbar_slot_style(is_active, false))
-
-
-static func make_parchment_panel(padding: int = 6, alt: bool = false) -> StyleBoxFlat:
-	var key := "parchment_panel:%d:%s" % [padding, str(alt)]
-	if _stylebox_cache.has(key):
-		return _stylebox_cache[key]
-	var base_col := COLOR_PARCHMENT_ALT if alt else COLOR_PARCHMENT
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(base_col, 0.90)
-	box.border_color = COLOR_PARCHMENT_BORDER
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(4)
-	box.shadow_color = Color(0.18, 0.09, 0.03, 0.14)
-	box.shadow_size = 2
-	box.shadow_offset = Vector2(0, 1)
-	box.content_margin_left = padding
-	box.content_margin_right = padding
-	box.content_margin_top = padding
-	box.content_margin_bottom = padding
-	_stylebox_cache[key] = box
-	return box
-
-
-static func make_parchment_card(bg: Color = COLOR_PARCHMENT_ALT, border: Color = COLOR_PARCHMENT_BORDER, padding: int = 5) -> StyleBoxFlat:
-	var key := "parchment_card:%s:%s:%d" % [bg.to_html(), border.to_html(), padding]
-	if _stylebox_cache.has(key):
-		return _stylebox_cache[key]
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(bg, 0.91) if is_equal_approx(bg.a, 1.0) else bg
+	box.bg_color = bg
 	box.border_color = border
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(4)
-	box.shadow_color = Color(0.18, 0.09, 0.03, 0.08)
-	box.shadow_size = 1
-	box.shadow_offset = Vector2(0, 1)
-	box.content_margin_left = padding
-	box.content_margin_right = padding
-	box.content_margin_top = padding
-	box.content_margin_bottom = padding
+	box.set_border_width_all(border_w)
+	box.set_corner_radius_all(radius)
+	box.anti_aliasing = true
+	box.anti_aliasing_size = 1.0
+	box.content_margin_left = pad_h
+	box.content_margin_right = pad_h
+	box.content_margin_top = pad_v
+	box.content_margin_bottom = pad_v
+	return box
+
+
+static func make_glass_panel(pad_h: int = 10, pad_v: int = 8, radius: int = RADIUS_LG) -> StyleBoxFlat:
+	var key := "glass:%d:%d:%d" % [pad_h, pad_v, radius]
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
+	var box := _make_flat_box(BG_GLASS_BASE, BORDER_DEFAULT, 1, radius, pad_h, pad_v)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	box.shadow_size = 12
+	box.shadow_offset = Vector2(0, 4)
 	_stylebox_cache[key] = box
 	return box
 
 
-static func make_button_style(bg: Color, border: Color, border_width: int = 1, padding_h: int = 5, padding_v: int = 2) -> StyleBoxFlat:
-	var key := "button_style:%s:%s:%d:%d:%d" % [bg.to_html(), border.to_html(), border_width, padding_h, padding_v]
+static func make_card_panel(
+	pad_h: int = 10,
+	pad_v: int = 8,
+	radius: int = RADIUS_MD,
+	accent_left: Color = Color.TRANSPARENT
+) -> StyleBoxFlat:
+	var key := "card:%d:%d:%d:%s" % [pad_h, pad_v, radius, accent_left.to_html()]
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
+	var border := BORDER_SUBTLE if accent_left == Color.TRANSPARENT else accent_left.lerp(BORDER_SUBTLE, 0.25)
+	var box := _make_flat_box(BG_SURFACE_CARD, border, 1, radius, pad_h, pad_v)
+	if accent_left != Color.TRANSPARENT:
+		box.border_width_left = 3
+	_stylebox_cache[key] = box
+	return box
+
+
+static func make_elevated_panel(pad_h: int = 10, pad_v: int = 8, radius: int = RADIUS_SM) -> StyleBoxFlat:
+	var key := "elev:%d:%d:%d" % [pad_h, pad_v, radius]
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
+	var box := _make_flat_box(BG_ELEVATED, BORDER_STRONG, 1, radius, pad_h, pad_v)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.38)
+	box.shadow_size = 8
+	box.shadow_offset = Vector2(0, 3)
+	_stylebox_cache[key] = box
+	return box
+
+
+static func make_modal_panel(pad: int = 16) -> StyleBoxFlat:
+	var key := "modal:%d" % pad
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
+	var box := _make_flat_box(BG_MODAL_SHELL, Color(ACCENT_BRASS, 0.55), 1, 12, pad, pad)
+	box.border_width_top = 2
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.65)
+	box.shadow_size = 24
+	box.shadow_offset = Vector2(0, 8)
+	_stylebox_cache[key] = box
+	return box
+
+
+static func make_pill_style(
+	tint: Color,
+	border_alpha: float = 0.65,
+	pad_h: int = 8,
+	pad_v: int = 2
+) -> StyleBoxFlat:
+	var key := "pill:%s:%.2f:%d:%d" % [tint.to_html(), border_alpha, pad_h, pad_v]
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
+	var bg := Color(tint.r, tint.g, tint.b, 0.18)
+	var border := Color(tint.r, tint.g, tint.b, border_alpha)
+	var box := _make_flat_box(bg, border, 1, RADIUS_PILL, pad_h, pad_v)
+	_stylebox_cache[key] = box
+	return box
+
+
+static func make_divider_style(horizontal: bool = true) -> StyleBoxFlat:
+	var key := "divider:%s" % str(horizontal)
 	if _stylebox_cache.has(key):
 		return _stylebox_cache[key]
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color(bg, 0.92) if is_equal_approx(bg.a, 1.0) else bg
-	box.border_color = border
-	box.set_border_width_all(border_width)
-	box.set_corner_radius_all(4)
-	box.content_margin_left = padding_h
-	box.content_margin_right = padding_h
-	box.content_margin_top = padding_v
-	box.content_margin_bottom = padding_v
-	_stylebox_cache[key] = box
-	return box
-
-
-static func make_active_button_style(padding_h: int = 5, padding_v: int = 2) -> StyleBoxFlat:
-	var key := "active_button_style:%d:%d" % [padding_h, padding_v]
-	if _stylebox_cache.has(key):
-		return _stylebox_cache[key]
-	var box := make_button_style(COLOR_BTN_ACTIVE_BG, COLOR_BTN_ACTIVE_BORDER, 2, padding_h, padding_v)
-	_stylebox_cache[key] = box
-	return box
-
-
-static func apply_button_active(btn: Button, is_active: bool) -> void:
-	if is_active:
-		var active_box := make_active_button_style()
-		btn.add_theme_stylebox_override("normal", active_box)
-		btn.add_theme_stylebox_override("hover", active_box)
-		btn.add_theme_stylebox_override("pressed", active_box)
-		btn.add_theme_color_override("font_color", COLOR_WOOD_DARK)
+	box.bg_color = BORDER_SUBTLE
+	if horizontal:
+		box.content_margin_top = 1
+		box.content_margin_bottom = 0
 	else:
-		btn.remove_theme_stylebox_override("normal")
-		btn.remove_theme_stylebox_override("hover")
-		btn.remove_theme_stylebox_override("pressed")
-		btn.remove_theme_color_override("font_color")
-
-
-static func make_badge_style(bg_color: Color, border_color: Color = Color.TRANSPARENT) -> StyleBoxFlat:
-	var key := "badge_style:%s:%s" % [bg_color.to_html(), border_color.to_html()]
-	if _stylebox_cache.has(key):
-		return _stylebox_cache[key]
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(bg_color, 0.90) if is_equal_approx(bg_color.a, 1.0) else bg_color
-	box.border_color = bg_color.darkened(0.28) if border_color == Color.TRANSPARENT else border_color
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(4)
-	box.content_margin_left = 5
-	box.content_margin_right = 5
-	box.content_margin_top = 1
-	box.content_margin_bottom = 1
+		box.content_margin_left = 1
+		box.content_margin_right = 0
 	_stylebox_cache[key] = box
 	return box
 
 
-static func make_progress_bg() -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color("#d8be94", 0.90)
-	box.border_color = Color("#7c4d25")
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(3)
+static func make_progress_bg(radius: int = 4) -> StyleBoxFlat:
+	var key := "prog_bg:%d" % radius
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
+	var box := _make_flat_box(BG_INPUT, BORDER_SUBTLE, 1, radius, 0, 0)
+	_stylebox_cache[key] = box
 	return box
 
 
-static func make_progress_fill(fill_color: Color) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill_color
-	box.border_color = fill_color.lightened(0.22)
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(3)
+static func make_progress_fill(fill_color: Color, radius: int = 4) -> StyleBoxFlat:
+	var key := "prog_fill:%s:%d" % [fill_color.to_html(), radius]
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
+	var box := _make_flat_box(fill_color, Color.TRANSPARENT, 0, radius, 0, 0)
+	_stylebox_cache[key] = box
 	return box
+
+
+static func style_tooltip_panel() -> StyleBoxFlat:
+	var key := "tooltip"
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
+	var box := _make_flat_box(BG_ELEVATED, Color(ACCENT_BRASS, 0.65), 1, 6, 10, 6)
+	box.shadow_color = Color(0.0, 0.0, 0.0, 0.50)
+	box.shadow_size = 8
+	box.shadow_offset = Vector2(0, 3)
+	_stylebox_cache[key] = box
+	return box
+
+
+# ==============================================================================
+# Clean Control Styling Helpers
+# ==============================================================================
+
+static func style_button(btn: Button, variant: String = "secondary") -> void:
+	if btn.has_meta("_evo_btn_variant") and str(btn.get_meta("_evo_btn_variant")) == variant:
+		return
+	btn.set_meta("_evo_btn_variant", variant)
+	match variant:
+		"primary":
+			btn.add_theme_stylebox_override("normal", make_button_style(ACCENT_BRASS, ACCENT_GOLD_BRIGHT, 1, 12, 5))
+			btn.add_theme_stylebox_override("hover", make_button_style(ACCENT_GOLD_BRIGHT, Color("#FFF4D6"), 1, 12, 5))
+			btn.add_theme_stylebox_override("pressed", make_button_style(ACCENT_BRASS_DARK, ACCENT_BRASS, 1, 12, 5))
+			btn.add_theme_stylebox_override("focus", make_button_style(ACCENT_BRASS, Color("#FFF4D6"), 2, 12, 5))
+			btn.add_theme_color_override("font_color", TEXT_ON_ACCENT)
+			btn.add_theme_color_override("font_hover_color", TEXT_ON_ACCENT)
+			btn.add_theme_color_override("font_pressed_color", TEXT_PRIMARY)
+			btn.add_theme_font_override("font", get_ui_semibold_font())
+			btn.add_theme_font_size_override("font_size", FONT_SIZE_SM)
+		"ghost":
+			btn.add_theme_stylebox_override("normal", _make_flat_box(Color(0.0, 0.0, 0.0, 0.0), Color.TRANSPARENT, 0, RADIUS_SM, 8, 4))
+			btn.add_theme_stylebox_override("hover", make_button_style(Color("#1E2B3CCC"), BORDER_SUBTLE, 1, 8, 4))
+			btn.add_theme_stylebox_override("pressed", make_button_style(Color("#121A26EE"), BORDER_DEFAULT, 1, 8, 4))
+			btn.add_theme_stylebox_override("focus", make_button_style(Color("#1E2B3CCC"), ACCENT_BRASS, 1, 8, 4))
+			btn.add_theme_color_override("font_color", TEXT_SECONDARY)
+			btn.add_theme_color_override("font_hover_color", TEXT_PRIMARY)
+			btn.add_theme_color_override("font_pressed_color", ACCENT_GOLD_BRIGHT)
+			btn.add_theme_font_override("font", get_ui_font())
+			btn.add_theme_font_size_override("font_size", FONT_SIZE_SM)
+		"active":
+			var active_norm := make_button_style(Color(ACCENT_BRASS, 0.22), ACCENT_BRASS, 2, 10, 5)
+			var active_hov := make_button_style(Color(ACCENT_BRASS, 0.30), ACCENT_GOLD_BRIGHT, 2, 10, 5)
+			btn.add_theme_stylebox_override("normal", active_norm)
+			btn.add_theme_stylebox_override("hover", active_hov)
+			btn.add_theme_stylebox_override("pressed", active_norm)
+			btn.add_theme_stylebox_override("focus", active_hov)
+			btn.add_theme_color_override("font_color", ACCENT_GOLD_BRIGHT)
+			btn.add_theme_color_override("font_hover_color", Color("#FFF4D6"))
+			btn.add_theme_color_override("font_pressed_color", ACCENT_GOLD_BRIGHT)
+			btn.add_theme_font_override("font", get_ui_semibold_font())
+			btn.add_theme_font_size_override("font_size", FONT_SIZE_SM)
+		"danger":
+			btn.add_theme_stylebox_override("normal", make_button_style(Color(STATUS_DANGER, 0.20), STATUS_DANGER, 1, 10, 5))
+			btn.add_theme_stylebox_override("hover", make_button_style(Color(STATUS_DANGER, 0.34), Color("#FCA5A5"), 1, 10, 5))
+			btn.add_theme_stylebox_override("pressed", make_button_style(Color("#7F1D1DEE"), STATUS_DANGER, 1, 10, 5))
+			btn.add_theme_stylebox_override("focus", make_button_style(Color(STATUS_DANGER, 0.28), Color("#FCA5A5"), 2, 10, 5))
+			btn.add_theme_color_override("font_color", Color("#FCA5A5"))
+			btn.add_theme_color_override("font_hover_color", Color("#FEE2E2"))
+			btn.add_theme_color_override("font_pressed_color", Color("#FEE2E2"))
+			btn.add_theme_font_override("font", get_ui_semibold_font())
+			btn.add_theme_font_size_override("font_size", FONT_SIZE_SM)
+		_:
+			btn.add_theme_stylebox_override("normal", make_button_style(BG_ELEVATED, BORDER_DEFAULT, 1, 10, 5))
+			btn.add_theme_stylebox_override("hover", make_button_style(Color("#253449F8"), BORDER_STRONG, 1, 10, 5))
+			btn.add_theme_stylebox_override("pressed", make_button_style(Color("#121A26FA"), ACCENT_BRASS, 1, 10, 5))
+			btn.add_theme_stylebox_override("focus", make_button_style(Color("#223044F8"), ACCENT_BRASS, 2, 10, 5))
+			btn.add_theme_color_override("font_color", TEXT_PRIMARY)
+			btn.add_theme_color_override("font_hover_color", ACCENT_GOLD_BRIGHT)
+			btn.add_theme_color_override("font_pressed_color", ACCENT_GOLD_BRIGHT)
+			btn.add_theme_font_override("font", get_ui_font())
+			btn.add_theme_font_size_override("font_size", FONT_SIZE_SM)
+
+
+static func style_label(lbl: Label, role: String = "body") -> void:
+	match role:
+		"display":
+			lbl.add_theme_font_override("font", get_display_font())
+			lbl.add_theme_font_size_override("font_size", FONT_SIZE_XL)
+			lbl.add_theme_color_override("font_color", ACCENT_GOLD_BRIGHT)
+		"title":
+			lbl.add_theme_font_override("font", get_display_font())
+			lbl.add_theme_font_size_override("font_size", FONT_SIZE_LG)
+			lbl.add_theme_color_override("font_color", TEXT_PRIMARY)
+		"section":
+			lbl.add_theme_font_override("font", get_ui_semibold_font())
+			lbl.add_theme_font_size_override("font_size", FONT_SIZE_XS)
+			lbl.add_theme_color_override("font_color", ACCENT_BRASS)
+		"secondary":
+			lbl.add_theme_font_override("font", get_ui_font())
+			lbl.add_theme_font_size_override("font_size", FONT_SIZE_SM)
+			lbl.add_theme_color_override("font_color", TEXT_SECONDARY)
+		"muted":
+			lbl.add_theme_font_override("font", get_ui_font())
+			lbl.add_theme_font_size_override("font_size", FONT_SIZE_XS)
+			lbl.add_theme_color_override("font_color", TEXT_MUTED)
+		"mono":
+			lbl.add_theme_font_override("font", get_mono_font())
+			lbl.add_theme_font_size_override("font_size", FONT_SIZE_SM)
+			lbl.add_theme_color_override("font_color", TEXT_PRIMARY)
+		"kpi":
+			lbl.add_theme_font_override("font", get_mono_font())
+			lbl.add_theme_font_size_override("font_size", 16)
+			lbl.add_theme_color_override("font_color", TEXT_PRIMARY)
+		_:
+			lbl.add_theme_font_override("font", get_ui_font())
+			lbl.add_theme_font_size_override("font_size", FONT_SIZE_MD)
+			lbl.add_theme_color_override("font_color", TEXT_PRIMARY)
+
+
+static func style_option_button(opt: OptionButton) -> void:
+	style_button(opt, "secondary")
+	style_popup_menu(opt.get_popup())
+
+
+static func style_line_edit(edit: Control) -> void:
+	edit.add_theme_stylebox_override("normal", make_button_style(BG_INPUT, BORDER_DEFAULT, 1, 8, 5))
+	edit.add_theme_stylebox_override("focus", make_button_style(BG_INPUT, ACCENT_BRASS, 1, 8, 5))
+	edit.add_theme_color_override("font_color", TEXT_PRIMARY)
+	edit.add_theme_color_override("font_placeholder_color", TEXT_MUTED)
+	edit.add_theme_color_override("caret_color", ACCENT_GOLD_BRIGHT)
+	edit.add_theme_font_override("font", get_ui_font())
+	edit.add_theme_font_size_override("font_size", FONT_SIZE_SM)
+
+
+static func style_tab_bar(tabs: TabBar) -> void:
+	var tab_unselected := _make_flat_box(Color(0.0, 0.0, 0.0, 0.0), Color.TRANSPARENT, 0, RADIUS_SM, 10, 6)
+	var tab_hovered := _make_flat_box(Color("#1B2636AA"), Color.TRANSPARENT, 0, RADIUS_SM, 10, 6)
+	var tab_selected := _make_flat_box(Color("#1B2636E8"), ACCENT_BRASS, 0, RADIUS_SM, 10, 6)
+	tab_selected.border_width_bottom = 2
+	tabs.add_theme_stylebox_override("tab_unselected", tab_unselected)
+	tabs.add_theme_stylebox_override("tab_hovered", tab_hovered)
+	tabs.add_theme_stylebox_override("tab_selected", tab_selected)
+	tabs.add_theme_color_override("font_unselected_color", TEXT_SECONDARY)
+	tabs.add_theme_color_override("font_hovered_color", TEXT_PRIMARY)
+	tabs.add_theme_color_override("font_selected_color", ACCENT_GOLD_BRIGHT)
+	tabs.add_theme_font_override("font", get_ui_semibold_font())
+	tabs.add_theme_font_size_override("font_size", FONT_SIZE_SM)
 
 
 static func style_progress_bar(bar: ProgressBar, fill_color: Color) -> void:
+	var key := fill_color.to_html()
+	if bar.has_meta("_evo_progress_color") and str(bar.get_meta("_evo_progress_color")) == key:
+		return
+	bar.set_meta("_evo_progress_color", key)
 	bar.add_theme_stylebox_override("background", make_progress_bg())
 	bar.add_theme_stylebox_override("fill", make_progress_fill(fill_color))
 
 
-static func get_event_type_color(event_type: String) -> Color:
-	match event_type:
-		"war", "conflict":
-			return Color("ef4444")
-		"war_repelled", "raid_repelled":
-			return Color("#ea580c")
-		"raid":
-			return Color("f97316")
-		"pillage":
-			return Color("#ea580c")
-		"pact", "diplomacy":
-			return Color("10b981")
-		"betrayal":
-			return Color("be123c")
-		"vendetta":
-			return Color("#be123c")
-		"fortify", "defense":
-			return Color("#3b82f6")
-		"merge", "walled_union", "absorption", "union", "milestone":
-			return Color("#eab308")
-		"colonize":
-			return Color("#0ea5e9")
-		"tribute":
-			return Color("#f59e0b")
-		"siege":
-			return Color("#dc2626")
-		"baldwin_trait", "baldwin":
-			return Color("#0d9488")
-		"cultural_innovation":
-			return Color("#7e22ce")
-		"allopatric_speciation", "speciation":
-			return Color("#2563eb")
-		"symbiosis", "economy", "harvest":
-			return Color("#15803d")
-		"tragedy_of_commons", "famine":
-			return Color("#d97706")
-		"cultural_loss":
-			return Color("#c2410c")
-		"extinction":
-			return Color("#b91c1c")
-		"epidemic", "plague":
-			return Color("#65a30d")
-		"epidemic_spread":
-			return Color("#84cc16")
-		"epidemic_recovered":
-			return Color("#06b6d4")
-		"total_extinction":
-			return Color("#991b1b")
-		"single_survivor":
-			return Color("#ca8a04")
-		"ecological_equilibrium":
-			return Color("#059669")
-	return COLOR_SEPIA
+static func style_popup_menu(popup: PopupMenu) -> void:
+	popup.add_theme_stylebox_override("panel", make_elevated_panel(6, 6, RADIUS_MD))
+	popup.add_theme_stylebox_override("hover", make_button_style(Color(ACCENT_BRASS, 0.22), Color(ACCENT_BRASS, 0.65), 1, 8, 4))
+	popup.add_theme_color_override("font_color", TEXT_PRIMARY)
+	popup.add_theme_color_override("font_hover_color", ACCENT_GOLD_BRIGHT)
+	popup.add_theme_font_override("font", get_ui_font())
+	popup.add_theme_font_size_override("font_size", FONT_SIZE_SM)
+
+
+# ==============================================================================
+# Single Source of Truth — Semantic Interaction Palette
+# ==============================================================================
+
+static func get_interaction_color(event_type: String) -> Color:
+	if INTERACTION_COLORS.has(event_type):
+		return INTERACTION_COLORS[event_type] as Color
+	return TEXT_SECONDARY
+
+
+static func get_interaction_category(event_type: String) -> String:
+	if INTERACTION_CATEGORIES.has(event_type):
+		return str(INTERACTION_CATEGORIES[event_type])
+	return "ecology"
+
+
+static func matches_interaction_filter(event_type: String, filter_id: String) -> bool:
+	if filter_id == "all" or filter_id == "":
+		return true
+	return get_interaction_category(event_type) == filter_id
+
+
+static func get_interaction_tag(event_type: String) -> String:
+	if INTERACTION_TAGS.has(event_type):
+		return str(INTERACTION_TAGS[event_type])
+	return "EVT"
+
+
+static func get_interaction_callout(ev_type: String, lang: String = "es") -> Dictionary:
+	if INTERACTION_CALLOUTS.has(ev_type):
+		var entry: Array = INTERACTION_CALLOUTS[ev_type]
+		return {
+			"icon": str(entry[0]),
+			"label": str(entry[2]) if lang == "en" else str(entry[1])
+		}
+	return {"icon": "•", "label": EvoI18n.event_verb(ev_type, lang)}
+
+
+static func format_interaction_pill(ev_type: String, lang: String = "es") -> String:
+	var c := get_interaction_callout(ev_type, lang)
+	return "%s %s" % [str(c["icon"]), str(c["label"])]
+
+
+# ==============================================================================
+# Domain Text & Label Formatters
+# ==============================================================================
+
+static func tr_text(lang: String, es_text: String, en_text: String) -> String:
+	return en_text if lang == "en" else es_text
 
 
 static func get_event_type_label(event_type: String, lang: String = "es") -> String:
 	match event_type:
 		"all":
 			return tr_text(lang, "Todos", "All")
-		"war":
+		"war", "conquer":
 			return EvoI18n.t(lang, "event_war")
 		"war_repelled":
 			return tr_text(lang, "Guerra Repelida", "War Repelled")
@@ -423,28 +920,60 @@ static func get_event_type_label(event_type: String, lang: String = "es") -> Str
 			return EvoI18n.t(lang, "event_raid")
 		"pillage":
 			return tr_text(lang, "Saqueo Rural", "Rural Pillage")
-		"pact":
+		"pact", "accept_pact":
 			return EvoI18n.t(lang, "event_pact")
-		"betrayal":
+		"offer_pact":
+			return tr_text(lang, "Oferta de Pacto", "Pact Offer")
+		"break_pact":
+			return tr_text(lang, "Pacto Roto", "Pact Broken")
+		"betrayal", "betray":
 			return EvoI18n.t(lang, "event_betrayal")
-		"vendetta":
-			return tr_text(lang, "Vendetta", "Vendetta")
+		"vendetta", "feud":
+			return tr_text(lang, "Vendetta", "Feud")
+		"revolt":
+			return tr_text(lang, "Rebelión", "Revolt")
+		"ally_support":
+			return tr_text(lang, "Refuerzo Aliado", "Allied Support")
 		"fortify", "defense":
 			return EvoI18n.t(lang, "event_fortify")
 		"merge":
 			return EvoI18n.t(lang, "event_merge")
 		"absorption":
 			return tr_text(lang, "Absorción Urbana", "Urban Absorption")
-		"colonize":
+		"offer_union":
+			return tr_text(lang, "Propuesta de Unión", "Union Offer")
+		"walled_union", "union":
+			return tr_text(lang, "Unión Amurallada", "Walled Union")
+		"colonize", "settle":
 			return tr_text(lang, "Colonización", "Colonization")
-		"tribute":
+		"refugee_flight":
+			return tr_text(lang, "Huida de Refugiados", "Refugee Flight")
+		"city_split":
+			return tr_text(lang, "Escisión Urbana", "City Split")
+		"trade", "exchange":
+			return tr_text(lang, "Comercio", "Trade")
+		"trade_blocked":
+			return tr_text(lang, "Comercio Bloqueado", "Trade Blocked")
+		"aid":
+			return tr_text(lang, "Ayuda Alimentaria", "Food Aid")
+		"envoy":
+			return tr_text(lang, "Enviado Diplomático", "Diplomatic Envoy")
+		"proposal_rejected":
+			return tr_text(lang, "Propuesta Rechazada", "Proposal Rejected")
+		"tribute", "pay_tribute":
 			return EvoI18n.t(lang, "event_tribute")
+		"demand_tribute":
+			return tr_text(lang, "Exigencia de Tributo", "Tribute Demand")
+		"vassal":
+			return tr_text(lang, "Vasallaje", "Vassalage")
 		"siege":
 			return EvoI18n.t(lang, "event_siege")
 		"baldwin_trait", "baldwin":
 			return tr_text(lang, "Efecto Baldwin", "Baldwin Effect")
 		"cultural_innovation":
 			return tr_text(lang, "Innovación Cultural", "Cultural Innovation")
+		"cultural_schism":
+			return tr_text(lang, "Cisma Cultural", "Cultural Schism")
 		"allopatric_speciation", "speciation":
 			return tr_text(lang, "Especiación Alopátrica", "Allopatric Speciation")
 		"symbiosis":
@@ -463,8 +992,8 @@ static func get_event_type_label(event_type: String, lang: String = "es") -> Str
 			return tr_text(lang, "Contagio Epidémico", "Epidemic Contagion")
 		"epidemic_recovered":
 			return tr_text(lang, "Inmunidad Adquirida", "Immunity Acquired")
-		"walled_union", "union":
-			return tr_text(lang, "Unión Amurallada", "Walled Union")
+		"weather":
+			return tr_text(lang, "Cambio Climático", "Weather Shift")
 		"total_extinction":
 			return EvoI18n.t(lang, "chronicle.type.total_extinction")
 		"single_survivor":
@@ -509,41 +1038,20 @@ static func get_biome_label(biome: String, lang: String = "es") -> String:
 static func get_biome_color(biome: String) -> Color:
 	match biome:
 		"tropical_forest":
-			return Color("#10b981")
+			return Color("#10B981")
 		"savanna":
-			return Color("#f59e0b")
+			return Color("#F59E0B")
 		"arid_steppe":
-			return Color("#d97706")
+			return Color("#D97706")
 		"tundra":
-			return Color("#94a3b8")
+			return Color("#94A3B8")
 		"high_mountain":
-			return Color("#78716c")
+			return Color("#78716C")
 		"coastal_shallows":
-			return Color("#2dd4bf")
+			return Color("#2DD4BF")
 		"ocean":
-			return Color("#1e3a8a")
-	return COLOR_SEPIA
-
-
-static func get_archetype_label(archetype: String, lang: String = "es") -> String:
-	match archetype:
-		"forage":
-			return tr_text(lang, "Recolección (forage)", "Foraging (forage)")
-		"overexploit":
-			return tr_text(lang, "Sobreexplotación (overexploit)", "Overexploitation (overexploit)")
-		"migrate":
-			return tr_text(lang, "Migración (migrate)", "Migration (migrate)")
-		"cooperate":
-			return tr_text(lang, "Cooperación (cooperate)", "Cooperation (cooperate)")
-		"exchange":
-			return tr_text(lang, "Intercambio / Simbiosis (exchange)", "Exchange / Symbiosis (exchange)")
-		"dispute":
-			return tr_text(lang, "Disputa Territorial (dispute)", "Territorial Dispute (dispute)")
-		"innovate":
-			return tr_text(lang, "Exploración / Innovación (innovate)", "Exploration / Innovation (innovate)")
-		"custom":
-			return tr_text(lang, "Personalizado (custom)", "Custom (custom)")
-	return archetype
+			return Color("#1E40AF")
+	return TEXT_SECONDARY
 
 
 static func get_vital_status_label(status: String, lang: String = "es") -> String:
@@ -559,20 +1067,13 @@ static func get_vital_status_label(status: String, lang: String = "es") -> Strin
 	return status
 
 
-static func get_vital_status_heart(status: String) -> String:
-	match status:
-		"thriving":
-			return "💚"
-		"stable":
-			return "💙"
-		"struggling", "declining":
-			return "💛"
-		"starving":
-			return "❤️‍🩹"
-	return "💚"
-
-
-static func get_village_tier_label(population: int, lang: String = "es", merged_count: int = 0, defense_tier: int = 0, is_multi_hex: bool = false) -> String:
+static func get_village_tier_label(
+	population: int,
+	lang: String = "es",
+	merged_count: int = 0,
+	defense_tier: int = 0,
+	is_multi_hex: bool = false
+) -> String:
 	if population >= 380 or (population >= 280 and (defense_tier >= 2 or merged_count >= 1 or is_multi_hex)):
 		return tr_text(lang, "IV · Metrópolis", "IV · Metropolis")
 	if population >= 240 or (population >= 170 and (defense_tier >= 1 or merged_count >= 1)):
@@ -585,10 +1086,10 @@ static func get_village_tier_label(population: int, lang: String = "es", merged_
 static func get_defense_posture_label(posture: String, lang: String = "es") -> String:
 	match posture:
 		"patrol_fields":
-			return tr_text(lang, "🛡️ Patrullando cultivos", "🛡️ Patrolling fields")
+			return tr_text(lang, "Patrullando cultivos", "Patrolling fields")
 		"mobilized_garrison":
-			return tr_text(lang, "⚔️ Guarnición movilizada", "⚔️ Mobilized garrison")
-	return tr_text(lang, "🌾 Cosecha abierta", "🌾 Open harvest")
+			return tr_text(lang, "Guarnición movilizada", "Mobilized garrison")
+	return tr_text(lang, "Cosecha abierta", "Open harvest")
 
 
 static func evaluate_thermodynamics(vec: EvoTypes.BiophysicalVector, free_sandbox: bool = false) -> Dictionary:
@@ -608,10 +1109,28 @@ static func balance_vector(vec: EvoTypes.BiophysicalVector) -> EvoTypes.Biophysi
 	return EvoThermodynamics.validate_and_balance_thermodynamics(vec, false)
 
 
+# ==============================================================================
+# Thin Backwards-Compatibility Shims (Wave 1 transitional support)
+# ==============================================================================
+
+static func make_button_style(
+	bg: Color,
+	border: Color,
+	border_width: int = 1,
+	padding_h: int = 8,
+	padding_v: int = 4
+) -> StyleBoxFlat:
+	var key := "btn:%s:%s:%d:%d:%d" % [bg.to_html(), border.to_html(), border_width, padding_h, padding_v]
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
+	var box := _make_flat_box(bg, border, border_width, RADIUS_SM, padding_h, padding_v)
+	_stylebox_cache[key] = box
+	return box
+
+
 static func get_pixel_icon(icon_key: String) -> ImageTexture:
 	if _icon_cache.has(icon_key):
 		return _icon_cache[icon_key]
-
 	var sprite_map := {
 		"inspect": "tool_inspect",
 		"slot_inspect": "tool_inspect",
@@ -649,93 +1168,13 @@ static func get_pixel_icon(icon_key: String) -> ImageTexture:
 		if tex_from_gen != null:
 			_icon_cache[icon_key] = tex_from_gen
 			return tex_from_gen
-
-	var img := _draw_custom_ui_pixel_icon(icon_key)
+	var img := Image.create(20, 20, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var fill := ACCENT_BRASS if icon_key != "ocean" else STATUS_INFO
+	for y in range(4, 16):
+		for x in range(4, 16):
+			if Vector2(float(x) - 9.5, float(y) - 9.5).length() <= 5.5:
+				img.set_pixel(x, y, fill)
 	var tex := ImageTexture.create_from_image(img)
 	_icon_cache[icon_key] = tex
 	return tex
-
-
-static func _draw_custom_ui_pixel_icon(icon_key: String) -> Image:
-	var img := Image.create(20, 20, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var outline := Color("#2b1608")
-
-	match icon_key:
-		"slot_raise":
-			# Mountain chisel & upward golden arrow
-			for y in range(7, 17):
-				var hw := int((y - 6) * 0.65)
-				for dx in range(-hw, hw + 1):
-					img.set_pixel(10 + dx, y, Color("#a8a29e") if dx <= 0 else Color("#57534e"))
-			for dx in range(-3, 4):
-				img.set_pixel(10 + dx, 4 + abs(dx), Color("#f59e0b"))
-				img.set_pixel(10 + dx, 5 + abs(dx), Color("#fde047"))
-		"slot_lower":
-			# Pickaxe & downward valley cut
-			for i in range(4, 15):
-				img.set_pixel(i, i, Color("#8c5230"))
-				img.set_pixel(min(19, i + 1), i, Color("#6b3e26"))
-			for d in range(-4, 5):
-				var px := clampi(7 - d, 2, 17)
-				var py := clampi(7 + d, 2, 17)
-				img.set_pixel(px, py, Color("#cbd5e1"))
-				img.set_pixel(px, min(19, py + 1), Color("#64748b"))
-		"slot_enrich":
-			# Golden watering can + water drops
-			for y in range(8, 16):
-				for x in range(6, 15):
-					img.set_pixel(x, y, Color("#fbbf24") if y < 12 else Color("#d97706"))
-			for i in range(4):
-				img.set_pixel(15 + i, 10 - i, Color("#f59e0b"))
-			img.set_pixel(17, 13, Color("#38bdf8"))
-			img.set_pixel(15, 15, Color("#38bdf8"))
-			img.set_pixel(4, 10, Color("#b45309"))
-			img.set_pixel(4, 11, Color("#b45309"))
-		"slot_deplete":
-			# Drought sickle + amber flame
-			for angle_i in range(12):
-				var ang := float(angle_i) * 0.25
-				var rx := clampi(int(10.0 + cos(ang) * 5.0), 2, 17)
-				var ry := clampi(int(9.0 - sin(ang) * 5.0), 2, 17)
-				img.set_pixel(rx, ry, Color("#f97316"))
-				img.set_pixel(rx, min(19, ry + 1), Color("#dc2626"))
-			for y in range(11, 17):
-				img.set_pixel(8, y, Color("#78350f"))
-				img.set_pixel(9, y, Color("#92400e"))
-		"settings_gear":
-			var c := Vector2(9.5, 9.5)
-			var dark_edge := Color("#2b1608")
-			var metal_dark := Color("#57534e")
-			var metal_mid := Color("#78716c")
-			var metal_light := Color("#d6d3d1")
-			for y in range(1, 19):
-				for x in range(1, 19):
-					var p := Vector2(float(x), float(y)) - c
-					var r := p.length()
-					var ang := atan2(p.y, p.x)
-					var tooth := cos(ang * 8.0)
-					var outer_r := 6.6 + (1.7 if tooth > 0.35 else 0.0)
-					if r >= 2.6 and r <= outer_r:
-						if r <= 3.6 or r >= outer_r - 0.95:
-							img.set_pixel(x, y, dark_edge)
-						elif p.x + p.y < -1.0:
-							img.set_pixel(x, y, metal_light)
-						elif p.x + p.y > 2.0:
-							img.set_pixel(x, y, metal_dark)
-						else:
-							img.set_pixel(x, y, metal_mid)
-		_:
-			var primary := Color("#3b82f6") if icon_key == "ocean" else COLOR_GOLD_BEVEL
-			var accent := Color("#1e3a8a") if icon_key == "ocean" else COLOR_PARCHMENT
-			for y in range(3, 17):
-				for x in range(3, 17):
-					var dist := Vector2(x - 9.5, y - 9.5).length()
-					if dist <= 6.5:
-						if dist >= 5.3:
-							img.set_pixel(x, y, outline)
-						elif (x + y) % 3 == 0:
-							img.set_pixel(x, y, accent)
-						else:
-							img.set_pixel(x, y, primary)
-	return img

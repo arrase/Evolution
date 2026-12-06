@@ -1,15 +1,23 @@
 class_name EvoRelations
 extends RefCounted
 
-## Bilateral trust, feuds, truces, proposals, public reputation and per-settlement memory.
+## Directed bilateral opinions, grievances, favors, vassalage, feuds, truces,
+## proposals, public reputation, and separated domestic vs episodic social memory.
 
 const MEMORY_LENGTH := 12
+const SOCIAL_MEMORY_LENGTH := 10
 
 
 static func remember(deme: EvoTypes.Deme, state: EvoTypes.WorldState, text: String) -> void:
 	deme.memory.push_front("T%d: %s" % [state.generation, text])
 	if deme.memory.size() > MEMORY_LENGTH:
 		deme.memory.resize(MEMORY_LENGTH)
+
+
+static func add_social_memory(deme: EvoTypes.Deme, state: EvoTypes.WorldState, text: String) -> void:
+	deme.social_memory.push_front("T%d: %s" % [state.generation, text])
+	if deme.social_memory.size() > SOCIAL_MEMORY_LENGTH:
+		deme.social_memory.resize(SOCIAL_MEMORY_LENGTH)
 
 
 static func posture_tag(deme: EvoTypes.Deme) -> String:
@@ -22,7 +30,23 @@ static func posture_tag(deme: EvoTypes.Deme) -> String:
 
 static func record(state: EvoTypes.WorldState, a: EvoTypes.Deme, b: EvoTypes.Deme, trust_delta: float, event_text: String) -> EvoTypes.Relation:
 	var rel := EvoTypes.get_relation(state, a.id, b.id)
-	rel.trust = clampf(rel.trust + trust_delta, -1.0, 1.0)
+	rel.adjust_opinion(a.id, trust_delta)
+	rel.adjust_opinion(b.id, trust_delta)
+	rel.last_event = "T%d %s" % [state.generation, event_text]
+	return rel
+
+
+static func record_asymmetric(
+	state: EvoTypes.WorldState,
+	a: EvoTypes.Deme,
+	b: EvoTypes.Deme,
+	delta_a: float,
+	delta_b: float,
+	event_text: String
+) -> EvoTypes.Relation:
+	var rel := EvoTypes.get_relation(state, a.id, b.id)
+	rel.adjust_opinion(a.id, delta_a)
+	rel.adjust_opinion(b.id, delta_b)
 	rel.last_event = "T%d %s" % [state.generation, event_text]
 	return rel
 
@@ -31,12 +55,16 @@ static func start_feud(rel: EvoTypes.Relation, turns: int) -> void:
 	rel.feud_turns = maxi(rel.feud_turns, turns)
 	rel.pact_turns = 0
 	rel.truce_turns = 0
+	rel.vassal_of = ""
+	rel.vassal_turns = 0
 	rel.proposal_from = ""
 	rel.proposal_kind = ""
+	rel.proposal_amount = 0.0
+	rel.proposal_gen = -1
 
 
 static func adjust_reputation(deme: EvoTypes.Deme, delta: float) -> void:
-	deme.reputation = clampf(deme.reputation + delta, -1.0, 1.0)
+	deme.reputation = snappedf(clampf(deme.reputation + delta, -1.0, 1.0), 0.0001)
 
 
 static func propose(state: EvoTypes.WorldState, from: EvoTypes.Deme, to: EvoTypes.Deme, kind: String, amount: float) -> void:
@@ -73,22 +101,47 @@ static func resolve_expired_tributes(state: EvoTypes.WorldState, lang: String) -
 			clear_proposal(rel)
 
 
-## End-of-turn bookkeeping: timers advance and unanswered proposals expire.
-static func tick(state: EvoTypes.WorldState) -> void:
-	resolve_expired_tributes(state, "en")
+## End-of-turn bookkeeping: timers advance, asymmetric attitudes decay, unanswered proposals record rejection.
+static func tick(state: EvoTypes.WorldState, lang: String = "en") -> void:
+	resolve_expired_tributes(state, lang)
 	for pk in state.relations.keys():
 		var rel: EvoTypes.Relation = state.relations[pk]
 		if rel.pact_turns > 0:
 			rel.pact_turns += 1
 		rel.feud_turns = maxi(0, rel.feud_turns - 1)
 		rel.truce_turns = maxi(0, rel.truce_turns - 1)
+		if rel.vassal_turns > 0:
+			rel.vassal_turns -= 1
+			if rel.vassal_turns == 0:
+				rel.vassal_of = ""
 		if rel.pact_turns == 0 and rel.feud_turns == 0:
-			rel.trust = snappedf(move_toward(rel.trust, 0.0, 0.03), 0.0001)
+			rel.opinion_a_to_b = snappedf(move_toward(rel.opinion_a_to_b, 0.0, 0.025), 0.0001)
+			rel.opinion_b_to_a = snappedf(move_toward(rel.opinion_b_to_a, 0.0, 0.025), 0.0001)
+			rel.sync_trust()
+		rel.grievance_a = snappedf(maxf(0.0, rel.grievance_a - 0.03), 0.0001)
+		rel.grievance_b = snappedf(maxf(0.0, rel.grievance_b - 0.03), 0.0001)
+		rel.favor_a = snappedf(maxf(0.0, rel.favor_a - 0.03), 0.0001)
+		rel.favor_b = snappedf(maxf(0.0, rel.favor_b - 0.03), 0.0001)
+
 		if rel.proposal_from != "" and (
 			(rel.proposal_kind == "tribute" and rel.proposal_gen < state.generation)
 			or (rel.proposal_kind != "tribute" and rel.proposal_gen + 1 < state.generation)
 		):
+			if rel.proposal_kind != "tribute":
+				_record_rejected_proposal(state, str(pk), rel, lang)
 			clear_proposal(rel)
+
+	for d: EvoTypes.Deme in state.demes.values():
+		if d.under_siege_turns > 0:
+			d.under_siege_turns -= 1
+			if d.under_siege_turns == 0:
+				d.besieged_by_id = ""
+		var next_cb: Dictionary = {}
+		for tid in d.casus_belli.keys():
+			var left := int(d.casus_belli[tid]) - 1
+			if left > 0 and state.demes.has(tid):
+				next_cb[tid] = left
+		d.casus_belli = next_cb
 
 	var friendly_pairs: Dictionary = {}
 	for fl in state.active_flows:
@@ -105,6 +158,37 @@ static func tick(state: EvoTypes.WorldState) -> void:
 	state.disused_connections = updated_disused
 
 
+static func _record_rejected_proposal(state: EvoTypes.WorldState, pair_key: String, rel: EvoTypes.Relation, lang: String) -> void:
+	var proposer_id := rel.proposal_from
+	var responder_id := EvoTypes.pair_partner(pair_key, proposer_id)
+	if not state.demes.has(proposer_id) or not state.demes.has(responder_id):
+		return
+	var proposer: EvoTypes.Deme = state.demes[proposer_id]
+	var responder: EvoTypes.Deme = state.demes[responder_id]
+	var kind := rel.proposal_kind
+	rel.adjust_opinion(proposer.id, -0.08)
+	rel.last_event = "T%d %s declined %s's %s offer" % [state.generation, responder.name, proposer.name, kind]
+	remember(proposer, state, "%s declined your %s proposal." % [responder.name, kind])
+	add_social_memory(proposer, state, "%s declined your %s proposal." % [responder.name, kind])
+	add_social_memory(responder, state, "You declined %s's %s proposal." % [proposer.name, kind])
+	var from_hex := EvoSettlementPhase.closest_urban_hex_to(responder, proposer, state)
+	var to_hex := EvoSettlementPhase.closest_urban_hex_to(proposer, responder, state)
+	EvoTypes.push_event(state, "proposal_rejected", from_hex, to_hex, responder.id, proposer.id, 0.0, 0, {"proposal_kind": kind, "casus_belli": false})
+	var params := {"actor": responder.name, "target": proposer.name, "kind": kind, "hex": responder.hex_id}
+	EvoSettlementPhase.chronicle(
+		state,
+		"chronicle-reject-%d-%s-%s" % [state.generation, responder.id, proposer.id],
+		"proposal_rejected",
+		lang,
+		"chronicle_proposal_rejected",
+		params,
+		responder.hex_id,
+		responder,
+		proposer.hex_id,
+		proposer
+	)
+
+
 static func _refuse_tribute(state: EvoTypes.WorldState, pair_key: String, rel: EvoTypes.Relation, lang: String) -> void:
 	var demander_id := rel.proposal_from
 	var target_id := EvoTypes.pair_partner(pair_key, demander_id)
@@ -113,13 +197,42 @@ static func _refuse_tribute(state: EvoTypes.WorldState, pair_key: String, rel: E
 	var demander: EvoTypes.Deme = state.demes[demander_id]
 	var target: EvoTypes.Deme = state.demes[target_id]
 	rel.feud_turns = maxi(rel.feud_turns, EvoPayoffs.FEUD_AFTER_REFUSED_TRIBUTE)
-	rel.trust = clampf(rel.trust - 0.2, -1.0, 1.0)
-	rel.last_event = "T%d %s refused to pay tribute to %s" % [state.generation, target.name, demander.name]
-	remember(demander, state, "%s refused your tribute demand." % target.name)
+	rel.adjust_opinion(demander.id, -0.25)
+	rel.adjust_opinion(target.id, -0.20)
+	rel.adjust_grievance(target.id, 0.15)
+	demander.casus_belli[target.id] = 2
+	rel.last_event = "T%d %s refused tribute to %s (casus belli)" % [state.generation, target.name, demander.name]
+	remember(demander, state, "%s refused your tribute demand (2-turn casus belli)." % target.name)
 	remember(target, state, "You refused %s's tribute demand." % demander.name)
-	var in_range := EvoActionMenu.has_social_contact(demander, target, state)
-	if in_range and target.defense_tier < 3 and demander.population >= 20:
-		EvoConflictPhase._raid(demander, target, rel, state, lang, false, true)
+	add_social_memory(demander, state, "%s defied your tribute demand (+casus belli for 2t)." % target.name)
+	add_social_memory(target, state, "You defied %s's tribute demand (feud ignited)." % demander.name)
+	var from_hex := EvoSettlementPhase.closest_urban_hex_to(target, demander, state)
+	var to_hex := EvoSettlementPhase.closest_urban_hex_to(demander, target, state)
+	EvoTypes.push_event(state, "proposal_rejected", from_hex, to_hex, target.id, demander.id, rel.proposal_amount, 0, {"proposal_kind": "tribute", "casus_belli": true})
+	var params := {"actor": target.name, "target": demander.name, "kind": "tribute", "hex": target.hex_id}
+	EvoSettlementPhase.chronicle(
+		state,
+		"chronicle-refuse-tribute-%d-%s-%s" % [state.generation, target.id, demander.id],
+		"proposal_rejected",
+		lang,
+		"chronicle_proposal_rejected",
+		params,
+		target.hex_id,
+		target,
+		demander.hex_id,
+		demander
+	)
+
+
+static func record_ally_destroyed(state: EvoTypes.WorldState, victim: EvoTypes.Deme) -> void:
+	for pk in state.relations.keys():
+		var partner_id := EvoTypes.pair_partner(str(pk), victim.id)
+		if partner_id == "" or not state.demes.has(partner_id):
+			continue
+		var rel: EvoTypes.Relation = state.relations[pk]
+		if rel.pact_turns > 0 or rel.get_opinion_from(partner_id) >= 0.30:
+			var ally: EvoTypes.Deme = state.demes[partner_id]
+			add_social_memory(ally, state, "Your ally %s was destroyed at (%s)." % [victim.name, victim.hex_id])
 
 
 static func trust_word(trust: float) -> String:
@@ -134,13 +247,13 @@ static func trust_word(trust: float) -> String:
 	return "hostile"
 
 
-static func reputation_word(reputation: float) -> String:
+static func reputation_word(reputation: float, lang: String = "en") -> String:
 	if reputation >= 0.3:
-		return "generous and reliable"
+		return EvoI18n.t(lang, "reputation.generous_reliable")
 	if reputation >= 0.1:
-		return "reliable"
+		return EvoI18n.t(lang, "reputation.reliable")
 	if reputation > -0.15:
-		return "unremarkable"
+		return EvoI18n.t(lang, "reputation.unremarkable")
 	if reputation > -0.4:
-		return "aggressive"
-	return "treacherous"
+		return EvoI18n.t(lang, "reputation.aggressive")
+	return EvoI18n.t(lang, "reputation.treacherous")
