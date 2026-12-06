@@ -18,6 +18,7 @@ var interactions: EvoInteractions3D
 var lang: String = "es"
 var world_state: EvoTypes.WorldState = null
 var camera: EvoCameraController = null
+var is_input_blocked: Callable = Callable()
 var active_lens: String = "biome"
 var active_tool: String = "inspect"
 var brush_radius: int = 1
@@ -36,6 +37,7 @@ var _did_drag: bool = false
 var _press_pos: Vector2 = Vector2.ZERO
 var _last_dragged_hex_id: String = ""
 var _last_wind: float = -1.0
+var _last_cam_target: Vector3 = Vector3(INF, INF, INF)
 var _climate_initialized: bool = false
 
 
@@ -73,10 +75,15 @@ func _process(_delta: float) -> void:
 		settlements.set_wind_strength(_last_wind)
 
 	if camera != null:
-		atmosphere.follow_camera_target(camera.get_target_pos())
+		var cam_target := camera.get_target_pos()
+		if cam_target != _last_cam_target:
+			_last_cam_target = cam_target
+			atmosphere.follow_camera_target(cam_target)
 
-	interactions.replay_seconds = replay_seconds
-	interactions.replay_speed_scale = replay_speed_scale
+	if interactions.replay_seconds != replay_seconds:
+		interactions.replay_seconds = replay_seconds
+	if interactions.replay_speed_scale != replay_speed_scale:
+		interactions.replay_speed_scale = replay_speed_scale
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -87,6 +94,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseMotion:
+		if camera.is_dragging() and not _is_brush_tool():
+			if hovered_hex_id != "" or hovered_deme_id != "":
+				_update_hover("")
+			return
 		var mm := event as InputEventMouseMotion
 		var hit_hex := _pick_hex(mm.position)
 		_update_hover(hit_hex)
@@ -128,7 +139,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					var hit_hex := _pick_hex(mb.position)
 					_update_hover(hit_hex)
 					if hit_hex != "" and world_state.cells.has(hit_hex):
-						var living_deme_id := _find_living_deme_on_hex(hit_hex)
+						var living_deme_id := EvoWorldCoords.find_living_deme_on_hex(world_state, hit_hex)
 						if living_deme_id != "":
 							deme_clicked.emit(living_deme_id, hit_hex)
 						hex_clicked.emit(hit_hex, MOUSE_BUTTON_LEFT)
@@ -139,7 +150,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func set_camera(cam: EvoCameraController) -> void:
 	camera = cam
 	if camera != null:
-		atmosphere.follow_camera_target(camera.get_target_pos())
+		_last_cam_target = camera.get_target_pos()
+		atmosphere.follow_camera_target(_last_cam_target)
 
 
 func set_world_state(state: EvoTypes.WorldState) -> void:
@@ -148,6 +160,7 @@ func set_world_state(state: EvoTypes.WorldState) -> void:
 	hovered_deme_id = ""
 	_climate_initialized = false
 	_reset_pointer_state()
+	interactions.reset_world_state()
 	if world_state != null:
 		refresh()
 
@@ -155,7 +168,7 @@ func set_world_state(state: EvoTypes.WorldState) -> void:
 func set_show_intentions(enabled: bool) -> void:
 	show_intentions = enabled
 	if world_state != null:
-		interactions.rebuild(world_state, selected_deme_id, show_intentions, lang)
+		interactions.update_selection(world_state, selected_deme_id, show_intentions, lang)
 		interactions.set_interaction_filter(interaction_filter)
 
 
@@ -183,30 +196,47 @@ func refresh() -> void:
 	flora.set_wind_strength(_last_wind)
 	settlements.set_wind_strength(_last_wind)
 
-	terrain.rebuild(world_state, active_lens, selected_hex_id, selected_deme_id, highlighted_lineage_id)
-	terrain.update_selection(world_state, selected_hex_id, hovered_hex_id, _brush_hexes_for(hovered_hex_id))
+	terrain.rebuild(
+		world_state,
+		active_lens,
+		selected_hex_id,
+		selected_deme_id,
+		highlighted_lineage_id,
+		hovered_hex_id,
+		_brush_hexes_for(hovered_hex_id)
+	)
 	flora.rebuild(world_state)
 	settlements.rebuild(world_state, selected_deme_id, highlighted_lineage_id)
 	interactions.rebuild(world_state, selected_deme_id, show_intentions, lang)
 	interactions.set_interaction_filter(interaction_filter)
 
 
-func refresh_overlay(state: EvoTypes.WorldState = null) -> void:
+func refresh_selection(state: EvoTypes.WorldState = null) -> void:
 	if state != null:
 		world_state = state
 	if world_state == null:
 		return
 	terrain.update_lens(world_state, active_lens, selected_deme_id, highlighted_lineage_id)
 	terrain.update_selection(world_state, selected_hex_id, hovered_hex_id, _brush_hexes_for(hovered_hex_id))
-	settlements.rebuild(world_state, selected_deme_id, highlighted_lineage_id)
-	interactions.rebuild(world_state, selected_deme_id, show_intentions, lang)
+	settlements.update_highlights(world_state, selected_deme_id, highlighted_lineage_id)
+	interactions.update_selection(world_state, selected_deme_id, show_intentions, lang)
 	interactions.set_interaction_filter(interaction_filter)
+
+
+func refresh_tool_preview() -> void:
+	if world_state == null:
+		return
+	terrain.update_selection(world_state, selected_hex_id, hovered_hex_id, _brush_hexes_for(hovered_hex_id))
+
+
+func refresh_overlay(state: EvoTypes.WorldState = null) -> void:
+	refresh_selection(state)
 
 
 func refresh_village_decisions() -> void:
 	if world_state == null:
 		return
-	interactions.rebuild(world_state, selected_deme_id, show_intentions, lang)
+	interactions.update_selection(world_state, selected_deme_id, show_intentions, lang)
 	interactions.set_interaction_filter(interaction_filter)
 
 
@@ -248,8 +278,8 @@ func get_settlement_label_data() -> Array[Dictionary]:
 	var pact_counts: Dictionary = {}
 	for rel: EvoTypes.Relation in world_state.relations.values():
 		if rel.pact_turns > 0:
-			pact_counts[rel.id_a] = (int(pact_counts[rel.id_a]) if pact_counts.has(rel.id_a) else 0) + 1
-			pact_counts[rel.id_b] = (int(pact_counts[rel.id_b]) if pact_counts.has(rel.id_b) else 0) + 1
+			pact_counts[rel.id_a] = int(pact_counts.get(rel.id_a, 0)) + 1
+			pact_counts[rel.id_b] = int(pact_counts.get(rel.id_b, 0)) + 1
 
 	for deme: EvoTypes.Deme in world_state.demes.values():
 		if deme.population <= 0:
@@ -271,7 +301,7 @@ func get_settlement_label_data() -> Array[Dictionary]:
 			else clampf(deme.energy_reserves / 120.0, 0.0, 1.0)
 		)
 		var reserves_ratio := clampf(deme.energy_reserves / 160.0, 0.0, 1.0)
-		var ext_type := str(deme.chosen_action["type"]) if deme.chosen_action.has("type") else "none"
+		var ext_type := str(deme.chosen_action.get("type", "none"))
 		var act_key := ext_type if (ext_type != "" and ext_type != "none") else deme.domestic_action
 		var is_sel := deme.id == selected_deme_id
 		var is_hov := deme.id == hovered_deme_id or (hovered_hex_id != "" and deme.urban_hex_ids.has(hovered_hex_id))
@@ -284,7 +314,7 @@ func get_settlement_label_data() -> Array[Dictionary]:
 			"tier": deme.get_village_tier(),
 			"population": deme.population,
 			"pop_delta": deme.last_population_delta,
-			"color": Color.from_string(deme.color, Color("#E07A5F")),
+			"color": EvoWorldCoords.resolve_deme_color(world_state, deme),
 			"base_world_pos": base_pos,
 			"top_world_pos": top_pos,
 			"food_ratio": food_ratio,
@@ -296,7 +326,7 @@ func get_settlement_label_data() -> Array[Dictionary]:
 			"is_besieged": deme.under_siege_turns > 0,
 			"is_infected": deme.infection_turns > 0,
 			"is_starving": deme.get_vital_status() == "starving",
-			"pact_count": int(pact_counts[deme.id]) if pact_counts.has(deme.id) else 0,
+			"pact_count": int(pact_counts.get(deme.id, 0)),
 			"action_type": act_key,
 			"action_tag": EvoUiStyle.get_interaction_tag(act_key),
 			"action_label": str(EvoUiStyle.get_interaction_callout(act_key, lang)["label"]),
@@ -316,6 +346,8 @@ func _is_brush_tool() -> bool:
 
 
 func _is_input_blocked() -> bool:
+	if is_input_blocked.is_valid():
+		return bool(is_input_blocked.call())
 	var p := get_parent()
 	if p != null and "hud" in p and p.hud != null and p.hud.has_method("has_blocking_modal"):
 		return bool(p.hud.call("has_blocking_modal"))
@@ -334,7 +366,7 @@ func _pick_hex(screen_pos: Vector2) -> String:
 
 
 func _update_hover(hit_hex: String) -> void:
-	var next_deme := _find_living_deme_on_hex(hit_hex) if hit_hex != "" else ""
+	var next_deme := EvoWorldCoords.find_living_deme_on_hex(world_state, hit_hex) if hit_hex != "" else ""
 	if hit_hex == hovered_hex_id and next_deme == hovered_deme_id:
 		return
 	hovered_hex_id = hit_hex
@@ -346,16 +378,3 @@ func _brush_hexes_for(center_hex: String) -> Array[String]:
 	if not _is_brush_tool() or center_hex == "" or world_state == null:
 		return []
 	return HexMath.get_brush_hex_ids(center_hex, brush_radius, world_state.cells)
-
-
-func _find_living_deme_on_hex(hex_id: String) -> String:
-	if world_state == null or not world_state.cells.has(hex_id):
-		return ""
-	var cell: EvoTypes.HexCell = world_state.cells[hex_id]
-	for did in cell.deme_ids:
-		if world_state.demes.has(did) and (world_state.demes[did] as EvoTypes.Deme).population > 0:
-			return did
-	for d: EvoTypes.Deme in world_state.demes.values():
-		if d.population > 0 and d.urban_hex_ids.has(hex_id):
-			return d.id
-	return ""

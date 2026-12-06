@@ -4,7 +4,7 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 // Per-hex dynamic lookup texture (width = hex_count, height = 3, RGBAF linear):
 //   Row 0 (v = 1/6): top_albedo.rgb (linear), lens_blend (a: 0 = natural biome, 1 = map lens)
 //   Row 1 (v = 3/6): rim_glow.rgb (linear), rim_strength (a: 0..1; >0.75 adds subtle HDR glow)
-//   Row 2 (v = 5/6): r = k_ratio (0..1), g = land_use (0 wild, 0.5 crops, 1 pasture), b = ruins (0/1), a = cliff_tint_idx
+//   Row 2 (v = 5/6): r = k_ratio (0..1), g = land_use (0 wild, 0.5 crops, 1 pasture), b = ruins (0/1), a = unused (1.0)
 uniform sampler2D hex_data_tex : filter_nearest, repeat_disable;
 uniform float water_level_y = 0.0;
 uniform float snow_line_y = 0.64;
@@ -114,44 +114,46 @@ void fragment() {
 		float seabed_ripples = sin(wp.x * 5.2 + wp.y * 3.1 + n_mid * 4.2) * 0.5 + 0.5;
 		top_col *= mix(0.92, 1.10, seabed_ripples * 0.65 + n_fine * 0.35);
 		roughness = 0.92;
-	} else if (biome_idx == 0) {
-		// tropical_forest: rich dappled emerald canopy floor & mossy speckles
-		float moss = smoothstep(0.32, 0.78, n_mid * 0.62 + n_fine * 0.38);
-		top_col = mix(top_col * vec3(0.86, 0.93, 0.88), top_col * vec3(1.08, 1.09, 0.96), moss * biome_tex_weight);
-		roughness = 0.88;
-	} else if (biome_idx == 1) {
-		// savanna: warm wind-swept golden-olive grass tufts
-		float grass_wave = fbm3(vec2(wp.x * 2.2, wp.y * 1.1) + vec2(n_macro * 1.4, 0.0));
-		top_col = mix(top_col * vec3(0.88, 0.87, 0.80), top_col * vec3(1.10, 1.07, 0.92), smoothstep(0.30, 0.74, grass_wave) * biome_tex_weight);
-		roughness = 0.86;
-	} else if (biome_idx == 2) {
-		// arid_steppe: sculpted wind-blown desert sand ripples
-		float dune_phase = dot(wp, vec2(0.84, 0.54)) * 13.5 + n_mid * 4.4;
-		float ripple = sin(dune_phase) * 0.5 + 0.5;
-		vec3 ripple_tint = mix(vec3(0.86, 0.78, 0.69), vec3(1.10, 1.04, 0.92), ripple);
-		top_col = mix(top_col, top_col * ripple_tint, 0.78 * biome_tex_weight);
-		top_col *= mix(0.94, 1.06, n_fine);
-		roughness = 0.82;
-	} else if (biome_idx == 3) {
-		// tundra: windswept frost-slate with crystalline snow drifts
-		float frost_drift = smoothstep(0.44, 0.76, fbm3(vec2(wp.x * 1.4, wp.y * 2.4)));
-		vec3 snow_lin = vec3(0.56, 0.63, 0.70);
-		top_col = mix(top_col, snow_lin, frost_drift * 0.45 * biome_tex_weight);
-		roughness = mix(0.84, 0.46, frost_drift * biome_tex_weight);
-	} else if (biome_idx == 4) {
-		// high_mountain: craggy dark-mid alpine granite + crisp snow caps on elevated upward faces
-		float granite = mix(0.78, 1.16, n_fine * 0.55 + n_mid * 0.45);
-		top_col *= mix(1.0, granite, biome_tex_weight);
-		float elev_snow = smoothstep(snow_line_y + 0.06, snow_line_y + 0.36, v_world_pos.y + (n_mid - 0.5) * 0.32);
-		float snow_mask = elev_snow * smoothstep(0.72, 0.94, w_norm.y) * (1.0 - lens_blend * 0.72);
-		top_col = mix(top_col, vec3(0.66, 0.72, 0.79), snow_mask * 0.68);
-		roughness = mix(0.88, 0.48, snow_mask);
-	} else if (biome_idx == 5) {
-		// coastal_shallows: turquoise-emerald marsh/shoal patches + sandy tidal bars
-		float sandbar = smoothstep(0.45, 0.76, n_mid);
-		vec3 warm_sand = vec3(0.46, 0.38, 0.22);
-		top_col = mix(top_col, warm_sand, sandbar * 0.36 * biome_tex_weight);
-		roughness = mix(0.55, 0.85, sandbar);
+	} else if (biome_tex_weight > 0.001) {
+		if (biome_idx == 0) {
+			// tropical_forest: rich dappled emerald canopy floor & mossy speckles
+			float moss = smoothstep(0.32, 0.78, n_mid * 0.62 + n_fine * 0.38);
+			top_col = mix(top_col * vec3(0.86, 0.93, 0.88), top_col * vec3(1.08, 1.09, 0.96), moss * biome_tex_weight);
+			roughness = 0.88;
+		} else if (biome_idx == 1) {
+			// savanna: warm wind-swept golden-olive grass tufts
+			float grass_wave = fbm3(vec2(wp.x * 2.2, wp.y * 1.1) + vec2(n_macro * 1.4, 0.0));
+			top_col = mix(top_col * vec3(0.88, 0.87, 0.80), top_col * vec3(1.10, 1.07, 0.92), smoothstep(0.30, 0.74, grass_wave) * biome_tex_weight);
+			roughness = 0.86;
+		} else if (biome_idx == 2) {
+			// arid_steppe: sculpted wind-blown desert sand ripples
+			float dune_phase = dot(wp, vec2(0.84, 0.54)) * 13.5 + n_mid * 4.4;
+			float ripple = sin(dune_phase) * 0.5 + 0.5;
+			vec3 ripple_tint = mix(vec3(0.86, 0.78, 0.69), vec3(1.10, 1.04, 0.92), ripple);
+			top_col = mix(top_col, top_col * ripple_tint, 0.78 * biome_tex_weight);
+			top_col *= mix(0.94, 1.06, n_fine);
+			roughness = 0.82;
+		} else if (biome_idx == 3) {
+			// tundra: windswept frost-slate with crystalline snow drifts
+			float frost_drift = smoothstep(0.44, 0.76, fbm3(vec2(wp.x * 1.4, wp.y * 2.4)));
+			vec3 snow_lin = vec3(0.56, 0.63, 0.70);
+			top_col = mix(top_col, snow_lin, frost_drift * 0.45 * biome_tex_weight);
+			roughness = mix(0.84, 0.46, frost_drift * biome_tex_weight);
+		} else if (biome_idx == 4) {
+			// high_mountain: craggy dark-mid alpine granite + crisp snow caps on elevated upward faces
+			float granite = mix(0.78, 1.16, n_fine * 0.55 + n_mid * 0.45);
+			top_col *= mix(1.0, granite, biome_tex_weight);
+			float elev_snow = smoothstep(snow_line_y + 0.06, snow_line_y + 0.36, v_world_pos.y + (n_mid - 0.5) * 0.32);
+			float snow_mask = elev_snow * smoothstep(0.72, 0.94, w_norm.y) * (1.0 - lens_blend * 0.72);
+			top_col = mix(top_col, vec3(0.66, 0.72, 0.79), snow_mask * 0.68);
+			roughness = mix(0.88, 0.48, snow_mask);
+		} else if (biome_idx == 5) {
+			// coastal_shallows: turquoise-emerald marsh/shoal patches + sandy tidal bars
+			float sandbar = smoothstep(0.45, 0.76, n_mid);
+			vec3 warm_sand = vec3(0.46, 0.38, 0.22);
+			top_col = mix(top_col, warm_sand, sandbar * 0.36 * biome_tex_weight);
+			roughness = mix(0.55, 0.85, sandbar);
+		}
 	}
 
 	// 3. Ecological drying when carrying capacity degrades (K / K_max < 0.65)
@@ -200,27 +202,26 @@ void fragment() {
 		top_col = mix(top_col, beach_sand, shore_sand * 0.76);
 	}
 
-	// 7. Stratified geological cliff skirts (organic sedimentary bands + vertical rock fracture)
-	vec3 cliff_base = cliff_base_for_biome(biome_idx);
-	float y_warped = v_world_pos.y + (n_mid - 0.5) * 0.24 + (n_macro - 0.5) * 0.14;
-	float strata_noise = fbm3(vec2(y_warped * 4.8, (wp.x - wp.y) * 0.55));
-	float strata_ledges = smoothstep(0.28, 0.72, sin(y_warped * 13.5 + strata_noise * 3.2) * 0.5 + 0.5);
-	float strata_fine = smoothstep(0.35, 0.75, sin(y_warped * 31.0 + n_fine * 2.2) * 0.5 + 0.5);
-	float crack_noise = fbm3(vec2((wp.x + wp.y) * 4.4, v_world_pos.y * 1.8));
-	vec3 strata_dark = cliff_base * 0.52;
-	vec3 strata_light = cliff_base * 1.32 + vec3(0.030, 0.024, 0.018);
-	vec3 cliff_col = mix(strata_dark, strata_light, strata_noise * 0.45 + strata_ledges * 0.35 + strata_fine * 0.20);
-	cliff_col *= mix(0.80, 1.12, crack_noise);
-	// Softly harmonize cliff with coastal sand near water edge
-	if (sand_mask > 0.05 && v_world_pos.y < water_level_y + 0.28) {
-		float low_sand = smoothstep(water_level_y + 0.28, water_level_y - 0.08, v_world_pos.y) * sand_mask;
-		cliff_col = mix(cliff_col, vec3(0.44, 0.35, 0.20), low_sand * 0.56);
+	// 7. Stratified geological cliff skirts (branch-gated to skip 2x fbm3 on flat top plateaus)
+	vec3 final_col = top_col;
+	if (cliff_mask > 0.001) {
+		vec3 cliff_base = cliff_base_for_biome(biome_idx);
+		float y_warped = v_world_pos.y + (n_mid - 0.5) * 0.24 + (n_macro - 0.5) * 0.14;
+		float strata_noise = fbm3(vec2(y_warped * 4.8, (wp.x - wp.y) * 0.55));
+		float strata_ledges = smoothstep(0.28, 0.72, sin(y_warped * 13.5 + strata_noise * 3.2) * 0.5 + 0.5);
+		float strata_fine = smoothstep(0.35, 0.75, sin(y_warped * 31.0 + n_fine * 2.2) * 0.5 + 0.5);
+		float crack_noise = fbm3(vec2((wp.x + wp.y) * 4.4, v_world_pos.y * 1.8));
+		vec3 strata_dark = cliff_base * 0.52;
+		vec3 strata_light = cliff_base * 1.32 + vec3(0.030, 0.024, 0.018);
+		vec3 cliff_col = mix(strata_dark, strata_light, strata_noise * 0.45 + strata_ledges * 0.35 + strata_fine * 0.20);
+		cliff_col *= mix(0.80, 1.12, crack_noise);
+		if (sand_mask > 0.05 && v_world_pos.y < water_level_y + 0.28) {
+			float low_sand = smoothstep(water_level_y + 0.28, water_level_y - 0.08, v_world_pos.y) * sand_mask;
+			cliff_col = mix(cliff_col, vec3(0.44, 0.35, 0.20), low_sand * 0.56);
+		}
+		cliff_col = mix(cliff_col, base_col * 0.55, lens_blend * 0.16);
+		final_col = mix(top_col, cliff_col, cliff_mask);
 	}
-	// Subtle lens hint on cliffs so political/heatmap maps feel cohesive without losing rock strata
-	cliff_col = mix(cliff_col, base_col * 0.55, lens_blend * 0.16);
-
-	// Combine top/bevel and stratified cliff
-	vec3 final_col = mix(top_col, cliff_col, cliff_mask);
 
 	// 8. Tactile ceramic/wood diorama bevel highlight & groove AO
 	float groove_ao = 1.0 - smoothstep(0.86, 1.00, hex_radial) * 0.21 * (1.0 - cliff_mask);
@@ -245,7 +246,7 @@ void fragment() {
 		emissive = row_rim.rgb * rim_w * glow_boost;
 	}
 
-	ALBEDO = clamp(final_col, vec3(0.0), vec3(1.5));
+	ALBEDO = clamp(final_col, vec3(0.0), vec3(1.0));
 	EMISSION = emissive;
 	ROUGHNESS = mix(roughness, 0.92, cliff_mask);
 	SPECULAR = mix(specular, 0.16, cliff_mask);
