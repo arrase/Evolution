@@ -479,13 +479,14 @@ static func _test_3d_world_pipeline(r) -> void:
 	var atmos := EvoWorldAtmosphere3D.new()
 	atmos.apply_climate("wet_warm", "normal", true)
 	var wind_normal := atmos.wind_strength
+	var sun_normal := atmos.sun_light.light_energy
 	atmos.apply_climate("wet_warm", "wet_bloom", true)
 	var wind_bloom := atmos.wind_strength
 	atmos.apply_climate("dry_cold", "drought", true)
 	var sun_drought := atmos.sun_light.light_energy
 	atmos.apply_climate("dry_cold", "frost", true)
 	var fog_frost := atmos.environment.fog_density
-	r._assert(wind_bloom > wind_normal and sun_drought > 1.5 and fog_frost > 0.01, "EvoWorldAtmosphere3D applies all climate lighting, fog, and wind presets")
+	r._assert(wind_bloom > wind_normal and sun_drought > sun_normal and fog_frost > 0.01, "EvoWorldAtmosphere3D applies all climate lighting, fog, and wind presets")
 	atmos.free()
 
 	# 5. EvoHexTerrain3D across all 5 lenses + selection rings
@@ -1755,3 +1756,53 @@ static func _test_clarity_and_stability_regressions(r) -> void:
 		"Food Legend red-rim threshold text matches 3D shader 0.60 ('K/Kmax < 60%')"
 	)
 	main.free()
+
+	# 6. Color hierarchy & contrast invariants (single source of truth, biome vs faction separation, parchment WCAG AA)
+	var all_biomes_synced := true
+	var max_land_sat := 0.0
+	for b_id in EvoTypes.BIOMES:
+		if not EvoUiStyle.BIOME_COLORS.has(b_id) or EvoUiStyle.get_biome_color(b_id) != (EvoUiStyle.BIOME_COLORS[b_id] as Color):
+			all_biomes_synced = false
+		elif b_id != "ocean":
+			max_land_sat = maxf(max_land_sat, (EvoUiStyle.BIOME_COLORS[b_id] as Color).s)
+	r._assert(all_biomes_synced, "EvoUiStyle.BIOME_COLORS covers all 7 biomes as single source of truth")
+
+	var min_faction_sat := 1.0
+	for s_id in EvoCatalog.STRATEGY_COLORS.keys():
+		min_faction_sat = minf(min_faction_sat, Color(str(EvoCatalog.STRATEGY_COLORS[s_id])).s)
+	var forest_h := (EvoUiStyle.BIOME_COLORS["tropical_forest"] as Color).h
+	var coop_h := Color(EvoCatalog.COLOR_COOPERATION).h
+	var hue_sep := minf(absf(coop_h - forest_h), 1.0 - absf(coop_h - forest_h))
+	r._assert(
+		max_land_sat <= 0.48 and min_faction_sat >= 0.65 and hue_sep >= 0.05,
+		"Naturalistic land biomes (max_s=%.2f) stay calmer than heraldic factions (min_s=%.2f) and forest/coop separate in hue (%.2f)" % [max_land_sat, min_faction_sat, hue_sep]
+	)
+
+	var bg_lin := EvoUiStyle.BG_MSG_PARCHMENT.srgb_to_linear()
+	var bg_lum := 0.2126 * bg_lin.r + 0.7152 * bg_lin.g + 0.0722 * bg_lin.b
+	var min_contrast := 99.0
+	for ev_k in EvoUiStyle.INTERACTION_COLORS.keys():
+		var ink := EvoUiStyle.get_parchment_ink_color(EvoUiStyle.INTERACTION_COLORS[ev_k] as Color)
+		var fg_lin := ink.srgb_to_linear()
+		var fg_lum := 0.2126 * fg_lin.r + 0.7152 * fg_lin.g + 0.0722 * fg_lin.b
+		var cr := (bg_lum + 0.05) / (fg_lum + 0.05)
+		min_contrast = minf(min_contrast, cr)
+	r._assert(
+		min_contrast >= 4.5,
+		"EvoUiStyle.get_parchment_ink_color meets WCAG AA (>=4.5:1) over parchment for all interactions (min=%.2f:1)" % min_contrast
+	)
+
+	var hearth_candidates: Array[Dictionary] = []
+	var s_rng := RandomNumberGenerator.new()
+	s_rng.seed = 42
+	var s3d := EvoSettlements3D.new()
+	s3d._register_hearth(Vector3.ZERO, false, true, 1, s_rng, hearth_candidates)
+	s3d._register_hearth(Vector3.ZERO, false, false, 2, s_rng, hearth_candidates)
+	var max_hearth_energy := 0.0
+	for hc in hearth_candidates:
+		max_hearth_energy = maxf(max_hearth_energy, float(hc["energy"]))
+	r._assert(
+		not hearth_candidates.is_empty() and max_hearth_energy <= 0.55,
+		"Urban hearth lights remain non-blowout (max_energy=%.2f <= 0.55)" % max_hearth_energy
+	)
+	s3d.free()

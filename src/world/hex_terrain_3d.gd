@@ -24,18 +24,8 @@ const BIOME_INDEX: Dictionary = {
 	"ocean": 6
 }
 
-const BIOME_COLORS: Dictionary = {
-	"tropical_forest": Color("#217638"),
-	"savanna": Color("#82a12f"),
-	"arid_steppe": Color("#c88a3d"),
-	"tundra": Color("#7c97ac"),
-	"high_mountain": Color("#6c717a"),
-	"coastal_shallows": Color("#2fa488"),
-	"ocean": Color("#1b4c6b")
-}
-
-const LENS_UNCLAIMED_SLATE := Color("#414f5e")
-const LENS_HEALTH_IDLE := Color("#46586a")
+const LENS_UNCLAIMED_SLATE := Color("#344150")
+const LENS_HEALTH_IDLE := Color("#364656")
 const GOLD_HIGHLIGHT := Color("#F2C97D")
 
 var _terrain_mesh_inst := MeshInstance3D.new()
@@ -282,7 +272,7 @@ func _setup_ocean_nodes() -> void:
 	var floor_plane := PlaneMesh.new()
 	floor_plane.size = Vector2(OCEAN_SIZE + 24.0, OCEAN_SIZE + 24.0)
 	var floor_mat := StandardMaterial3D.new()
-	floor_mat.albedo_color = Color("#051b33")
+	floor_mat.albedo_color = Color("#071626")
 	floor_mat.roughness = 1.0
 	floor_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 
@@ -622,10 +612,10 @@ func _write_cell_texels(
 	var rim_strength: float = 0.0
 
 	if is_water:
-		top_col = BIOME_COLORS["ocean"]
+		top_col = EvoUiStyle.BIOME_COLORS["ocean"]
 		lens_blend = 0.0 if active_lens == "biome" else 0.35
 	else:
-		var biome_base: Color = BIOME_COLORS[cell.biome]
+		var biome_base: Color = EvoUiStyle.BIOME_COLORS[cell.biome]
 		var owner_info := _resolve_cell_owner(state, cell)
 		var owner_deme: EvoTypes.Deme = owner_info["deme"]
 		var is_urban: bool = owner_info["is_urban"]
@@ -638,10 +628,10 @@ func _write_cell_texels(
 				var food_score := clampf(rel_res * 0.42 + abs_res * 0.58, 0.0, 1.0)
 				top_col = _food_heatmap_color(food_score)
 				if k_ratio < 0.60:
-					rim_col = Color("#EF4444")
+					rim_col = EvoUiStyle.STATUS_DANGER
 					rim_strength = 0.90
 				elif k_ratio < 0.85:
-					rim_col = Color("#F59E0B")
+					rim_col = EvoUiStyle.STATUS_WARN
 					rim_strength = 0.54
 				else:
 					rim_col = top_col.lightened(0.20)
@@ -689,8 +679,8 @@ func _write_cell_texels(
 				top_col = biome_base
 				if owner_deme != null:
 					var f_col := _resolve_deme_color(state, owner_deme)
-					rim_col = f_col.lightened(0.16)
-					rim_strength = 0.56 if is_urban else 0.34
+					rim_col = f_col
+					rim_strength = 0.68 if is_urban else 0.36
 					if highlighted_lineage_id != "" and owner_deme.lineage_id == highlighted_lineage_id:
 						rim_col = GOLD_HIGHLIGHT
 						rim_strength = 0.96
@@ -703,36 +693,45 @@ func _write_cell_texels(
 
 
 func _food_heatmap_color(ratio: float) -> Color:
+	var scarce: Color = EvoUiStyle.LENS_COLORS["food_scarce"]
+	var moderate: Color = EvoUiStyle.LENS_COLORS["food_moderate"]
+	var rich: Color = EvoUiStyle.LENS_COLORS["food_rich"]
+	var abundant: Color = EvoUiStyle.LENS_COLORS["food_abundant"]
 	if ratio < 0.35:
-		return Color("#DC2626").lerp(Color("#F59E0B"), ratio / 0.35)
+		return scarce.lerp(moderate, ratio / 0.35)
 	if ratio < 0.72:
-		return Color("#F59E0B").lerp(Color("#4ADE80"), (ratio - 0.35) / 0.37)
-	return Color("#4ADE80").lerp(Color("#059669"), (ratio - 0.72) / 0.28)
+		return moderate.lerp(rich, (ratio - 0.35) / 0.37)
+	return rich.lerp(abundant, (ratio - 0.72) / 0.28)
 
 
 func _health_lens_color(deme: EvoTypes.Deme, is_urban: bool) -> Dictionary:
+	var healthy: Color = EvoUiStyle.LENS_COLORS["health_healthy"]
+	var susceptible: Color = EvoUiStyle.LENS_COLORS["health_susceptible"]
+	var risk: Color = EvoUiStyle.LENS_COLORS["health_risk"]
+	var epidemic: Color = EvoUiStyle.LENS_COLORS["health_epidemic"]
+	var immune: Color = EvoUiStyle.LENS_COLORS["health_immune"]
 	var fill: Color
 	var rim: Color
 	var rim_s: float
 	if deme.infection_turns > 0:
-		fill = Color("#84CC16")
-		rim = Color("#BEF264")
+		fill = epidemic
+		rim = epidemic.lightened(0.35)
 		rim_s = 0.95
 	elif deme.immunity_turns > 0:
-		fill = Color("#06B6D4")
-		rim = Color("#67E8F9")
+		fill = immune
+		rim = immune.lightened(0.35)
 		rim_s = 0.78
 	elif deme.salubrity < 0.45:
-		fill = Color("#EF4444").lerp(Color("#F59E0B"), clampf(deme.salubrity / 0.45, 0.0, 1.0))
-		rim = Color("#FCA5A5")
+		fill = risk.lerp(susceptible, clampf(deme.salubrity / 0.45, 0.0, 1.0))
+		rim = risk.lightened(0.35)
 		rim_s = 0.80
 	elif deme.salubrity < 0.75:
-		fill = Color("#F59E0B").lerp(Color("#14B8A6"), (deme.salubrity - 0.45) / 0.30)
-		rim = Color("#FDE68A")
+		fill = susceptible.lerp(healthy, (deme.salubrity - 0.45) / 0.30)
+		rim = susceptible.lightened(0.35)
 		rim_s = 0.58
 	else:
-		fill = Color("#14B8A6").lerp(Color("#06B6D4"), clampf((deme.salubrity - 0.75) / 0.25, 0.0, 1.0))
-		rim = Color("#5EEAD4")
+		fill = healthy.lerp(immune, clampf((deme.salubrity - 0.75) / 0.25, 0.0, 1.0))
+		rim = healthy.lightened(0.35)
 		rim_s = 0.62
 	if not is_urban:
 		fill = fill.lerp(LENS_HEALTH_IDLE, 0.28)
@@ -766,32 +765,32 @@ func _diplomacy_lens_color(
 		var rel: EvoTypes.Relation = state.relations[pk] if state.relations.has(pk) else null
 		var in_siege := deme.besieged_by_id == ref_deme_id or ref_deme.besieged_by_id == deme.id
 		if in_siege or (rel != null and rel.feud_turns > 0):
-			fill = Color("#EF4444")
-			rim = Color("#FCA5A5")
+			fill = EvoUiStyle.LENS_COLORS["diplomacy_feud"]
+			rim = fill.lightened(0.32)
 			rim_s = 0.90
 		elif rel != null and (rel.vassal_of == ref_deme_id or rel.vassal_of == deme.id):
-			fill = Color("#A855F7")
-			rim = Color("#D8B4FE")
+			fill = EvoUiStyle.LENS_COLORS["diplomacy_vassal"]
+			rim = fill.lightened(0.32)
 			rim_s = 0.84
 		elif rel != null and rel.pact_turns > 0:
-			fill = Color("#10B981")
-			rim = Color("#6EE7B7")
+			fill = EvoUiStyle.LENS_COLORS["diplomacy_ally"]
+			rim = fill.lightened(0.32)
 			rim_s = 0.84
 		elif trade_partners.has(deme.id) or (rel != null and rel.trade_count > 0):
-			fill = Color("#F59E0B")
-			rim = Color("#FDE68A")
+			fill = EvoUiStyle.LENS_COLORS["diplomacy_trade"]
+			rim = fill.lightened(0.32)
 			rim_s = 0.78
 		elif rel != null and rel.truce_turns > 0:
-			fill = Color("#38BDF8")
-			rim = Color("#BAE6FD")
+			fill = EvoUiStyle.LENS_COLORS["diplomacy_truce"]
+			rim = fill.lightened(0.32)
 			rim_s = 0.68
 		elif rel != null and rel.trust >= 0.25:
-			fill = Color("#34D399")
-			rim = Color("#A7F3D0")
+			fill = (EvoUiStyle.LENS_COLORS["diplomacy_ally"] as Color).lightened(0.22)
+			rim = fill.lightened(0.25)
 			rim_s = 0.58
 		elif rel != null and rel.trust <= -0.25:
-			fill = Color("#F97316")
-			rim = Color("#FDBA74")
+			fill = EvoUiStyle.INTERACTION_COLORS["raid"]
+			rim = fill.lightened(0.32)
 			rim_s = 0.65
 
 	if not is_urban:

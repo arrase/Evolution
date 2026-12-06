@@ -12,12 +12,6 @@ const METRIC_IDS: Array[String] = [
 	"rural_hexes",
 	"diplomacy"
 ]
-const DEFAULT_SLOT_COLORS: Dictionary = {
-	"A": Color("#10B981"),
-	"B": Color("#EF4444"),
-	"C": Color("#F59E0B"),
-	"D": Color("#A855F7")
-}
 
 var _lang: String = "es"
 var _last_state: EvoTypes.WorldState = null
@@ -214,7 +208,7 @@ func _build_slot_pill(slot: String) -> Dictionary:
 	var panel := PanelContainer.new()
 	panel.visible = false
 	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var default_col: Color = DEFAULT_SLOT_COLORS[slot]
+	var default_col: Color = EvoUiStyle.FACTION_SLOT_COLORS[slot]
 	panel.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(8, 3, EvoUiStyle.RADIUS_MD, default_col))
 	add_child(panel)
 
@@ -500,7 +494,7 @@ static func _resolve_slot_meta(
 	var sid := str(side_dict["strategy_id"]) if side_dict.has("strategy_id") else ""
 	if sid == "":
 		sid = state.strategy_a_id if slot == "A" else (state.strategy_b_id if slot == "B" else "")
-	var col: Color = DEFAULT_SLOT_COLORS[slot]
+	var col: Color = EvoUiStyle.FACTION_SLOT_COLORS[slot]
 	var full_name := slot
 	if state.strategies_catalog.has(sid):
 		var sdef: EvoTypes.StrategyDef = state.strategies_catalog[sid]

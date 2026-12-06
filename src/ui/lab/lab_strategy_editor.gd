@@ -43,7 +43,7 @@ static func build_strategy_form(modal: Control, form_vbox: VBoxContainer) -> voi
 	modal.strategy_color_picker = ColorPickerButton.new()
 	modal.strategy_color_picker.custom_minimum_size = Vector2(48.0, 26.0)
 	modal.strategy_color_picker.edit_alpha = false
-	modal.strategy_color_picker.color = Color("#10B981")
+	modal.strategy_color_picker.color = Color(EvoCatalog.COLOR_COOPERATION)
 	modal._strategy_emblem_row.add_child(modal.strategy_color_picker)
 
 	for swatch_hex in modal.STRATEGY_SWATCH_COLORS:
@@ -142,7 +142,7 @@ static func init_new_strategy(modal: Control) -> void:
 		"Grow the lineage through reciprocal alliances, surplus trade, and firm defense against aggressors."
 	)
 	select_strategy_icon(modal, "🛡️")
-	modal.strategy_color_picker.color = Color("#10B981")
+	modal.strategy_color_picker.color = Color(EvoCatalog.COLOR_COOPERATION)
 	rebuild_strategy_trait_checks(modal)
 	set_checked_strategy_trait_ids(modal, ["bio-k-strategy", "bio-social-instinct", "cul-communal-conservation"])
 
@@ -503,7 +503,7 @@ static func on_catalog_strategy_clicked(modal: Control, strategy_id: String) -> 
 	modal.desc_edit.text = EvoI18n.strategy_description(modal._lang, strat)
 	modal.doctrine_edit.text = EvoI18n.strategy_doctrine(modal._lang, strat)
 	select_strategy_icon(modal, strat.icon)
-	modal.strategy_color_picker.color = Color.from_string(strat.color, Color("#10B981"))
+	modal.strategy_color_picker.color = Color.from_string(strat.color, Color(EvoCatalog.COLOR_COOPERATION))
 
 	var combined_traits: Array[String] = []
 	for bid in strat.biological_trait_ids:

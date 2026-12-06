@@ -11,6 +11,20 @@ const PRESET_IDS: Array[String] = [
 const DEFAULT_STRATEGY_A_ID: String = "strat-cooperation"
 const DEFAULT_STRATEGY_B_ID: String = "strat-war"
 
+const COLOR_COOPERATION: String = "#12B8A6"
+const COLOR_EXPANSION: String = "#3B82F6"
+const COLOR_TRADE: String = "#F2AE2E"
+const COLOR_WAR: String = "#E64553"
+const COLOR_INNOVATION: String = "#A855F7"
+
+const STRATEGY_COLORS: Dictionary = {
+	"strat-cooperation": COLOR_COOPERATION,
+	"strat-expansion": COLOR_EXPANSION,
+	"strat-trade": COLOR_TRADE,
+	"strat-war": COLOR_WAR,
+	"strat-innovation": COLOR_INNOVATION
+}
+
 const STRATEGY_INITIAL_ETHOS: Dictionary = {
 	"strat-cooperation": {"martial": -0.50, "mercantile": 0.20, "communal": 0.85},
 	"strat-expansion": {"martial": 0.25, "mercantile": 0.15, "communal": 0.35},
@@ -144,11 +158,11 @@ static func _make_strategy(
 
 static func create_base_strategies_catalog(lang: String = "es") -> Dictionary:
 	var strategies: Array[EvoTypes.StrategyDef] = [
-		_make_strategy("strat-cooperation", "🤝", "#10B981", ["bio-k-strategy", "bio-social-instinct"], ["cul-communal-conservation"], lang),
-		_make_strategy("strat-expansion", "🧭", "#3B82F6", ["bio-r-strategy", "bio-thermal-tolerance", "bio-social-instinct"], ["cul-fire-processing"], lang),
-		_make_strategy("strat-trade", "⚖️", "#F59E0B", ["bio-k-strategy", "bio-encephalization"], ["cul-interdeme-barter"], lang),
-		_make_strategy("strat-war", "⚔️", "#EF4444", ["bio-r-strategy", "bio-social-instinct"], ["cul-warrior-expansion", "cul-extraction-tools"], lang),
-		_make_strategy("strat-innovation", "🔬", "#A855F7", ["bio-encephalization", "bio-digestive-spec"], ["cul-fire-processing", "cul-extraction-tools"], lang)
+		_make_strategy("strat-cooperation", "🤝", COLOR_COOPERATION, ["bio-k-strategy", "bio-social-instinct"], ["cul-communal-conservation"], lang),
+		_make_strategy("strat-expansion", "🧭", COLOR_EXPANSION, ["bio-r-strategy", "bio-thermal-tolerance", "bio-social-instinct"], ["cul-fire-processing"], lang),
+		_make_strategy("strat-trade", "⚖️", COLOR_TRADE, ["bio-k-strategy", "bio-encephalization"], ["cul-interdeme-barter"], lang),
+		_make_strategy("strat-war", "⚔️", COLOR_WAR, ["bio-r-strategy", "bio-social-instinct"], ["cul-warrior-expansion", "cul-extraction-tools"], lang),
+		_make_strategy("strat-innovation", "🔬", COLOR_INNOVATION, ["bio-encephalization", "bio-digestive-spec"], ["cul-fire-processing", "cul-extraction-tools"], lang)
 	]
 	var catalog: Dictionary = {}
 	for s in strategies:

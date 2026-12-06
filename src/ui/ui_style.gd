@@ -24,17 +24,62 @@ const ACCENT_GOLD_BRIGHT := Color("#F2C97D")
 const ACCENT_BRASS_DARK := Color("#8A6B2F")
 
 # Text Hierarchy
-const TEXT_PRIMARY := Color("#F1F5F9")
-const TEXT_SECONDARY := Color("#94A3B8")
-const TEXT_MUTED := Color("#64748B")
+const TEXT_PRIMARY := Color("#F3F6FA")
+const TEXT_SECONDARY := Color("#A5B4C7")
+const TEXT_MUTED := Color("#708198")
 const TEXT_ON_ACCENT := Color("#0E141C")
+const TEXT_MESSAGE_WARM := Color("#F2E5C9")
+
+# Map Message Parchment Tokens (Dual-Contrast Layer 4B)
+const BG_MSG_PARCHMENT := Color("#F5EFE0F5")
+const BG_MSG_PARCHMENT_DIM := Color("#E8E1D19E")
+const TEXT_MSG_INK := Color("#1B2432")
+const TEXT_MSG_INK_DIM := Color("#2B3647B8")
+const BORDER_MSG_PARCHMENT := Color("#C9BEA6E6")
 
 # Semantic Status Colors
 const STATUS_OK := Color("#22C55E")
-const STATUS_WARN := Color("#F59E0B")
-const STATUS_DANGER := Color("#EF4444")
+const STATUS_WARN := Color("#F2AE2E")
+const STATUS_DANGER := Color("#E64553")
 const STATUS_INFO := Color("#38BDF8")
 const STATUS_CULTURE := Color("#A855F7")
+
+# Single Source of Truth — Naturalistic Pastel Biome Palette (Layer 1)
+const BIOME_COLORS: Dictionary = {
+	"tropical_forest": Color("#365E49"),
+	"savanna": Color("#7E8F52"),
+	"arid_steppe": Color("#A9845E"),
+	"tundra": Color("#6E8394"),
+	"high_mountain": Color("#585F6B"),
+	"coastal_shallows": Color("#4A847D"),
+	"ocean": Color("#234B69")
+}
+
+# Single Source of Truth — Heraldic Faction Slot Fallbacks (Layer 3)
+const FACTION_SLOT_COLORS: Dictionary = {
+	"A": Color(EvoCatalog.COLOR_COOPERATION),
+	"B": Color(EvoCatalog.COLOR_WAR),
+	"C": Color(EvoCatalog.COLOR_TRADE),
+	"D": Color(EvoCatalog.COLOR_INNOVATION)
+}
+
+# Single Source of Truth — Analytical Map Lens Palette
+const LENS_COLORS: Dictionary = {
+	"food_scarce": Color("#D93845"),
+	"food_moderate": Color("#E89F29"),
+	"food_rich": Color("#48B874"),
+	"food_abundant": Color("#14855F"),
+	"health_healthy": Color("#14B8A6"),
+	"health_susceptible": Color("#E89F29"),
+	"health_risk": Color("#E64553"),
+	"health_epidemic": Color("#84CC16"),
+	"health_immune": Color("#0EA5C6"),
+	"diplomacy_ally": Color("#12B8A6"),
+	"diplomacy_trade": Color("#F2AE2E"),
+	"diplomacy_vassal": Color("#A855F7"),
+	"diplomacy_feud": Color("#E64553"),
+	"diplomacy_truce": Color("#38BDF8")
+}
 
 # Spacing, Radius & Typography Scale
 const SPACE_XS := 4
@@ -56,10 +101,10 @@ const FONT_SIZE_XL := 18
 # Single Source of Truth — Semantic Interaction Palette (shared by UI & 3D World)
 const INTERACTION_COLORS: Dictionary = {
 	# Conflict
-	"war": Color("#EF4444"),
-	"conquer": Color("#EF4444"),
-	"conflict": Color("#EF4444"),
-	"siege": Color("#DC2626"),
+	"war": Color("#E64553"),
+	"conquer": Color("#E64553"),
+	"conflict": Color("#E64553"),
+	"siege": Color("#C92A3E"),
 	"raid": Color("#F97316"),
 	"pillage": Color("#EA580C"),
 	"betrayal": Color("#F43F5E"),
@@ -73,10 +118,10 @@ const INTERACTION_COLORS: Dictionary = {
 	"defense": Color("#0EA5E9"),
 	"ally_support": Color("#60A5FA"),
 	# Diplomacy
-	"pact": Color("#10B981"),
-	"accept_pact": Color("#10B981"),
-	"diplomacy": Color("#10B981"),
-	"offer_pact": Color("#34D399"),
+	"pact": Color("#12B8A6"),
+	"accept_pact": Color("#12B8A6"),
+	"diplomacy": Color("#12B8A6"),
+	"offer_pact": Color("#34D3B6"),
 	"aid": Color("#2DD4BF"),
 	"cooperate": Color("#2DD4BF"),
 	"truce": Color("#67E8F9"),
@@ -92,17 +137,17 @@ const INTERACTION_COLORS: Dictionary = {
 	"accept_union": Color("#EAB308"),
 	"unite": Color("#EAB308"),
 	# Economy
-	"trade": Color("#F59E0B"),
-	"exchange": Color("#F59E0B"),
+	"trade": Color("#F2AE2E"),
+	"exchange": Color("#F2AE2E"),
 	"trade_blocked": Color("#B45309"),
 	"tribute": Color("#D97706"),
-	"demand_tribute": Color("#F59E0B"),
+	"demand_tribute": Color("#F2AE2E"),
 	"pay_tribute": Color("#D97706"),
 	"symbiosis": Color("#14B8A6"),
 	"economy": Color("#84CC16"),
 	"harvest": Color("#22C55E"),
 	"forage": Color("#22C55E"),
-	"intensify": Color("#F59E0B"),
+	"intensify": Color("#F2AE2E"),
 	"overexploit": Color("#EA580C"),
 	# Ecology & Evolution
 	"colonize": Color("#0EA5E9"),
@@ -110,11 +155,11 @@ const INTERACTION_COLORS: Dictionary = {
 	"migration": Color("#0EA5E9"),
 	"migrate": Color("#0EA5E9"),
 	"refugee_flight": Color("#38BDF8"),
-	"city_split": Color("#F59E0B"),
+	"city_split": Color("#F2AE2E"),
 	"epidemic": Color("#84CC16"),
 	"epidemic_spread": Color("#A3E635"),
 	"plague": Color("#84CC16"),
-	"epidemic_recovered": Color("#06B6D4"),
+	"epidemic_recovered": Color("#0EA5C6"),
 	"famine": Color("#EA580C"),
 	"tragedy_of_commons": Color("#D97706"),
 	"extinction": Color("#B91C1C"),
@@ -129,7 +174,7 @@ const INTERACTION_COLORS: Dictionary = {
 	"speciation": Color("#3B82F6"),
 	"weather": Color("#7DD3FC"),
 	"single_survivor": Color("#F2C97D"),
-	"ecological_equilibrium": Color("#10B981"),
+	"ecological_equilibrium": Color("#12B8A6"),
 	"milestone": Color("#F2C97D"),
 	"none": Color("#64748B")
 }
@@ -613,12 +658,38 @@ static func make_card_panel(
 	var key := "card:%d:%d:%d:%s" % [pad_h, pad_v, radius, accent_left.to_html()]
 	if _stylebox_cache.has(key):
 		return _stylebox_cache[key]
-	var border := BORDER_SUBTLE if accent_left == Color.TRANSPARENT else accent_left.lerp(BORDER_SUBTLE, 0.25)
-	var box := _make_flat_box(BG_SURFACE_CARD, border, 1, radius, pad_h, pad_v)
-	if accent_left != Color.TRANSPARENT:
+	var box: StyleBoxFlat
+	if accent_left == Color.TRANSPARENT:
+		box = _make_flat_box(BG_SURFACE_CARD, BORDER_SUBTLE, 1, radius, pad_h, pad_v)
+	else:
+		box = _make_flat_box(Color("#151F2EF2"), accent_left.lerp(BORDER_SUBTLE, 0.12), 0, radius, pad_h, pad_v)
 		box.border_width_left = 3
 	_stylebox_cache[key] = box
 	return box
+
+
+static func make_quote_panel(pad_h: int = 10, pad_v: int = 6) -> StyleBoxFlat:
+	var key := "quote:%d:%d" % [pad_h, pad_v]
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
+	var box := _make_flat_box(Color("#1A1F28F2"), ACCENT_BRASS, 0, RADIUS_SM, pad_h, pad_v)
+	box.border_width_left = 2
+	_stylebox_cache[key] = box
+	return box
+
+
+static func get_parchment_ink_color(accent: Color) -> Color:
+	var c := accent
+	if c.s > 0.25:
+		c = Color.from_hsv(c.h, clampf(maxf(c.s, 0.74), 0.0, 0.92), minf(c.v, 0.56), 1.0)
+	else:
+		c = Color.from_hsv(c.h, c.s, minf(c.v, 0.34), 1.0)
+	var lin := c.srgb_to_linear()
+	var lum := 0.2126 * lin.r + 0.7152 * lin.g + 0.0722 * lin.b
+	if lum > 0.105:
+		var scale := pow(0.105 / lum, 0.4545)
+		c = Color(c.r * scale, c.g * scale, c.b * scale, 1.0)
+	return c
 
 
 static func make_elevated_panel(pad_h: int = 10, pad_v: int = 8, radius: int = RADIUS_SM) -> StyleBoxFlat:
@@ -1036,21 +1107,8 @@ static func get_biome_label(biome: String, lang: String = "es") -> String:
 
 
 static func get_biome_color(biome: String) -> Color:
-	match biome:
-		"tropical_forest":
-			return Color("#10B981")
-		"savanna":
-			return Color("#F59E0B")
-		"arid_steppe":
-			return Color("#D97706")
-		"tundra":
-			return Color("#94A3B8")
-		"high_mountain":
-			return Color("#78716C")
-		"coastal_shallows":
-			return Color("#2DD4BF")
-		"ocean":
-			return Color("#1E40AF")
+	if BIOME_COLORS.has(biome):
+		return BIOME_COLORS[biome] as Color
 	return TEXT_SECONDARY
 
 
@@ -1110,7 +1168,7 @@ static func balance_vector(vec: EvoTypes.BiophysicalVector) -> EvoTypes.Biophysi
 
 
 # ==============================================================================
-# Thin Backwards-Compatibility Shims (Wave 1 transitional support)
+# Button & Pixel Icon Helpers
 # ==============================================================================
 
 static func make_button_style(

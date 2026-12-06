@@ -28,6 +28,21 @@ const LIVE_ONLY_EVENT_TYPES: Array[String] = [
 	"pillage"
 ]
 
+const URGENT_EVENT_TYPES: Array[String] = [
+	"war",
+	"conquer",
+	"siege",
+	"betrayal",
+	"betray",
+	"revolt",
+	"famine",
+	"epidemic",
+	"epidemic_spread",
+	"plague",
+	"extinction",
+	"total_extinction"
+]
+
 const MILESTONE_HOLD_SEC: float = 4.5
 const MILESTONE_FADE_SEC: float = 0.4
 const TOAST_HOLD_SEC: float = 3.6
@@ -128,9 +143,9 @@ func show_milestone(title: String, summary: String, accent: Color = EvoUiStyle.A
 		setup(_lang)
 	var style := StyleBoxFlat.new()
 	style.bg_color = EvoUiStyle.BG_MODAL_SHELL
-	style.border_color = Color(accent.r, accent.g, accent.b, 0.78)
-	style.set_border_width_all(1)
-	style.border_width_top = 2
+	style.border_color = accent
+	style.set_border_width_all(0)
+	style.border_width_top = 3
 	style.set_corner_radius_all(EvoUiStyle.RADIUS_MD)
 	style.anti_aliasing = true
 	style.anti_aliasing_size = 1.0
@@ -145,6 +160,7 @@ func show_milestone(title: String, summary: String, accent: Color = EvoUiStyle.A
 	_milestone_title_lbl.text = title
 	_milestone_title_lbl.add_theme_color_override("font_color", accent.lightened(0.25))
 	_milestone_summary_lbl.text = summary
+	_milestone_summary_lbl.add_theme_color_override("font_color", EvoUiStyle.TEXT_MESSAGE_WARM)
 	_milestone_summary_lbl.visible = summary != ""
 	_milestone_banner.modulate.a = 1.0
 	_milestone_banner.visible = true
@@ -158,10 +174,10 @@ func show_toast(message: String, color: Color = EvoUiStyle.ACCENT_GOLD_BRIGHT) -
 	if not _built:
 		setup(_lang)
 	var style := StyleBoxFlat.new()
-	var bg := EvoUiStyle.BG_MODAL_SHELL.lerp(color, 0.14)
-	bg.a = 0.94
+	var bg := EvoUiStyle.BG_MODAL_SHELL.lerp(color, 0.16)
+	bg.a = 0.96
 	style.bg_color = bg
-	style.border_color = Color(color.r, color.g, color.b, 0.82)
+	style.border_color = Color(color.r, color.g, color.b, 0.88)
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(EvoUiStyle.RADIUS_PILL)
 	style.anti_aliasing = true
@@ -290,7 +306,10 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 			badge_lbl.text = badge_txt
 			badge_lbl.add_theme_color_override("font_color", item["badge_color"] as Color)
 
-		(slot["sub_lbl"] as Label).text = str(item["line2"])
+		var sub_lbl := slot["sub_lbl"] as Label
+		var line2_txt := str(item["line2"])
+		sub_lbl.text = line2_txt
+		sub_lbl.add_theme_color_override("font_color", EvoUiStyle.TEXT_MESSAGE_WARM if line2_txt.begins_with("\"") else EvoUiStyle.TEXT_SECONDARY)
 
 		slot["normal_style"] = styles["normal"]
 		slot["hover_style"] = styles["hover"]
@@ -776,13 +795,14 @@ func _get_row_styles(event_type: String, is_current: bool, ev_col: Color) -> Dic
 	var key := "%s:%d" % [event_type, 1 if is_current else 0]
 	if _row_style_cache.has(key):
 		return _row_style_cache[key]
-	var bg := Color("#182334F2") if is_current else Color("#111924E8")
-	var bg_hov := Color("#213046FA")
-	var border := Color(ev_col.r, ev_col.g, ev_col.b, 0.55 if is_current else 0.35)
+	var bg := Color("#162131F2") if is_current else Color("#101722E8")
+	if event_type in URGENT_EVENT_TYPES:
+		bg = bg.lerp(ev_col, 0.09)
+	var bg_hov := Color("#1E2C42FA")
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = bg
-	normal.border_color = border
-	normal.set_border_width_all(1)
+	normal.border_color = ev_col
+	normal.set_border_width_all(0)
 	normal.border_width_left = 3
 	normal.set_corner_radius_all(EvoUiStyle.RADIUS_SM)
 	normal.anti_aliasing = true

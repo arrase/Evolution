@@ -5,73 +5,73 @@ const SUN_ROT_DEG := Vector3(-50.0, -34.0, 0.0)
 
 const CLIMATE_PRESETS: Dictionary = {
 	"normal_wet_warm": {
-		"sun_color": Color("#fff5e4"),
-		"sun_energy": 1.32,
+		"sun_color": Color("#fff3df"),
+		"sun_energy": 1.22,
 		"sun_rot": SUN_ROT_DEG,
-		"fill_color": Color("#a8ccf5"),
-		"fill_energy": 0.40,
-		"sky_top": Color("#1d5488"),
-		"sky_horizon": Color("#9bc6de"),
-		"ground_horizon": Color("#6e9ab5"),
-		"ground_bottom": Color("#0e2a42"),
-		"fog_color": Color("#8db7cf"),
-		"fog_density": 0.0055,
+		"fill_color": Color("#8fb4db"),
+		"fill_energy": 0.28,
+		"sky_top": Color("#173f69"),
+		"sky_horizon": Color("#7fa8c4"),
+		"ground_horizon": Color("#537b96"),
+		"ground_bottom": Color("#0b2033"),
+		"fog_color": Color("#6b91ad"),
+		"fog_density": 0.0046,
 		"wind_strength": 0.35
 	},
 	"normal_dry_cold": {
-		"sun_color": Color("#f5f8ff"),
-		"sun_energy": 1.28,
+		"sun_color": Color("#f2f6ff"),
+		"sun_energy": 1.18,
 		"sun_rot": SUN_ROT_DEG,
-		"fill_color": Color("#a4c8f0"),
-		"fill_energy": 0.38,
-		"sky_top": Color("#1f5182"),
-		"sky_horizon": Color("#9cc2dc"),
-		"ground_horizon": Color("#6a94b0"),
-		"ground_bottom": Color("#0e2840"),
-		"fog_color": Color("#8db4ce"),
-		"fog_density": 0.0062,
+		"fill_color": Color("#8bb0d8"),
+		"fill_energy": 0.26,
+		"sky_top": Color("#193e66"),
+		"sky_horizon": Color("#82a4bf"),
+		"ground_horizon": Color("#517691"),
+		"ground_bottom": Color("#0b1f31"),
+		"fog_color": Color("#6c8fa8"),
+		"fog_density": 0.0052,
 		"wind_strength": 0.40
 	},
 	"wet_bloom": {
-		"sun_color": Color("#ebf4ff"),
-		"sun_energy": 1.20,
+		"sun_color": Color("#e6f0fc"),
+		"sun_energy": 1.12,
 		"sun_rot": SUN_ROT_DEG,
-		"fill_color": Color("#9ec6ef"),
-		"fill_energy": 0.42,
-		"sky_top": Color("#21517d"),
-		"sky_horizon": Color("#8db8d4"),
-		"ground_horizon": Color("#5e8aa6"),
-		"ground_bottom": Color("#0e263b"),
-		"fog_color": Color("#84acc8"),
-		"fog_density": 0.0085,
+		"fill_color": Color("#87add6"),
+		"fill_energy": 0.30,
+		"sky_top": Color("#1a3f63"),
+		"sky_horizon": Color("#759bb8"),
+		"ground_horizon": Color("#4b708a"),
+		"ground_bottom": Color("#0a1d2e"),
+		"fog_color": Color("#668ba6"),
+		"fog_density": 0.0072,
 		"wind_strength": 0.65
 	},
 	"drought": {
-		"sun_color": Color("#ffedc7"),
-		"sun_energy": 1.52,
+		"sun_color": Color("#ffe7bd"),
+		"sun_energy": 1.36,
 		"sun_rot": SUN_ROT_DEG,
-		"fill_color": Color("#b5cce3"),
-		"fill_energy": 0.38,
-		"sky_top": Color("#1e568a"),
-		"sky_horizon": Color("#a8cce0"),
-		"ground_horizon": Color("#6d99b5"),
-		"ground_bottom": Color("#0f2b44"),
-		"fog_color": Color("#89b2d4"),
-		"fog_density": 0.0072,
+		"fill_color": Color("#9cb8d4"),
+		"fill_energy": 0.24,
+		"sky_top": Color("#1a436e"),
+		"sky_horizon": Color("#8db1ca"),
+		"ground_horizon": Color("#567d99"),
+		"ground_bottom": Color("#0c2236"),
+		"fog_color": Color("#7095b3"),
+		"fog_density": 0.0058,
 		"wind_strength": 0.45
 	},
 	"frost": {
-		"sun_color": Color("#eef6ff"),
-		"sun_energy": 1.24,
+		"sun_color": Color("#ebf3ff"),
+		"sun_energy": 1.16,
 		"sun_rot": SUN_ROT_DEG,
-		"fill_color": Color("#a8cbf0"),
-		"fill_energy": 0.44,
-		"sky_top": Color("#265682"),
-		"sky_horizon": Color("#adcbe2"),
-		"ground_horizon": Color("#729ab8"),
-		"ground_bottom": Color("#132e47"),
-		"fog_color": Color("#9bbad8"),
-		"fog_density": 0.0105,
+		"fill_color": Color("#8eb2da"),
+		"fill_energy": 0.32,
+		"sky_top": Color("#1e456b"),
+		"sky_horizon": Color("#90b0c9"),
+		"ground_horizon": Color("#5c809c"),
+		"ground_bottom": Color("#0f253a"),
+		"fog_color": Color("#7c9cb8"),
+		"fog_density": 0.0104,
 		"wind_strength": 0.55
 	}
 }
@@ -105,8 +105,8 @@ func _init() -> void:
 
 func _setup_lights() -> void:
 	sun_light.name = "KeySunLight"
-	sun_light.light_color = Color("#fff5e4")
-	sun_light.light_energy = 1.32
+	sun_light.light_color = Color("#fff3df")
+	sun_light.light_energy = 1.22
 	sun_light.shadow_enabled = true
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun_light.shadow_bias = 0.025
@@ -117,8 +117,8 @@ func _setup_lights() -> void:
 	add_child(sun_light)
 
 	fill_light.name = "SkyFillLight"
-	fill_light.light_color = Color("#a8ccf5")
-	fill_light.light_energy = 0.40
+	fill_light.light_color = Color("#8fb4db")
+	fill_light.light_energy = 0.28
 	fill_light.shadow_enabled = false
 	fill_light.rotation_degrees = Vector3(-28.0, 142.0, 0.0)
 	add_child(fill_light)
@@ -133,11 +133,11 @@ func _setup_lights() -> void:
 
 func _setup_environment() -> void:
 	var sky := Sky.new()
-	sky_material.sky_top_color = Color("#1d5488")
-	sky_material.sky_horizon_color = Color("#9bc6de")
+	sky_material.sky_top_color = Color("#173f69")
+	sky_material.sky_horizon_color = Color("#7fa8c4")
 	sky_material.sky_curve = 0.14
-	sky_material.ground_horizon_color = Color("#6e9ab5")
-	sky_material.ground_bottom_color = Color("#0e2a42")
+	sky_material.ground_horizon_color = Color("#537b96")
+	sky_material.ground_bottom_color = Color("#0b2033")
 	sky_material.sun_angle_max = 26.0
 	sky_material.sun_curve = 0.10
 	sky.sky_material = sky_material
@@ -145,30 +145,30 @@ func _setup_environment() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_energy = 0.50
+	environment.ambient_light_energy = 0.36
 	environment.ambient_light_sky_contribution = 0.85
 
 	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
-	environment.tonemap_exposure = 1.04
+	environment.tonemap_exposure = 0.95
 	environment.tonemap_white = 6.0
 
 	environment.ssao_enabled = true
-	environment.ssao_radius = 0.85
-	environment.ssao_intensity = 1.35
-	environment.ssao_power = 1.4
+	environment.ssao_radius = 0.78
+	environment.ssao_intensity = 1.65
+	environment.ssao_power = 1.55
 
 	environment.glow_enabled = true
-	environment.glow_hdr_threshold = 1.55
-	environment.glow_intensity = 0.30
-	environment.glow_bloom = 0.08
+	environment.glow_hdr_threshold = 1.65
+	environment.glow_intensity = 0.22
+	environment.glow_bloom = 0.04
 	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	environment.fog_light_color = Color("#8db7cf")
-	environment.fog_density = 0.0055
-	environment.fog_aerial_perspective = 0.42
-	environment.fog_sky_affect = 0.35
+	environment.fog_light_color = Color("#6b91ad")
+	environment.fog_density = 0.0046
+	environment.fog_aerial_perspective = 0.22
+	environment.fog_sky_affect = 0.28
 
 	world_env.name = "WorldEnvironment3D"
 	world_env.environment = environment

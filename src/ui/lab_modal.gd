@@ -20,7 +20,14 @@ const STRATEGY_ICONS: Array[String] = [
 ]
 
 const STRATEGY_SWATCH_COLORS: Array[String] = [
-	"#10B981", "#3B82F6", "#F59E0B", "#EF4444", "#A855F7", "#EC4899", "#14B8A6", "#F97316"
+	EvoCatalog.COLOR_COOPERATION,
+	EvoCatalog.COLOR_EXPANSION,
+	EvoCatalog.COLOR_TRADE,
+	EvoCatalog.COLOR_WAR,
+	EvoCatalog.COLOR_INNOVATION,
+	"#EC4899",
+	"#0EA5E9",
+	"#F97316"
 ]
 
 var _world_state: EvoTypes.WorldState = null
@@ -494,7 +501,7 @@ func _rebuild_catalog_list() -> void:
 			btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			btn.clip_text = true
 			btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			var accent_col := Color.from_string(strat.color, Color("#10B981"))
+			var accent_col := Color.from_string(strat.color, Color(EvoCatalog.COLOR_COOPERATION))
 			var is_sel := (_selected_id == strat.id)
 			var bg_col := Color(accent_col.r, accent_col.g, accent_col.b, 0.24) if is_sel else EvoUiStyle.BG_ELEVATED
 			var border_col := accent_col if is_sel else accent_col.lerp(EvoUiStyle.BORDER_DEFAULT, 0.45)

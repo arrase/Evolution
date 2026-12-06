@@ -340,7 +340,7 @@ static func _build_flame_mesh() -> ArrayMesh:
 	var h_mid := 0.13
 	var h_tip := 0.28
 	var col_base := Color("#d9531e")
-	var col_mid := Color("#f59e0b")
+	var col_mid := Color("#f2ae2e")
 	var col_tip := Color("#fde68a")
 	var tip := Vector3(0.0, h_tip, 0.0)
 	for i in range(segs):
@@ -795,7 +795,7 @@ func _build_layer1_ground(state: EvoTypes.WorldState, layer_b_cart_pairs: Dictio
 				if HexMath.hex_distance(ca.q, ca.r, cb.q, cb.r) != 1:
 					continue
 				var route := _sample_route_with_bridges(state, ha, hb, 0.0, 0.24, 0.24)
-				_append_road_strip(road_sts["diplomacy"], route["points"], route["water"], 0.23, Color("#e2c786"), Color("#a67c2e"))
+				_append_road_strip(road_sts["diplomacy"], route["points"], route["water"], 0.23, Color("#d4bc80"), Color("#967028"))
 				for bx: Transform3D in route["bridges"]:
 					(bridges_by_cat["diplomacy"] as Array[Transform3D]).append(bx)
 
@@ -816,7 +816,7 @@ func _build_layer1_ground(state: EvoTypes.WorldState, layer_b_cart_pairs: Dictio
 
 		if rel.pact_turns > 0:
 			var route := _sample_route_with_bridges(state, ha, hb, 0.0, 0.34, 0.34)
-			_append_road_strip(road_sts["diplomacy"], route["points"], route["water"], 0.21, Color("#dbd3c2"), Color("#2d8a68"))
+			_append_road_strip(road_sts["diplomacy"], route["points"], route["water"], 0.21, Color("#cfc7b8"), Color("#24785b"))
 			for bx: Transform3D in route["bridges"]:
 				(bridges_by_cat["diplomacy"] as Array[Transform3D]).append(bx)
 			var mid := _sample_polyline(route["points"], 0.5)
@@ -832,7 +832,7 @@ func _build_layer1_ground(state: EvoTypes.WorldState, layer_b_cart_pairs: Dictio
 			var vpair_k := EvoTypes.make_pair_key(vpair[0], vpair[1])
 			var lat := EvoWorldCoords.lane_offset(vpair[0], vpair[1], 1, 0.16) if rel.pact_turns > 0 else 0.0
 			var vroute := _sample_route_with_bridges(state, vpair[0], vpair[1], lat, 0.34, 0.34)
-			_append_road_strip(vassal_road_st, vroute["points"], vroute["water"], 0.18, Color("#59526b"), Color("#c99d32"))
+			_append_road_strip(vassal_road_st, vroute["points"], vroute["water"], 0.18, Color("#524b63"), Color("#b88e2c"))
 			for bx: Transform3D in vroute["bridges"]:
 				vassal_bridges.append(bx)
 			handled_vassal_pairs[vpair_k] = true
@@ -846,7 +846,7 @@ func _build_layer1_ground(state: EvoTypes.WorldState, layer_b_cart_pairs: Dictio
 		if rel.feud_turns > 0:
 			var lat_f := EvoWorldCoords.lane_offset(ha, hb, 0, 0.14) if rel.vassal_of != "" else 0.0
 			var froute := _sample_route_with_bridges(state, ha, hb, lat_f, 0.34, 0.34)
-			_append_road_strip(road_sts["conflict"], froute["points"], froute["water"], 0.19, Color("#362b2b"), Color("#9c3333"))
+			_append_road_strip(road_sts["conflict"], froute["points"], froute["water"], 0.19, Color("#342929"), Color("#9c2f3b"))
 			for bx: Transform3D in froute["bridges"]:
 				(bridges_by_cat["conflict"] as Array[Transform3D]).append(bx)
 			_place_feud_barricades(froute, barricades)
@@ -872,7 +872,7 @@ func _build_layer1_ground(state: EvoTypes.WorldState, layer_b_cart_pairs: Dictio
 			var route := _sample_route_with_bridges(state, fl.from_hex_id, fl.to_hex_id, lat, 0.34, 0.34)
 			if not handled_trade_pairs.has(pair_k):
 				handled_trade_pairs[pair_k] = true
-				_append_road_strip(road_sts["economy"], route["points"], route["water"], 0.17, Color("#b8a68c"), Color("#c98a2e"))
+				_append_road_strip(road_sts["economy"], route["points"], route["water"], 0.17, Color("#a89880"), Color("#b87c28"))
 				for bx: Transform3D in route["bridges"]:
 					(bridges_by_cat["economy"] as Array[Transform3D]).append(bx)
 			if not skip_cart:
@@ -880,14 +880,14 @@ func _build_layer1_ground(state: EvoTypes.WorldState, layer_b_cart_pairs: Dictio
 		elif fl.flow_type in ["cooperate", "aid"]:
 			var lat := EvoWorldCoords.lane_offset(fl.from_hex_id, fl.to_hex_id, 1, 0.16)
 			var route := _sample_route_with_bridges(state, fl.from_hex_id, fl.to_hex_id, lat, 0.34, 0.34)
-			_append_road_strip(road_sts["diplomacy"], route["points"], route["water"], 0.15, Color("#8ec2b8"), Color("#2b9e8f"))
+			_append_road_strip(road_sts["diplomacy"], route["points"], route["water"], 0.15, Color("#7eb0a8"), Color("#21887c"))
 			for bx: Transform3D in route["bridges"]:
 				(bridges_by_cat["diplomacy"] as Array[Transform3D]).append(bx)
 			if not skip_cart:
 				_spawn_ground_cart(_ground_groups["diplomacy"], route["points"], "caravan", 0.26, 0.20)
 		elif fl.flow_type == "tribute" and not handled_vassal_pairs.has(pair_k):
 			var route := _sample_route_with_bridges(state, fl.from_hex_id, fl.to_hex_id, 0.0, 0.34, 0.34)
-			_append_road_strip(road_sts["economy"], route["points"], route["water"], 0.17, Color("#59526b"), Color("#c99d32"))
+			_append_road_strip(road_sts["economy"], route["points"], route["water"], 0.17, Color("#524b63"), Color("#b88e2c"))
 			for bx: Transform3D in route["bridges"]:
 				(bridges_by_cat["economy"] as Array[Transform3D]).append(bx)
 			if not skip_cart:
@@ -900,7 +900,7 @@ func _build_layer1_ground(state: EvoTypes.WorldState, layer_b_cart_pairs: Dictio
 		if ha == "" or hb == "" or ha == hb or not state.cells.has(ha) or not state.cells.has(hb):
 			continue
 		var droute := _sample_route_with_bridges(state, ha, hb, EvoWorldCoords.lane_offset(ha, hb, 1, 0.18), 0.34, 0.34)
-		_append_road_strip(road_sts["conflict"], droute["points"], droute["water"], 0.16, Color("#453b42"), Color("#944058"), true)
+		_append_road_strip(road_sts["conflict"], droute["points"], droute["water"], 0.16, Color("#40373e"), Color("#8c3b50"), true)
 		for bx: Transform3D in droute["bridges"]:
 			(bridges_by_cat["conflict"] as Array[Transform3D]).append(bx)
 		var ruin_spot := _pick_land_sample(droute, 0.5)
@@ -940,7 +940,7 @@ func _build_layer1_ground(state: EvoTypes.WorldState, layer_b_cart_pairs: Dictio
 		var parent_hex := _closest_urban_to_hex(state, owner, cell.id)
 		if parent_hex != cell.id and state.cells.has(parent_hex):
 			var farm_route := _sample_route_with_bridges(state, cell.id, parent_hex, 0.0, 0.22, 0.34)
-			_append_road_strip(road_sts["economy"], farm_route["points"], farm_route["water"], 0.10, Color("#8c6f4b"), Color("#a88b63"))
+			_append_road_strip(road_sts["economy"], farm_route["points"], farm_route["water"], 0.10, Color("#755d40"), Color("#917755"))
 			for bx: Transform3D in farm_route["bridges"]:
 				(bridges_by_cat["economy"] as Array[Transform3D]).append(bx)
 
@@ -1632,7 +1632,7 @@ func _attach_arc_kinetics(
 				for ti in range(2):
 					var tr_orb := MeshInstance3D.new()
 					tr_orb.mesh = EvoWorldMeshKit.get_orb_mesh()
-					tr_orb.material_override = _make_calm_fx_mat(Color("#f59e0b") if ti == 0 else Color("#d97706"), 0.78, 0.52 - float(ti) * 0.16, false)
+					tr_orb.material_override = _make_calm_fx_mat(Color("#f2ae2e") if ti == 0 else Color("#d97706"), 0.78, 0.52 - float(ti) * 0.16, false)
 					tr_orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					tr_orb.scale = Vector3.ONE * (0.68 - float(ti) * 0.18)
 					root.add_child(tr_orb)
@@ -1645,8 +1645,8 @@ func _attach_arc_kinetics(
 					"apex": 1.24 + float(ci) * 0.16,
 					"phase": float(ci) * 0.45 + 0.18
 				})
-			_add_impact_ring(root, rings, p1, Color("#dc2626"), 0.92, "shockwave")
-			_add_spark_burst(root, sparks, p1 + Vector3(0.0, 0.14, 0.0), Color("#f59e0b"), 5, 0.40)
+			_add_impact_ring(root, rings, p1, Color("#e64553"), 0.92, "shockwave")
+			_add_spark_burst(root, sparks, p1 + Vector3(0.0, 0.14, 0.0), Color("#f2ae2e"), 5, 0.40)
 
 		"ally_support":
 			var ally_mat := _make_tinted_unit_mat(actor_col.lightened(0.12), 0.14)
@@ -1736,7 +1736,7 @@ func _attach_arc_kinetics(
 		"break_pact", "proposal_rejected":
 			# 1 robed diplomatic herald (scale 1.65) marching out and recoiling back
 			var is_cb := bool(ev["casus_belli"]) if ev.has("casus_belli") else false
-			var rcol := Color("#ef4444") if (is_cb or ev_type == "break_pact") else Color("#94a3b8")
+			var rcol := Color("#e64553") if (is_cb or ev_type == "break_pact") else Color("#94a3b8")
 			var envoy := MeshInstance3D.new()
 			envoy.mesh = EvoWorldMeshKit.get_envoy_figure_mesh()
 			envoy.material_override = _make_tinted_unit_mat(actor_col.lerp(Color.WHITE, 0.55), 0.08)
@@ -2439,24 +2439,24 @@ static func _secondary_color(ev_type: String, base_col: Color, ev: Dictionary) -
 		"betrayal", "betray":
 			return Color("#d946ef")
 		"break_pact":
-			return Color("#ef4444")
+			return Color("#e64553")
 		"ally_support":
 			var role := str(ev["role"]) if ev.has("role") else "defend"
-			return Color("#f59e0b") if role == "flank" else Color("#60a5fa")
+			return Color("#f2ae2e") if role == "flank" else Color("#60a5fa")
 		"trade", "exchange":
 			return Color("#fde047")
 		"trade_blocked":
-			return Color("#ef4444")
+			return Color("#e64553")
 		"aid", "cooperate":
-			return Color("#facc15") if (ev.has("is_rescue") and bool(ev["is_rescue"])) else Color("#5eead4")
+			return Color("#f2ae2e") if (ev.has("is_rescue") and bool(ev["is_rescue"])) else Color("#12b8a6")
 		"pact", "accept_pact", "offer_pact":
-			return Color("#f59e0b")
+			return Color("#f2ae2e")
 		"walled_union", "offer_union", "union", "merge", "absorption":
 			return Color("#fde047")
 		"tribute", "pay_tribute", "demand_tribute", "vassal":
-			return Color("#a855f7") if ev_type != "vassal" else Color("#f59e0b")
+			return Color("#a855f7") if ev_type != "vassal" else Color("#f2ae2e")
 		"proposal_rejected":
-			return Color("#ef4444") if (ev.has("casus_belli") and bool(ev["casus_belli"])) else Color("#cbd5e1")
+			return Color("#e64553") if (ev.has("casus_belli") and bool(ev["casus_belli"])) else Color("#cbd5e1")
 		"symbiosis":
 			return Color("#a855f7")
 		"epidemic_spread", "epidemic":

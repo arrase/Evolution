@@ -4,16 +4,16 @@ render_mode blend_mix, depth_draw_always, cull_back, diffuse_burley, specular_sc
 uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 
-uniform vec4 shallow_color : source_color = vec4(0.145, 0.785, 0.760, 1.0); // luminous coastal turquoise
-uniform vec4 mid_color : source_color = vec4(0.052, 0.375, 0.575, 1.0);     // rich cerulean
-uniform vec4 deep_color : source_color = vec4(0.022, 0.130, 0.275, 1.0);    // deep sapphire ocean
-uniform vec4 foam_color : source_color = vec4(0.960, 0.990, 1.000, 1.0);
-uniform vec4 sky_reflect_color : source_color = vec4(0.58, 0.79, 0.92, 1.0);
+uniform vec4 shallow_color : source_color = vec4(0.175, 0.505, 0.520, 1.0); // calm coastal lagoon
+uniform vec4 mid_color : source_color = vec4(0.068, 0.255, 0.405, 1.0);     // muted cerulean
+uniform vec4 deep_color : source_color = vec4(0.028, 0.105, 0.215, 1.0);    // deep oceanic slate-blue
+uniform vec4 foam_color : source_color = vec4(0.820, 0.895, 0.925, 1.0);
+uniform vec4 sky_reflect_color : source_color = vec4(0.42, 0.60, 0.74, 1.0);
 
 uniform float wave_speed : hint_range(0.1, 3.0) = 0.85;
 uniform float wave_height : hint_range(0.0, 0.10) = 0.024;
-uniform float foam_depth_max : hint_range(0.1, 1.2) = 0.42;
-uniform float caustic_strength : hint_range(0.0, 1.0) = 0.36;
+uniform float foam_depth_max : hint_range(0.1, 1.2) = 0.30;
+uniform float caustic_strength : hint_range(0.0, 1.0) = 0.24;
 uniform float water_level_y = 0.0;
 
 varying vec3 v_world_pos;
@@ -143,16 +143,16 @@ void fragment() {
 	float foam_fine = perlin2(wp * 8.2 - vec2(t * 0.35, t * 0.25));
 	// Crisp contact rim hugging every coastline hex
 	float contact_edge = 1.0 - smoothstep(0.012, 0.085 + foam_noise * 0.065, depth_eff);
-	// Animated lapping wave bands inside depth < foam_depth_max (0.42)
+	// Animated lapping wave bands inside depth < foam_depth_max
 	float shore_zone = 1.0 - smoothstep(0.05, foam_depth_max, depth_eff);
 	float lap_wave = sin(depth_eff * 28.0 - t * 2.6 + foam_noise * 5.4);
 	float lap_foam = smoothstep(0.46, 0.82, lap_wave) * shore_zone * smoothstep(0.32, 0.68, foam_noise * 0.68 + foam_fine * 0.32);
-	float foam_mask = clamp(max(contact_edge * 0.94, lap_foam * 0.84), 0.0, 1.0);
+	float foam_mask = clamp(max(contact_edge * 0.78, lap_foam * 0.58), 0.0, 1.0);
 
 	// 7. Fresnel sky reflection + energy-conserving seabed transmission (no double-lighting)
 	float fresnel = pow(1.0 - clamp(dot(view_norm, VIEW), 0.0, 1.0), 4.2);
-	float seabed_transmit = exp(-depth_eff * 2.65) * 0.62 * (1.0 - foam_mask) * (1.0 - fresnel * 0.55);
-	vec3 transmitted_seabed = (seabed_col * mix(vec3(1.0), shallow_color.rgb * 1.22, 0.45) + vec3(0.45, 0.90, 0.94) * caustics) * seabed_transmit;
+	float seabed_transmit = exp(-depth_eff * 2.65) * 0.48 * (1.0 - foam_mask) * (1.0 - fresnel * 0.55);
+	vec3 transmitted_seabed = (seabed_col * mix(vec3(1.0), shallow_color.rgb * 1.22, 0.45) + vec3(0.35, 0.72, 0.76) * caustics) * seabed_transmit;
 
 	vec3 surface_albedo = mix(water_body, sky_reflect_color.rgb, fresnel * 0.30);
 	surface_albedo *= (1.0 - seabed_transmit * 0.85);

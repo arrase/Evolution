@@ -432,7 +432,7 @@ func _create_entry_card(entry: EvoTypes.ChronicleEntry) -> Control:
 	# Row 4: Italic AI-thought / envoy quote callout
 	if entry.reason != "" and entry.reason != entry.causal_explanation:
 		var quote_panel := PanelContainer.new()
-		quote_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(10, 6, EvoUiStyle.RADIUS_SM, EvoUiStyle.ACCENT_BRASS))
+		quote_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_quote_panel())
 		vbox.add_child(quote_panel)
 
 		var reason_lbl := Label.new()
@@ -440,7 +440,7 @@ func _create_entry_card(entry: EvoTypes.ChronicleEntry) -> Control:
 		reason_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		reason_lbl.add_theme_font_override("font", _get_italic_font())
 		reason_lbl.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_SM)
-		reason_lbl.add_theme_color_override("font_color", EvoUiStyle.ACCENT_GOLD_BRIGHT)
+		reason_lbl.add_theme_color_override("font_color", EvoUiStyle.TEXT_MESSAGE_WARM)
 		quote_panel.add_child(reason_lbl)
 
 	return card

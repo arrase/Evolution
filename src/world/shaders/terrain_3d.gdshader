@@ -108,7 +108,7 @@ void fragment() {
 	float biome_tex_weight = (1.0 - lens_blend * 0.72) * (1.0 - cliff_mask);
 	if (is_seabed > 0.5) {
 		float shelf_t = smoothstep(-0.82, -0.06, v_world_pos.y);
-		vec3 sand_bed = vec3(0.56, 0.45, 0.22);
+		vec3 sand_bed = vec3(0.36, 0.31, 0.19);
 		vec3 deep_bed = vec3(0.008, 0.036, 0.088);
 		top_col = mix(deep_bed, sand_bed, shelf_t);
 		float seabed_ripples = sin(wp.x * 5.2 + wp.y * 3.1 + n_mid * 4.2) * 0.5 + 0.5;
@@ -117,25 +117,25 @@ void fragment() {
 	} else if (biome_idx == 0) {
 		// tropical_forest: rich dappled emerald canopy floor & mossy speckles
 		float moss = smoothstep(0.32, 0.78, n_mid * 0.62 + n_fine * 0.38);
-		top_col = mix(top_col * vec3(0.82, 0.92, 0.84), top_col * vec3(1.16, 1.16, 0.90), moss * biome_tex_weight);
+		top_col = mix(top_col * vec3(0.86, 0.93, 0.88), top_col * vec3(1.08, 1.09, 0.96), moss * biome_tex_weight);
 		roughness = 0.88;
 	} else if (biome_idx == 1) {
 		// savanna: warm wind-swept golden-olive grass tufts
 		float grass_wave = fbm3(vec2(wp.x * 2.2, wp.y * 1.1) + vec2(n_macro * 1.4, 0.0));
-		top_col = mix(top_col * vec3(0.88, 0.86, 0.78), top_col * vec3(1.18, 1.12, 0.88), smoothstep(0.30, 0.74, grass_wave) * biome_tex_weight);
+		top_col = mix(top_col * vec3(0.88, 0.87, 0.80), top_col * vec3(1.10, 1.07, 0.92), smoothstep(0.30, 0.74, grass_wave) * biome_tex_weight);
 		roughness = 0.86;
 	} else if (biome_idx == 2) {
 		// arid_steppe: sculpted wind-blown desert sand ripples
 		float dune_phase = dot(wp, vec2(0.84, 0.54)) * 13.5 + n_mid * 4.4;
 		float ripple = sin(dune_phase) * 0.5 + 0.5;
-		vec3 ripple_tint = mix(vec3(0.82, 0.73, 0.64), vec3(1.16, 1.09, 0.94), ripple);
+		vec3 ripple_tint = mix(vec3(0.86, 0.78, 0.69), vec3(1.10, 1.04, 0.92), ripple);
 		top_col = mix(top_col, top_col * ripple_tint, 0.78 * biome_tex_weight);
 		top_col *= mix(0.94, 1.06, n_fine);
 		roughness = 0.82;
 	} else if (biome_idx == 3) {
 		// tundra: windswept frost-slate with crystalline snow drifts
 		float frost_drift = smoothstep(0.44, 0.76, fbm3(vec2(wp.x * 1.4, wp.y * 2.4)));
-		vec3 snow_lin = vec3(0.72, 0.80, 0.88);
+		vec3 snow_lin = vec3(0.56, 0.63, 0.70);
 		top_col = mix(top_col, snow_lin, frost_drift * 0.45 * biome_tex_weight);
 		roughness = mix(0.84, 0.46, frost_drift * biome_tex_weight);
 	} else if (biome_idx == 4) {
@@ -144,12 +144,12 @@ void fragment() {
 		top_col *= mix(1.0, granite, biome_tex_weight);
 		float elev_snow = smoothstep(snow_line_y + 0.06, snow_line_y + 0.36, v_world_pos.y + (n_mid - 0.5) * 0.32);
 		float snow_mask = elev_snow * smoothstep(0.72, 0.94, w_norm.y) * (1.0 - lens_blend * 0.72);
-		top_col = mix(top_col, vec3(0.80, 0.86, 0.93), snow_mask * 0.75);
+		top_col = mix(top_col, vec3(0.66, 0.72, 0.79), snow_mask * 0.68);
 		roughness = mix(0.88, 0.48, snow_mask);
 	} else if (biome_idx == 5) {
 		// coastal_shallows: turquoise-emerald marsh/shoal patches + sandy tidal bars
 		float sandbar = smoothstep(0.45, 0.76, n_mid);
-		vec3 warm_sand = vec3(0.64, 0.51, 0.25);
+		vec3 warm_sand = vec3(0.46, 0.38, 0.22);
 		top_col = mix(top_col, warm_sand, sandbar * 0.36 * biome_tex_weight);
 		roughness = mix(0.55, 0.85, sandbar);
 	}
@@ -172,15 +172,15 @@ void fragment() {
 			vec2 f_dir = vec2(cos(angle), sin(angle));
 			float furrow_wave = sin(dot(v_local_xz, f_dir) * 34.0 + n_fine * 0.6);
 			float ridge = furrow_wave * 0.5 + 0.5;
-			vec3 soil_col = vec3(0.175, 0.095, 0.036);
-			vec3 wheat_col = vec3(0.66, 0.47, 0.13);
+			vec3 soil_col = vec3(0.11, 0.062, 0.026);
+			vec3 wheat_col = vec3(0.48, 0.36, 0.14);
 			vec3 crop_col = mix(soil_col, wheat_col, smoothstep(0.18, 0.82, ridge));
 			float crop_w = interior * (1.0 - lens_blend * 0.72);
 			top_col = mix(top_col, crop_col, crop_w * 0.68);
 			top_col *= mix(1.0, mix(0.88, 1.08, ridge), interior * lens_blend * 0.45);
 		} else if (land_use >= 0.75) {
 			// Pasture: lush manicured meadow with gentle clover speckles
-			vec3 meadow_col = vec3(0.17, 0.44, 0.14) * mix(0.92, 1.10, n_fine);
+			vec3 meadow_col = vec3(0.18, 0.33, 0.17) * mix(0.92, 1.10, n_fine);
 			top_col = mix(top_col, meadow_col, interior * 0.46 * (1.0 - lens_blend * 0.72));
 		}
 	}
@@ -195,7 +195,7 @@ void fragment() {
 
 	// 6. Coastal warm beach sand on water-bordering land rims
 	if (is_seabed < 0.5 && sand_mask > 0.01) {
-		vec3 beach_sand = vec3(0.74, 0.59, 0.31) * mix(0.94, 1.06, n_fine);
+		vec3 beach_sand = vec3(0.52, 0.43, 0.27) * mix(0.94, 1.06, n_fine);
 		float shore_sand = clamp(sand_mask * (0.55 + 0.45 * bevel_mask), 0.0, 1.0) * (1.0 - lens_blend * 0.65);
 		top_col = mix(top_col, beach_sand, shore_sand * 0.76);
 	}
@@ -214,7 +214,7 @@ void fragment() {
 	// Softly harmonize cliff with coastal sand near water edge
 	if (sand_mask > 0.05 && v_world_pos.y < water_level_y + 0.28) {
 		float low_sand = smoothstep(water_level_y + 0.28, water_level_y - 0.08, v_world_pos.y) * sand_mask;
-		cliff_col = mix(cliff_col, vec3(0.58, 0.45, 0.23), low_sand * 0.56);
+		cliff_col = mix(cliff_col, vec3(0.44, 0.35, 0.20), low_sand * 0.56);
 	}
 	// Subtle lens hint on cliffs so political/heatmap maps feel cohesive without losing rock strata
 	cliff_col = mix(cliff_col, base_col * 0.55, lens_blend * 0.16);
@@ -223,8 +223,8 @@ void fragment() {
 	vec3 final_col = mix(top_col, cliff_col, cliff_mask);
 
 	// 8. Tactile ceramic/wood diorama bevel highlight & groove AO
-	float groove_ao = 1.0 - smoothstep(0.86, 1.00, hex_radial) * 0.14 * (1.0 - cliff_mask);
-	float bevel_catch = bevel_mask * (1.0 - cliff_mask) * 0.07;
+	float groove_ao = 1.0 - smoothstep(0.86, 1.00, hex_radial) * 0.21 * (1.0 - cliff_mask);
+	float bevel_catch = bevel_mask * (1.0 - cliff_mask) * 0.05;
 	final_col = final_col * groove_ao + vec3(bevel_catch) * final_col;
 
 	// 9. Wet shoreline darkening & sheen right around water_level_y

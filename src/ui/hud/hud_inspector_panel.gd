@@ -1486,7 +1486,7 @@ func _refresh_relations(d: EvoTypes.Deme) -> void:
 		if bool(item["is_besieging"]):
 			pills_data.append({"text": "%s %dt" % [EvoI18n.t(_lang, "badge.under_siege"), d.under_siege_turns], "color": EvoUiStyle.STATUS_DANGER})
 		if int(item["pact_turns"]) > 0:
-			pills_data.append({"text": "%s %dt" % [EvoI18n.t(_lang, "badge.pact"), int(item["pact_turns"])], "color": Color("#10B981")})
+			pills_data.append({"text": "%s %dt" % [EvoI18n.t(_lang, "badge.pact"), int(item["pact_turns"])], "color": EvoUiStyle.get_interaction_color("pact")})
 		if int(item["feud_turns"]) > 0:
 			pills_data.append({"text": "%s %dt" % [EvoI18n.t(_lang, "badge.feud"), int(item["feud_turns"])], "color": EvoUiStyle.STATUS_DANGER})
 		if str(item["vassal_of"]) != "" and int(item["vassal_turns"]) > 0:
