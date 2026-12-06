@@ -261,6 +261,10 @@ static func _test_strategy_duel_and_forge(r) -> void:
 	main.quit_on_close_enabled = false
 	r.root.add_child(main)
 	if main.camera == null:
+		main.get_node("WorldRenderer")._ready()
+		main.get_node("CameraController")._ready()
+		main.get_node("HudLayer/WorldLabelsOverlay")._ready()
+		main.get_node("HudLayer/MainHud")._ready()
 		main._ready()
 	main.hud._set_startup_blocked(false)
 
@@ -284,6 +288,7 @@ static func _test_strategy_duel_and_forge(r) -> void:
 	lab.name_edit.text = "Duelist Doctrine"
 	lab.doctrine_edit.text = "Strike swiftly and claim high ground."
 	lab._save_current_item()
+	lab.close_modal()
 	r._assert(main.world_state.strategies_catalog.has("strat-custom-duelist"), "Saving custom strategy in Lab Modal adds it to strategies_catalog")
 	r._assert((main.world_state.strategies_catalog["strat-custom-duelist"] as EvoTypes.StrategyDef).doctrine == "Strike swiftly and claim high ground.", "Saving custom strategy in Lab Modal persists doctrine text")
 

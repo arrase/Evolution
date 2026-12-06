@@ -3,13 +3,25 @@ extends RefCounted
 
 
 static func run(r) -> void:
-	_test_main_scene_and_ui_integration(r)
-	_test_multi_hex_hud_inspector_and_renderer(r)
-	_test_bugfix_regressions(r)
-	_test_turn_events_and_world_stats(r)
-	_test_ux_clarity_stats_lens_and_fx(r)
-	_test_phases_1_2_3_improvements(r)
-	_test_wave2_storytelling_and_pooled_hud(r)
+	_test_wave1_engine_telemetry_and_i18n(r)
+	_test_3d_world_pipeline(r)
+	_test_obsidian_atlas_hud_and_modals(r)
+	_test_domain_regressions_and_stats(r)
+
+
+static func _boot_main_scene(r) -> EvoMainController:
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	r._assert(packed != null, "res://scenes/main.tscn loads as PackedScene")
+	var main: EvoMainController = packed.instantiate() as EvoMainController
+	main.quit_on_close_enabled = false
+	r.root.add_child(main)
+	if main.camera == null:
+		main.get_node("WorldRenderer")._ready()
+		main.get_node("CameraController")._ready()
+		main.get_node("HudLayer/WorldLabelsOverlay")._ready()
+		main.get_node("HudLayer/MainHud")._ready()
+		main._ready()
+	return main
 
 
 static func _collect_label_texts(node: Node, out: Array[String]) -> void:
@@ -19,396 +31,660 @@ static func _collect_label_texts(node: Node, out: Array[String]) -> void:
 		_collect_label_texts(child, out)
 
 
-static func _test_main_scene_and_ui_integration(r) -> void:
-	print("-- Testing Main Scene, WorldRenderer & UI Integration --")
-	var packed: PackedScene = load("res://scenes/main.tscn")
-	r._assert(packed != null, "res://scenes/main.tscn loads as PackedScene")
-	var main: EvoMainController = packed.instantiate() as EvoMainController
-	main.quit_on_close_enabled = false
-	r.root.add_child(main)
-	if main.camera == null:
-		main._ready()
-
-	r._assert(main.camera != null, "main.camera exists and is configured")
-	r._assert(main.world_renderer != null, "main.world_renderer exists and is configured")
-	r._assert(main.hud != null, "main.hud exists and is configured")
-	r._assert(main.world_state != null, "main.world_state initialized on startup")
-
-	# Verify all pixel-art PNG files in res://assets/sprites/ and ImageTexture generation
-	EvoPixelArtGen.ensure_all_assets()
-	var total_sprites: int = 0
-	for s_name in EvoPixelArtGen.TERRAIN_SPRITES:
-		var path := "res://assets/sprites/terrain/%s.png" % s_name
-		r._assert(FileAccess.file_exists(ProjectSettings.globalize_path(path)), "Terrain PNG exists: %s" % path)
-		var tex := EvoPixelArtGen.get_texture(s_name)
-		r._assert(tex != null and tex.get_width() > 0, "Valid ImageTexture for %s" % s_name)
-		total_sprites += 1
-	for s_name in EvoPixelArtGen.VILLAGE_SPRITES:
-		var path := "res://assets/sprites/villages/%s.png" % s_name
-		r._assert(FileAccess.file_exists(ProjectSettings.globalize_path(path)), "Village PNG exists: %s" % path)
-		var tex := EvoPixelArtGen.get_texture(s_name)
-		r._assert(tex != null and tex.get_width() > 0, "Valid ImageTexture for %s" % s_name)
-		total_sprites += 1
-	for s_name in EvoPixelArtGen.UI_SPRITES:
-		var path := "res://assets/sprites/ui/%s.png" % s_name
-		r._assert(FileAccess.file_exists(ProjectSettings.globalize_path(path)), "UI PNG exists: %s" % path)
-		var tex := EvoPixelArtGen.get_texture(s_name)
-		r._assert(tex != null and tex.get_width() > 0, "Valid ImageTexture for %s" % s_name)
-		total_sprites += 1
-	var expected_sprites := EvoPixelArtGen.TERRAIN_SPRITES.size() + EvoPixelArtGen.VILLAGE_SPRITES.size() + EvoPixelArtGen.UI_SPRITES.size()
-	r._assert(total_sprites == expected_sprites and total_sprites >= 60, "All %d pixel-art sprites verified" % total_sprites)
-
-	# Verify Dual Cognitive Engine (default chat_json single pinned model, systemone_batched, opt-in dual_model_duel) & Settings Persistence
-	EvoUserSettings.config_path_override = ""
-	r._assert(EvoUserSettings.get_config_dir().ends_with("/.config/Evolution"), "Default config dir points to ~/.config/Evolution")
-	EvoUserSettings.config_path_override = r._suite_cfg_path
-	r._assert(EvoUserSettings.cognitive_mode == EvoUserSettings.MODE_CHAT_JSON and not EvoUserSettings.dual_model_duel, "Default cognitive engine uses chat_json single-pinned model")
-	r._assert(EvoDecisionModel.resolve_model_for_slot("A") == EvoUserSettings.DEFAULT_PRIMARY_MODEL, "Slot A defaults to single pinned chat model gemma4:e4b-it-qat")
-	r._assert(EvoDecisionModel.resolve_model_for_slot("B") == EvoUserSettings.DEFAULT_PRIMARY_MODEL, "Slot B shares single pinned model by default (0 VRAM swaps)")
-	var ollama_status := EvoDecisionModel.check_ollama_status()
-	r._assert(ollama_status.has("primary_tag") and ollama_status["primary_tag"] == EvoUserSettings.DEFAULT_PRIMARY_MODEL, "Ollama status reports primary pinned model gemma4:e4b-it-qat")
-	r._assert(ollama_status.has("cognitive_mode") and ollama_status["cognitive_mode"] == EvoUserSettings.MODE_CHAT_JSON, "Ollama status reports active chat_json cognitive mode")
-
-	r._assert(main.hud._primary_model_lbl.text == "Modelo Único Fijo:" and not main.hud._secondary_row.visible, "HUD settings popup displays Single Pinned Model label in ES and hides secondary row by default")
-	main._on_language_changed("en")
-	r._assert(main.hud._primary_model_lbl.text == "Single Pinned Model:" and not main.hud._secondary_row.visible, "HUD settings popup displays Single Pinned Model label in EN")
-	main._on_language_changed("es")
-
-	# Verify systemone_batched mode routes to systemone_model (tev1:4b)
-	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_SYSTEMONE_BATCHED
-	r._assert(EvoDecisionModel.resolve_model_for_slot("A") == EvoUserSettings.DEFAULT_SYSTEMONE_MODEL and EvoDecisionModel.resolve_model_for_slot("B") == EvoUserSettings.DEFAULT_SYSTEMONE_MODEL, "systemone_batched mode routes all slots to single pinned tev1:4b")
-	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_CHAT_JSON
-
-	var mock_tags := [
-		{"name": "d3:4b", "capabilities": ["decision", "vision"]},
-		{"name": "tev1:4b", "capabilities": ["decision"]},
-		{"name": "embeddinggemma:latest", "capabilities": ["embedding"]}
-	]
-	var filtered_dec := EvoOllamaClient.filter_decision_models_from_tags(mock_tags)
-	r._assert(filtered_dec.size() == 2 and filtered_dec.has("d3:4b") and filtered_dec.has("tev1:4b"), "filter_decision_models_from_tags returns only models with 'decision' capability")
-
-	# Verify opt-in Dual-Model Duel & Settings JSON round-trip
-	var test_cfg_path := ProjectSettings.globalize_path("user://test_evolution_settings.json")
-	EvoUserSettings.config_path_override = test_cfg_path
-	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_CHAT_JSON
-	EvoUserSettings.primary_model = "custom-dec-a:4b"
-	EvoUserSettings.secondary_model = "custom-dec-b:4b"
-	EvoUserSettings.dual_model_duel = true
-	EvoUserSettings.save_settings()
-	r._assert(FileAccess.file_exists(test_cfg_path), "Settings file saved on change")
-	EvoUserSettings.primary_model = EvoUserSettings.DEFAULT_PRIMARY_MODEL
-	EvoUserSettings.secondary_model = EvoUserSettings.DEFAULT_SECONDARY_MODEL
-	EvoUserSettings.dual_model_duel = false
-	EvoUserSettings.load_settings()
-	r._assert(EvoUserSettings.primary_model == "custom-dec-a:4b" and EvoUserSettings.secondary_model == "custom-dec-b:4b" and EvoUserSettings.dual_model_duel, "Settings round-trip loads Strategy A/B models and dual_model_duel flag")
-	main.hud._apply_decision_models_update()
-	r._assert(main.hud._primary_model_lbl.text == "Modelo Estrategia A:" and main.hud._secondary_model_lbl.text == "Modelo Estrategia B:" and main.hud._secondary_row.visible, "Enabling dual_model_duel reveals Strategy A/B model selectors in ES")
-	main._on_language_changed("en")
-	r._assert(main.hud._primary_model_lbl.text == "Strategy A Model:" and main.hud._secondary_model_lbl.text == "Strategy B Model:", "Enabling dual_model_duel displays Strategy A/B model labels in EN")
-	main._on_language_changed("es")
-	r._assert("custom-dec-a:4b" in main.hud._models_diag_lbl.text and "custom-dec-b:4b" in main.hud._models_diag_lbl.text, "HUD diagnostic card updates dynamically with Strategy A and B models in duel mode")
-	r._assert("custom-dec-a:4b" in main.hud._settings_btn.tooltip_text and "custom-dec-b:4b" in main.hud._settings_btn.tooltip_text, "Settings button tooltip updates dynamically when models change")
-	r._assert("custom-dec-a:4b" in main.hud.strategy_a_option.tooltip_text and "custom-dec-b:4b" in main.hud.strategy_b_option.tooltip_text, "Top-bar Strategy A / B selector tooltips display assigned Ollama models")
-	var quit_signals: Array[int] = [0]
-	main.hud.quit_requested.connect(func() -> void: quit_signals[0] += 1)
-
-	# Verify Ollama Offline blocking popup prevents starting the game and closes app when dismissed
-	EvoHudBannersToasts.show_ollama_offline_popup(main.hud)
-	r._assert(main.hud._missing_models_modal.visible and main.hud._ollama_startup_blocked, "Ollama offline popup is visible and blocks startup")
-	r._assert(main.hud._play_btn.disabled and main.hud._step_btn.disabled, "Play and Step buttons are disabled when Ollama is offline")
-	r._assert(not main.hud._missing_models_download_btn.visible, "Download button is hidden when Ollama is offline")
-	var blocked_gen := main.world_state.generation
-	main.hud._on_play_pressed()
-	main.step_generation()
-	r._assert(not main.is_playing and main.world_state.generation == blocked_gen, "Game cannot start or advance generation while Ollama is offline")
-	main.hud._on_missing_models_skip_pressed()
-	r._assert(not main.hud._missing_models_modal.visible and quit_signals[0] == 1, "Closing Ollama offline popup emits quit_requested to close the application")
-
-	# Verify Missing Models popup also blocks startup and closes app if dismissed without downloading
-	EvoHudBannersToasts.show_missing_models_popup(main.hud, ["missing-dec:4b"])
-	r._assert(main.hud._missing_models_modal.visible and "missing-dec:4b" in main.hud._missing_models_desc_lbl.text, "Missing models popup displays missing model tags at startup")
-	r._assert(main.hud._ollama_startup_blocked and main.hud._play_btn.disabled and main.hud._step_btn.disabled, "Missing models popup blocks game startup until downloaded")
-	main.hud._on_missing_models_skip_pressed()
-	r._assert(not main.hud._missing_models_modal.visible and quit_signals[0] == 2, "Closing missing models popup emits quit_requested")
-
-	# Unblock startup for subsequent UI interaction tests
-	main.hud._set_startup_blocked(false)
-	DirAccess.remove_absolute(test_cfg_path)
-	EvoUserSettings.config_path_override = r._suite_cfg_path
-	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_CHAT_JSON
-	EvoUserSettings.primary_model = EvoUserSettings.DEFAULT_PRIMARY_MODEL
-	EvoUserSettings.systemone_model = EvoUserSettings.DEFAULT_SYSTEMONE_MODEL
-	EvoUserSettings.secondary_model = EvoUserSettings.DEFAULT_SECONDARY_MODEL
-	EvoUserSettings.dual_model_duel = false
-	main.hud._apply_decision_models_update()
-
-	# Advance generations via main.step_generation()
-	var gen_before := main.world_state.generation
-	EvoOllamaClient.clear_cache()
-	main.step_generation()
-	EvoOllamaClient.clear_cache()
-	main.step_generation()
-	r._assert(main.world_state.generation == gen_before + 2, "main.step_generation() advances world_state generation")
-	r._assert(main.world_renderer.world_state == main.world_state, "world_renderer tracks updated world_state")
-
-	# Preset switching
-	main.load_preset("preset-darwin-archipelago")
-	r._assert(main.world_state.preset_id == "preset-darwin-archipelago", "Switched to preset-darwin-archipelago")
-	r._assert(main.world_state.cells.size() == 91, "Darwin preset has 91 cells in main")
-	EvoOllamaClient.clear_cache()
-	main.step_generation()
-
-	main.load_preset("preset-finite-island")
-	r._assert(main.world_state.preset_id == "preset-finite-island", "Switched to preset-finite-island")
-	r._assert(main.world_state.cells.size() == 91, "Finite Island preset has 91 cells in main")
-	EvoOllamaClient.clear_cache()
-	main.step_generation()
-
-	# Language switching
-	main._on_language_changed("en")
-	r._assert(main.lang == "en", "Language switched to en")
-	main._on_language_changed("es")
-	r._assert(main.lang == "es", "Language switched back to es")
-
-	# Map lenses switching
-	for lens_id in ["food", "health", "diplomacy", "territory", "biome"]:
-		main.hud._on_lens_pressed(lens_id)
-		r._assert(main.world_renderer.active_lens == lens_id, "Lens switched to %s" % lens_id)
-
-	# Modals opening and closing
-	main.hud.open_notebook_modal()
-	r._assert(main.hud.notebook_modal.visible, "Notebook modal opens cleanly")
-	main.hud.notebook_modal.close_modal()
-	r._assert(not main.hud.notebook_modal.visible, "Notebook modal closes cleanly")
-
-	main.hud.open_tree_modal()
-	r._assert(main.hud.tree_modal.visible, "Tree modal opens cleanly")
-	main.hud.tree_modal.close_modal()
-	r._assert(not main.hud.tree_modal.visible, "Tree modal closes cleanly")
-
-	main.hud.open_lab_modal()
-	r._assert(main.hud.lab_modal.visible, "Lab modal opens cleanly")
-	main.hud.lab_modal.close_modal()
-	r._assert(not main.hud.lab_modal.visible, "Lab modal closes cleanly")
-
-	# Environmental tools via HUD and MainController
-	main.world_state.selective_pressure_points = 100
-	main.hud._on_tool_button_pressed("set_biome")
-	main.hud._on_sub_mode_selected("tundra")
-	main._on_world_hex_clicked("0,0", MOUSE_BUTTON_LEFT)
-	r._assert((main.world_state.cells["0,0"] as EvoTypes.HexCell).biome == "tundra", "Environmental tool set_biome applied via main controller")
-
-	main.hud._on_tool_button_pressed("adjust_altitude")
-	main.hud._on_sub_mode_selected("raise")
-	var alt_before := (main.world_state.cells["0,0"] as EvoTypes.HexCell).altitude
-	main._on_world_hex_clicked("0,0", MOUSE_BUTTON_LEFT)
-	r._assert((main.world_state.cells["0,0"] as EvoTypes.HexCell).altitude > alt_before, "Environmental tool adjust_altitude applied via main controller")
-
-	main.hud._on_tool_button_pressed("adjust_carrying_capacity")
-	main.hud._on_sub_mode_selected("enrich")
-	main._on_world_hex_clicked("0,0", MOUSE_BUTTON_LEFT)
-
-	var sea_before := main.world_state.sea_level
-	main._on_sea_level_change_requested(0.05)
-	r._assert(is_equal_approx(main.world_state.sea_level, sea_before + 0.05), "Sea level tool applied via main controller")
-
-	# Verify Expanded Hex Size (>= 220.0), >= 2x Village/Villager Scales & Lifecycle Anti-Overlap
-	r._assert(HexMath.HEX_SIZE >= 220.0, "HexMath.HEX_SIZE expanded to >= 220.0 (is %.1f)" % HexMath.HEX_SIZE)
-	var b_layout := main.world_renderer._get_village_building_layout(2, true, 2, "cooperate")
-	r._assert(b_layout.size() >= 3 and float(b_layout[0]["scale"]) >= 2.0, "Village building scale is >= 2.0x baseline")
-	main.load_preset("preset-rift-savanna")
-	main.world_renderer._rebuild()
-	var moving_props := main.world_renderer._collect_moving_props()
-	r._assert(not moving_props.is_empty() and moving_props[0].rect.size.y >= 28.0, "Inhabitant/campfire moving props are >= 2x baseline size")
-
-	# Verify disused_connections lifecycle aging and HUD inspector zero-information-loss
-	var life_state := EvoCatalog.create_preset_world("preset-finite-island", "es")
-	var ld1: EvoTypes.Deme = life_state.demes["deme-island-1"]
-	var ld2: EvoTypes.Deme = life_state.demes["deme-island-2"]
-	(life_state.cells[ld1.hex_id] as EvoTypes.HexCell).deme_ids.erase(ld1.id)
-	(life_state.cells[ld2.hex_id] as EvoTypes.HexCell).deme_ids.erase(ld2.id)
-	ld1.hex_id = "0,0"
-	ld1.urban_hex_ids = ["0,0"]
-	ld2.hex_id = "1,0"
-	ld2.urban_hex_ids = ["1,0"]
-	(life_state.cells["0,0"] as EvoTypes.HexCell).deme_ids.assign([ld1.id])
-	(life_state.cells["1,0"] as EvoTypes.HexCell).deme_ids.assign([ld2.id])
-	var coop_fl := EvoTypes.HexEdgeFlow.new()
-	coop_fl.from_hex_id = "0,0"
-	coop_fl.to_hex_id = "1,0"
-	coop_fl.flow_type = "cooperate"
-	coop_fl.from_deme_id = "deme-island-1"
-	coop_fl.to_deme_id = "deme-island-2"
-	life_state.active_flows.append(coop_fl)
-	EvoEnvPhase.run_environmental_phase(life_state, "es")
-	r._assert(life_state.disused_connections.size() == 1 and int(life_state.disused_connections[0].get("age", -1)) == 0, "Active friendly flow recorded into disused_connections with age 0")
-	ld1.chosen_action = EvoActionMenu.option("raid", ld2.id)
-	ld2.domestic_action = "forage"
-	ld2.chosen_action = EvoActionMenu.option("none")
-	EvoBiophysPhase.run_biophysical_phase(life_state, "es")
-	r._assert(life_state.disused_connections.size() == 1 and int(life_state.disused_connections[0].get("age", 0)) == 1, "Severed friendly flow ages to 1 in biophys_phase")
-	main.hud.set_world_state(life_state)
-	var rel_lines := main.hud._build_deme_relations_lines(ld1)
-	r._assert(rel_lines.size() >= 1, "HUD inspector preserves active/severed inter-hex relations without information loss")
-
-	# Verify Right Inspector Village Selector & Cycling
-	r._assert(main.hud._village_selector_opt != null and main.hud._village_selector_opt.item_count == life_state.demes.size(), "Right Inspector village selector populated with all demes")
-	var prev_sel_deme := main.hud._selected_deme_id
-	main.hud._on_village_cycle_pressed(1)
-	r._assert(main.hud._selected_deme_id != prev_sel_deme, "Right Inspector village cycle button advances selected village")
-
-	# Verify clicking an empty hex in inspect mode clears selected deme and switches inspector tab to habitat
-	main.load_preset("preset-rift-savanna")
-	main.hud._on_tool_button_pressed("inspect")
-	var empty_hex_id := ""
-	for hid in main.world_state.cells.keys():
-		if (main.world_state.cells[hid] as EvoTypes.HexCell).deme_ids.is_empty():
-			empty_hex_id = str(hid)
-			break
-	main._on_world_hex_clicked(empty_hex_id, MOUSE_BUTTON_LEFT)
-	r._assert(main.world_renderer.selected_deme_id == "" and main.hud._selected_deme_id == "" and main.hud._inspector_tab == "habitat", "Clicking empty hex in inspect mode clears selected deme and switches inspector tab to habitat")
-
-	main.free()
-
-
-static func _test_multi_hex_hud_inspector_and_renderer(r) -> void:
-	print("-- Testing Rural Defense Posture UI, Multi-District Inspector & Multi-Hex Renderer --")
-	# 1. Rural defense posture formatting in ES & EN
-	for p_case in [
-		["open_harvest", "Cosecha abierta", "Open harvest"],
-		["patrol_fields", "Patrullando cultivos", "Patrolling fields"],
-		["mobilized_garrison", "Guarnición movilizada", "Mobilized garrison"]
-	]:
-		var lbl_es := EvoUiStyle.get_defense_posture_label(p_case[0], "es")
-		var lbl_en := EvoUiStyle.get_defense_posture_label(p_case[0], "en")
-		r._assert(lbl_es.contains(p_case[1]) and lbl_en.contains(p_case[2]), "EvoUiStyle.get_defense_posture_label formats '%s' in ES & EN" % p_case[0])
-
-	# 2. Construct multi-hex walled city properly and test HUD inspector + 2.5D WorldRenderer
-	var packed: PackedScene = load("res://scenes/main.tscn")
-	var main: EvoMainController = packed.instantiate() as EvoMainController
-	main.quit_on_close_enabled = false
-	r.root.add_child(main)
-	if main.camera == null:
-		main._ready()
-	main.hud._set_startup_blocked(false)
-	main._on_language_changed("en")
-
-	var state := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-cooperation", "strat-war")
+static func _reset_savanna_board(state: EvoTypes.WorldState) -> void:
 	for cid in state.cells.keys():
 		var c: EvoTypes.HexCell = state.cells[cid]
 		c.deme_ids.clear()
 		c.owner_deme_id = ""
 		c.land_use = "wild"
-	var city: EvoTypes.Deme = state.demes["deme-rift-west"]
-	var rival: EvoTypes.Deme = state.demes["deme-rift-east"]
-	city.hex_id = "0,0"
-	city.urban_hex_ids = ["0,0", "1,0"]
-	city.population = 310
-	city.defense_tier = 2
-	city.defense_posture = "patrol_fields"
-	for hid in city.urban_hex_ids:
-		var uc: EvoTypes.HexCell = state.cells[hid]
-		uc.biome = "savanna"
-		uc.altitude = 0.45
-		uc.land_use = "urban"
-		uc.deme_ids.assign([city.id])
-	rival.hex_id = "0,3"
-	rival.urban_hex_ids = ["0,3"]
-	(state.cells["0,3"] as EvoTypes.HexCell).biome = "savanna"
-	(state.cells["0,3"] as EvoTypes.HexCell).altitude = 0.45
-	(state.cells["0,3"] as EvoTypes.HexCell).deme_ids.assign([rival.id])
+		c.has_ruins = false
+		c.ruin_turns = 0
 
-	main.world_state = state
-	main.world_renderer.world_state = state
-	main.hud.set_world_state(state)
-	main.hud.select_deme(city.id)
-	main.world_renderer._rebuild()
 
-	# Verify multi-district inspector display & rural posture label
-	r._assert(main.hud._inspector_model_badge_lbl.text.contains("0,0) · (1,0"), "Inspector header badge displays all districts of multi-hex city")
-	var sheet_texts: Array[String] = []
-	_collect_label_texts(main.hud._deme_sheet_vbox, sheet_texts)
-	var joined_sheet := "\n".join(sheet_texts)
-	r._assert(joined_sheet.contains("2 united districts") and joined_sheet.contains("Patrolling fields"), "Inspector sheet displays multi-district union count and active rural defense posture")
-	var city_rel_lines := EvoHudInspectorPanel.build_deme_relations_lines(state, "en", city)
-	var self_listed := city_rel_lines.any(func(item: Dictionary) -> bool: return str(item["text"]).contains(city.name))
-	r._assert(not self_listed, "Multi-hex city excludes its own districts from neighbor relation lines")
+static func _place_deme(state: EvoTypes.WorldState, d: EvoTypes.Deme, hexes: Array[String], pop: int, res: float = 150.0) -> void:
+	d.hex_id = hexes[0]
+	d.urban_hex_ids.assign(hexes)
+	d.population = pop
+	d.energy_reserves = res
+	for hid in hexes:
+		var cell: EvoTypes.HexCell = state.cells[hid]
+		cell.biome = "savanna"
+		cell.altitude = 0.45
+		cell.carrying_capacity = 500.0
+		cell.carrying_capacity_max = 500.0
+		cell.current_resources = 500.0
+		cell.land_use = "urban"
+		cell.deme_ids.assign([d.id])
 
-	# Verify WorldRenderer: 2 district village entries, single capital entry in _village_by_deme_id, intra-city 'merge' road, and continuous outer curtain wall
-	var city_villages := main.world_renderer._villages.filter(func(v: Dictionary) -> bool: return str(v["deme_id"]) == city.id)
-	var capital_villages := city_villages.filter(func(v: Dictionary) -> bool: return bool(v["is_capital"]))
-	r._assert(city_villages.size() == 2 and capital_villages.size() == 1, "WorldRenderer builds 2 district village entries with exactly 1 capital district")
-	r._assert(main.world_renderer._village_by_deme_id.has(city.id) and bool((main.world_renderer._village_by_deme_id[city.id] as Dictionary)["is_capital"]), "_village_by_deme_id maps multi-hex Deme to its single capital billboard anchor")
 
-	var has_merge_avenue := main.world_renderer._roads.any(func(rd: Dictionary) -> bool:
-		return str(rd["kind"]) == "merge" and (
-			(str(rd["hex_a"]) == "0,0" and str(rd["hex_b"]) == "1,0")
-			or (str(rd["hex_a"]) == "1,0" and str(rd["hex_b"]) == "0,0")
-		)
+static func _test_wave1_engine_telemetry_and_i18n(r) -> void:
+	print("-- Testing Wave 1 Engine Telemetry, Enriched Events & Localized i18n --")
+
+	# 1. Canonical EVENT_TYPES & localized event verbs
+	for ev_id in [
+		"offer_pact", "offer_union", "demand_tribute", "aid", "trade", "trade_blocked",
+		"raid_repelled", "ally_support", "refugee_flight", "city_split", "envoy",
+		"tragedy_of_commons", "walled_union", "symbiosis", "epidemic_spread"
+	]:
+		r._assert(ev_id in EvoTypes.EVENT_TYPES, "EvoTypes.EVENT_TYPES includes '%s'" % ev_id)
+		var v_es := EvoI18n.event_verb(ev_id, "es")
+		var v_en := EvoI18n.event_verb(ev_id, "en")
+		r._assert(v_es != "" and v_es != ev_id and v_en != "" and v_en != ev_id, "EvoI18n.event_verb('%s') localized in ES & EN" % ev_id)
+
+	# 2. Localized EvoRelations.reputation_word across all 5 bands in ES & EN
+	var rep_es_seen: Dictionary = {}
+	var rep_en_seen: Dictionary = {}
+	for rep_val in [0.45, 0.20, 0.0, -0.25, -0.60]:
+		var w_es := EvoRelations.reputation_word(rep_val, "es")
+		var w_en := EvoRelations.reputation_word(rep_val, "en")
+		r._assert(w_es != "" and not w_es.begins_with("reputation."), "reputation_word(%.2f, 'es') localized: %s" % [rep_val, w_es])
+		r._assert(w_en != "" and not w_en.begins_with("reputation."), "reputation_word(%.2f, 'en') localized: %s" % [rep_val, w_en])
+		rep_es_seen[w_es] = true
+		rep_en_seen[w_en] = true
+	r._assert(rep_es_seen.size() == 5 and rep_en_seen.size() == 5, "reputation_word returns 5 distinct localized tiers in ES and EN")
+
+	# 3. actor_name / target_name preserved on erased demes + walled_union & absorption telemetry
+	var st_union := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-cooperation", "strat-cooperation")
+	_reset_savanna_board(st_union)
+	var host: EvoTypes.Deme = st_union.demes["deme-rift-west"]
+	var joiner: EvoTypes.Deme = st_union.demes["deme-rift-east"]
+	var joiner_id := joiner.id
+	var joiner_name := joiner.name
+	_place_deme(st_union, host, ["0,0"], 180, 180.0)
+	_place_deme(st_union, joiner, ["1,0"], 140, 140.0)
+	host.defense_tier = 1
+	joiner.defense_tier = 1
+	EvoTypes.push_event(st_union, "aid", "0,0", "1,0", host.id, joiner_id, 25.0, 0, {"is_rescue": true})
+	var ev_before_erase: Dictionary = st_union.turn_events[-1]
+	EvoSettlementPhase.unite(host, joiner, st_union, "en")
+	r._assert(not st_union.demes.has(joiner_id), "walled_union erases joined deme from state.demes")
+	r._assert(str(ev_before_erase["actor_name"]) == host.name and str(ev_before_erase["target_name"]) == joiner_name, "push_event preserves actor_name and target_name after target deme is erased")
+	var union_ev: Dictionary = {}
+	for ev in st_union.turn_events:
+		if str(ev["type"]) == "walled_union":
+			union_ev = ev
+			break
+	r._assert(
+		not union_ev.is_empty()
+		and str(union_ev["to_deme"]) == joiner_id
+		and str(union_ev["target_name"]) == joiner_name,
+		"walled_union event records erased joiner in to_deme and target_name"
 	)
-	r._assert(has_merge_avenue, "WorldRenderer connects adjacent districts of multi-hex Deme with intra-city 'merge' avenue")
 
-	# Verify shared interior edge suppression produces 10 outer wall segments (5 + 5) instead of 12
-	var outer_wall_edges := 0
-	const EDGE_DIR_MAP: Array[int] = [0, 5, 4, 3, 2, 1]
-	for v in city_villages:
-		var hc: EvoTypes.HexCell = state.cells[str(v["hex_id"])]
+	# 4. ally_support (flank & defend), siege_stage, raid_repelled & revolt won metadata
+	var st_war := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
+	_reset_savanna_board(st_war)
+	var att: EvoTypes.Deme = st_war.demes["deme-rift-west"]
+	var def: EvoTypes.Deme = st_war.demes["deme-rift-east"]
+	var ally: EvoTypes.Deme = def.duplicate_deme()
+	ally.id = "deme-ally-shield"
+	ally.name = "Shield Kin"
+	st_war.demes[ally.id] = ally
+	_place_deme(st_war, att, ["0,0"], 120, 140.0)
+	_place_deme(st_war, def, ["1,0"], 200, 180.0)
+	_place_deme(st_war, ally, ["1,-1"], 160, 160.0)
+	var pact_rel := EvoRelations.record(st_war, def, ally, 0.7, "Defense pact")
+	pact_rel.pact_turns = 4
+	def.defense_tier = 2
+	def.defense_posture = "mobilized_garrison"
+	att.chosen_action = EvoActionMenu.option("conquer", def.id)
+	def.chosen_action = EvoActionMenu.option("none")
+	ally.chosen_action = EvoActionMenu.option("none")
+	st_war.turn_events.clear()
+	EvoBiophysPhase.run_biophysical_phase(st_war, "en")
+	var has_siege_start := st_war.turn_events.any(func(ev: Dictionary) -> bool:
+		return str(ev["type"]) == "siege" and str(ev.get("siege_stage", "")) == "start"
+	)
+	r._assert(has_siege_start, "Assaulting fortified city starts siege with siege_stage == 'start'")
+
+	# Second turn: siege already active -> assault triggers ally_support & either conquest or siege_stage == 'assault_repelled'
+	att.population = 90
+	def.population = 260
+	def.defense_tier = 2
+	def.under_siege_turns = 1
+	def.besieged_by_id = att.id
+	att.chosen_action = EvoActionMenu.option("conquer", def.id)
+	def.chosen_action = EvoActionMenu.option("none")
+	ally.chosen_action = EvoActionMenu.option("none")
+	st_war.turn_events.clear()
+	EvoBiophysPhase.run_biophysical_phase(st_war, "en")
+	var ally_ev: Dictionary = {}
+	for ev in st_war.turn_events:
+		if str(ev["type"]) == "ally_support":
+			ally_ev = ev
+			break
+	r._assert(
+		not ally_ev.is_empty()
+		and str(ally_ev["from_deme"]) == ally.id
+		and str(ally_ev.get("role", "")) == "defend"
+		and str(ally_ev.get("supported_deme", "")) == def.id,
+		"Combat with allied neighbor emits ally_support with role and supported_deme"
+	)
+
+	# Revolt emits 'revolt' with boolean 'won' metadata
+	var st_rev := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
+	_reset_savanna_board(st_rev)
+	var vas: EvoTypes.Deme = st_rev.demes["deme-rift-west"]
+	var ovl: EvoTypes.Deme = st_rev.demes["deme-rift-east"]
+	_place_deme(st_rev, vas, ["0,0"], 150, 150.0)
+	_place_deme(st_rev, ovl, ["1,0"], 150, 150.0)
+	var vrel := EvoTypes.get_relation(st_rev, vas.id, ovl.id)
+	vrel.vassal_of = ovl.id
+	vrel.vassal_turns = 3
+	vas.chosen_action = EvoActionMenu.option("revolt", ovl.id)
+	ovl.chosen_action = EvoActionMenu.option("none")
+	st_rev.turn_events.clear()
+	EvoBiophysPhase.run_biophysical_phase(st_rev, "en")
+	var has_revolt_won := st_rev.turn_events.any(func(ev: Dictionary) -> bool:
+		return str(ev["type"]) == "revolt" and ev.has("won") and ev["won"] is bool
+	)
+	r._assert(has_revolt_won, "Revolt emits 'revolt' event carrying boolean 'won' metadata")
+
+	# Defeated raid emits 'raid_repelled' flow and event instead of 'raid'
+	var repel_state := EvoPresets.create_preset_world("preset-rift-savanna", "es", "strat-war", "strat-cooperation")
+	_reset_savanna_board(repel_state)
+	var raider: EvoTypes.Deme = repel_state.demes["deme-rift-west"]
+	var guard: EvoTypes.Deme = repel_state.demes["deme-rift-east"]
+	_place_deme(repel_state, raider, ["0,0"], 45, 100.0)
+	_place_deme(repel_state, guard, ["1,0"], 260, 180.0)
+	raider.defense_tier = 0
+	guard.defense_tier = 3
+	guard.defense_posture = "mobilized_garrison"
+	raider.chosen_action = EvoActionMenu.option("raid", guard.id)
+	guard.domestic_action = "forage"
+	guard.chosen_action = EvoActionMenu.option("none")
+	EvoBiophysPhase.run_biophysical_phase(repel_state, "es")
+	var has_repel_flow := repel_state.active_flows.any(func(fl: EvoTypes.HexEdgeFlow) -> bool: return fl.flow_type == "raid_repelled")
+	var has_raid_flow := repel_state.active_flows.any(func(fl: EvoTypes.HexEdgeFlow) -> bool: return fl.flow_type == "raid")
+	var has_repel_ev := repel_state.turn_events.any(func(ev: Dictionary) -> bool: return str(ev["type"]) == "raid_repelled")
+	var has_raid_ev := repel_state.turn_events.any(func(ev: Dictionary) -> bool: return str(ev["type"]) == "raid")
+	r._assert(has_repel_flow and not has_raid_flow and has_repel_ev and not has_raid_ev, "Defeated raid emits 'raid_repelled' flow and event instead of 'raid'")
+
+	# 5. trade (mutual & unilateral tariff) & trade_blocked (hostilities & low_trust) + aid (is_rescue)
+	var st_eco := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-trade", "strat-trade")
+	_reset_savanna_board(st_eco)
+	var t_a: EvoTypes.Deme = st_eco.demes["deme-rift-west"]
+	var t_b: EvoTypes.Deme = st_eco.demes["deme-rift-east"]
+	_place_deme(st_eco, t_a, ["0,0"], 140, 160.0)
+	_place_deme(st_eco, t_b, ["1,0"], 140, 160.0)
+	t_a.chosen_action = EvoActionMenu.option("trade", t_b.id)
+	t_b.chosen_action = EvoActionMenu.option("trade", t_a.id)
+	st_eco.turn_events.clear()
+	EvoEconomyPhase.harvest(st_eco, "en", {})
+	var mutual_ok := st_eco.turn_events.any(func(ev: Dictionary) -> bool:
+		return str(ev["type"]) == "trade" and bool(ev.get("mutual", false))
+	)
+	r._assert(mutual_ok, "Mutual trade emits 'trade' event with mutual == true")
+
+	var low_rel := EvoTypes.get_relation(st_eco, t_a.id, t_b.id)
+	low_rel.opinion_a_to_b = -0.8
+	low_rel.opinion_b_to_a = -0.8
+	low_rel.sync_trust()
+	t_a.chosen_action = EvoActionMenu.option("trade", t_b.id)
+	t_b.chosen_action = EvoActionMenu.option("none")
+	st_eco.turn_events.clear()
+	EvoEconomyPhase.harvest(st_eco, "en", {})
+	var blocked_low := st_eco.turn_events.any(func(ev: Dictionary) -> bool:
+		return str(ev["type"]) == "trade_blocked" and str(ev.get("cause", "")) == "low_trust"
+	)
+	r._assert(blocked_low, "Unilateral trade under low trust emits trade_blocked with cause == 'low_trust'")
+
+	st_eco.turn_events.clear()
+	var pk_ab := EvoTypes.make_pair_key(t_a.id, t_b.id)
+	EvoEconomyPhase.harvest(st_eco, "en", {pk_ab: true})
+	var blocked_war := st_eco.turn_events.any(func(ev: Dictionary) -> bool:
+		return str(ev["type"]) == "trade_blocked" and str(ev.get("cause", "")) == "hostilities"
+	)
+	r._assert(blocked_war, "Trade during active hostilities emits trade_blocked with cause == 'hostilities'")
+
+	# Aid rescue metadata
+	t_a.energy_reserves = 200.0
+	t_b.energy_reserves = 2.0
+	t_a.chosen_action = EvoActionMenu.option("aid", t_b.id)
+	t_b.chosen_action = EvoActionMenu.option("none")
+	st_eco.turn_events.clear()
+	EvoDiplomacyPhase.resolve(st_eco, "en", {t_a.id: 90.0, t_b.id: 5.0})
+	var aid_rescue_ok := st_eco.turn_events.any(func(ev: Dictionary) -> bool:
+		return str(ev["type"]) == "aid" and bool(ev.get("is_rescue", false))
+	)
+	r._assert(aid_rescue_ok, "Emergency food aid emits 'aid' event with is_rescue == true")
+
+	# 6. proposal_rejected with proposal_kind & casus_belli
+	var st_prop := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
+	_reset_savanna_board(st_prop)
+	var p_a: EvoTypes.Deme = st_prop.demes["deme-rift-west"]
+	var p_b: EvoTypes.Deme = st_prop.demes["deme-rift-east"]
+	_place_deme(st_prop, p_a, ["0,0"], 150, 150.0)
+	_place_deme(st_prop, p_b, ["1,0"], 150, 150.0)
+	st_prop.generation = 2
+	EvoRelations.propose(st_prop, p_a, p_b, "tribute", 24.0)
+	st_prop.generation = 3
+	st_prop.turn_events.clear()
+	EvoRelations.tick(st_prop, "en")
+	var trib_rej := st_prop.turn_events.any(func(ev: Dictionary) -> bool:
+		return str(ev["type"]) == "proposal_rejected" and str(ev.get("proposal_kind", "")) == "tribute" and bool(ev.get("casus_belli", false))
+	)
+	r._assert(trib_rej, "Refused tribute emits proposal_rejected with proposal_kind == 'tribute' and casus_belli == true")
+
+	EvoRelations.propose(st_prop, p_a, p_b, "pact", 0.0)
+	st_prop.generation = 5
+	st_prop.turn_events.clear()
+	EvoRelations.tick(st_prop, "en")
+	var pact_rej := st_prop.turn_events.any(func(ev: Dictionary) -> bool:
+		return str(ev["type"]) == "proposal_rejected" and str(ev.get("proposal_kind", "")) == "pact" and not bool(ev.get("casus_belli", true))
+	)
+	r._assert(pact_rej, "Declined pact emits proposal_rejected with proposal_kind == 'pact' and casus_belli == false")
+
+	# 7. tragedy_of_commons, epidemic HexEdgeFlow, symbiosis HexEdgeFlow + trait_id, weather_phase, refugee_flight, city_split & standalone envoy
+	var st_misc := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-innovation", "strat-cooperation")
+	_reset_savanna_board(st_misc)
+	var m_a: EvoTypes.Deme = st_misc.demes["deme-rift-west"]
+	var m_b: EvoTypes.Deme = st_misc.demes["deme-rift-east"]
+	_place_deme(st_misc, m_a, ["0,0"], 180, 180.0)
+	_place_deme(st_misc, m_b, ["1,0"], 180, 180.0)
+
+	# tragedy_of_commons via intense degradation crossing below 60% K/K_max
+	var cell_00: EvoTypes.HexCell = st_misc.cells["0,0"]
+	cell_00.carrying_capacity_max = 400.0
+	cell_00.carrying_capacity = 245.0
+	m_a.domestic_action = "intensify"
+	m_a.chosen_action = EvoActionMenu.option("none")
+	m_b.domestic_action = "forage"
+	m_b.chosen_action = EvoActionMenu.option("none")
+	st_misc.turn_events.clear()
+	EvoEconomyPhase.harvest(st_misc, "en", {})
+	var has_tragedy := st_misc.turn_events.any(func(ev: Dictionary) -> bool: return str(ev["type"]) == "tragedy_of_commons")
+	r._assert(has_tragedy, "Degrading carrying capacity below 60% emits tragedy_of_commons event")
+
+	# symbiosis HexEdgeFlow & trait_id metadata
+	m_a.cultural_trait_ids.assign(["cul-communal-conservation"])
+	m_b.cultural_trait_ids.clear()
+	if not m_b.biological_trait_ids.has("bio-encephalization"):
+		m_b.biological_trait_ids.append("bio-encephalization")
+	if not m_b.biological_trait_ids.has("bio-social-instinct"):
+		m_b.biological_trait_ids.append("bio-social-instinct")
+	var symb_rel := EvoRelations.record(st_misc, m_a, m_b, 0.70, "Trusted trade partners")
+	symb_rel.trade_count = 4
+	st_misc.turn_events.clear()
+	st_misc.active_flows.clear()
+	EvoCulture.diffuse(m_a, m_b, st_misc, "en")
+	var has_symb_flow := st_misc.active_flows.any(func(fl: EvoTypes.HexEdgeFlow) -> bool: return fl.flow_type == "symbiosis")
+	var has_symb_ev := st_misc.turn_events.any(func(ev: Dictionary) -> bool:
+		return str(ev["type"]) == "symbiosis" and str(ev.get("trait_id", "")) == "cul-communal-conservation"
+	)
+	r._assert(has_symb_flow and has_symb_ev, "EvoCulture.diffuse emits 'symbiosis' HexEdgeFlow and event with trait_id metadata")
+
+	# epidemic HexEdgeFlow on epidemic_spread
+	m_a.infection_turns = 2
+	m_b.infection_turns = 0
+	m_b.immunity_turns = 0
+	m_b.salubrity = 0.05
+	st_misc.active_flows.clear()
+	st_misc.turn_events.clear()
+	var spread_flow := EvoTypes.HexEdgeFlow.new()
+	spread_flow.from_hex_id = m_a.hex_id
+	spread_flow.to_hex_id = m_b.hex_id
+	spread_flow.from_deme_id = m_a.id
+	spread_flow.to_deme_id = m_b.id
+	spread_flow.flow_type = "exchange"
+	st_misc.active_flows.append(spread_flow)
+	var saw_epi_flow := false
+	for _try in range(25):
+		m_a.infection_turns = 2
+		m_b.infection_turns = 0
+		m_b.immunity_turns = 0
+		m_b.salubrity = 0.05
+		EvoEpidemicSalubrity._run_epidemic_phase(st_misc, "en", [])
+		if st_misc.active_flows.any(func(fl: EvoTypes.HexEdgeFlow) -> bool: return fl.flow_type == "epidemic"):
+			saw_epi_flow = true
+			break
+	r._assert(saw_epi_flow, "Epidemic contagion emits an 'epidemic' HexEdgeFlow")
+
+	# weather_phase metadata when weather transitions
+	st_misc.weather_turns_left = 1
+	st_misc.next_weather_phase = "drought"
+	st_misc.turn_events.clear()
+	EvoEnvPhase._advance_weather_cycle(st_misc, "en")
+	var has_weather_meta := st_misc.turn_events.any(func(ev: Dictionary) -> bool:
+		return str(ev["type"]) == "weather" and str(ev.get("weather_phase", "")) == "drought"
+	)
+	r._assert(has_weather_meta, "Weather transition emits 'weather' event with weather_phase metadata")
+
+	# refugee_flight & city_split
+	st_misc.unlimited_pressure_mode = true
+	for nid in HexMath.get_neighbor_ids(0, 0, st_misc.cells):
+		var nc: EvoTypes.HexCell = st_misc.cells[nid]
+		nc.biome = "ocean"
+		nc.altitude = 0.05
+	var esc_c: EvoTypes.HexCell = st_misc.cells["-1,0"]
+	esc_c.biome = "savanna"
+	esc_c.altitude = 0.45
+	esc_c.current_resources = 400.0
+	st_misc.turn_events.clear()
+	EvoTurnEngine.apply_set_biome(st_misc, ["0,0"], "high_mountain", "en")
+	var has_refugee := st_misc.turn_events.any(func(ev: Dictionary) -> bool: return str(ev["type"]) == "refugee_flight")
+	r._assert(has_refugee, "Displacing settlement emits 'refugee_flight' event")
+
+	_place_deme(st_misc, m_b, ["0,2", "1,2", "2,2"], 360, 210.0)
+	st_misc.turn_events.clear()
+	EvoTurnEngine.apply_set_biome(st_misc, ["1,2"], "high_mountain", "en")
+	var has_split := st_misc.turn_events.any(func(ev: Dictionary) -> bool: return str(ev["type"]) == "city_split")
+	r._assert(has_split, "Severing middle district of 3-hex city emits 'city_split' event")
+
+	# Standalone envoy event when an envoy is sent without another interaction carrying that pair
+	var st_env := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-cooperation", "strat-trade")
+	_reset_savanna_board(st_env)
+	var e_a: EvoTypes.Deme = st_env.demes["deme-rift-west"]
+	var e_b: EvoTypes.Deme = st_env.demes["deme-rift-east"]
+	_place_deme(st_env, e_a, ["0,0"], 140, 140.0)
+	_place_deme(st_env, e_b, ["1,0"], 140, 140.0)
+	e_a.chosen_action = EvoActionMenu.option("none")
+	e_a.chosen_action["target"] = e_b.id
+	e_a.last_envoy_sent = "Greetings from across the rift!"
+	e_a.last_reason = "Open dialogue with neighbors."
+	e_b.chosen_action = EvoActionMenu.option("none")
+	EvoOllamaClient.clear_cache()
+	EvoTurnEngine.advance_generation(st_env, "en")
+	var envoy_ev: Dictionary = {}
+	for ev in st_env.turn_events:
+		if str(ev["type"]) == "envoy":
+			envoy_ev = ev
+			break
+	r._assert(
+		not envoy_ev.is_empty()
+		and str(envoy_ev.get("envoy", "")) == "Greetings from across the rift!"
+		and str(envoy_ev["actor_name"]) == e_a.name
+		and str(envoy_ev["target_name"]) == e_b.name,
+		"Standalone envoy emits 'envoy' event with envoy quote, actor_name, and target_name"
+	)
+
+
+static func _test_3d_world_pipeline(r) -> void:
+	print("-- Testing 3D Diorama World Pipeline (Coords, MeshKit, Shaders, Terrain, Flora, Settlements, Interactions, Labels) --")
+
+	# 1. All 5 3D shaders load validly
+	for shader_path in [
+		"res://src/world/shaders/terrain_3d.gdshader",
+		"res://src/world/shaders/water_3d.gdshader",
+		"res://src/world/shaders/foliage_wind_3d.gdshader",
+		"res://src/world/shaders/flag_wave_3d.gdshader",
+		"res://src/world/shaders/interaction_arc_3d.gdshader"
+	]:
+		var sh := load(shader_path)
+		r._assert(sh is Shader, "3D shader loads cleanly: %s" % shader_path)
+
+	# 2. EvoWorldCoords math, elevation, paths, bridges & hex ray picking
+	var coord_roundtrip_ok := true
+	for q in range(-4, 5):
+		for rr in range(-4, 5):
+			if absi(q + rr) <= 4:
+				var xz := EvoWorldCoords.hex_to_xz(q, rr)
+				var ax := EvoWorldCoords.xz_to_axial(xz.x, xz.z)
+				if ax.x != q or ax.y != rr:
+					coord_roundtrip_ok = false
+					break
+	r._assert(coord_roundtrip_ok, "EvoWorldCoords hex_to_xz <-> xz_to_axial round-trips across radius 4")
+
+	var st := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-cooperation", "strat-war")
+	var bounds := EvoWorldCoords.map_bounds_xz(st)
+	r._assert(bounds.size() == 2 and bounds[1].x > bounds[0].x and bounds[1].z > bounds[0].z, "EvoWorldCoords.map_bounds_xz computes positive XZ map extent")
+
+	var l0 := EvoWorldCoords.lane_offset("0,0", "1,0", 0)
+	var l1 := EvoWorldCoords.lane_offset("1,0", "0,0", 0)
+	r._assert(is_equal_approx(l0, -l1) and absf(l0) > 0.01, "EvoWorldCoords.lane_offset separates opposing traffic lanes symmetrically")
+
+	var arc_mid := EvoWorldCoords.sample_arc(Vector3(0, 0.5, 0), Vector3(2, 0.5, 0), 1.4, 0.5)
+	var cubic_mid := EvoWorldCoords.sample_cubic_arc(Vector3(0, 0.5, 0), Vector3(2, 0.5, 0), 1.4, 0.5)
+	r._assert(arc_mid.y > 1.1 and cubic_mid.y > 1.4, "EvoWorldCoords sample_arc and sample_cubic_arc lift midpoint to elevated apex")
+
+	var c0: EvoTypes.HexCell = st.cells["0,0"]
+	c0.biome = "savanna"
+	c0.altitude = 0.50
+	var c0_world := EvoWorldCoords.cell_world_pos(c0, st.sea_level)
+	var hit_id := EvoWorldCoords.pick_hex_from_ray(c0_world + Vector3(0.0, 10.0, 0.0), Vector3(0.0, -1.0, 0.0), st)
+	r._assert(hit_id == "0,0", "EvoWorldCoords.pick_hex_from_ray hits hex (0,0) accurately")
+
+	# 3. EvoWorldMeshKit procedural library & cache reset
+	EvoWorldMeshKit.clear_cache()
+	var sample_meshes: Array[ArrayMesh] = [
+		EvoWorldMeshKit.get_mountain_peak_mesh(0),
+		EvoWorldMeshKit.get_broadleaf_tree_mesh(0),
+		EvoWorldMeshKit.get_acacia_tree_mesh(),
+		EvoWorldMeshKit.get_pine_tree_mesh(0),
+		EvoWorldMeshKit.get_crop_patch_mesh(),
+		EvoWorldMeshKit.get_windmill_tower_mesh(),
+		EvoWorldMeshKit.get_windmill_blades_mesh(),
+		EvoWorldMeshKit.get_tent_mesh(),
+		EvoWorldMeshKit.get_cottage_mesh(),
+		EvoWorldMeshKit.get_longhouse_mesh(),
+		EvoWorldMeshKit.get_citadel_keep_mesh(),
+		EvoWorldMeshKit.get_wall_segment_mesh(2),
+		EvoWorldMeshKit.get_wall_gate_mesh(2),
+		EvoWorldMeshKit.get_wall_tower_mesh(2),
+		EvoWorldMeshKit.get_caravan_cart_mesh(),
+		EvoWorldMeshKit.get_warband_unit_mesh(),
+		EvoWorldMeshKit.get_catapult_mesh(),
+		EvoWorldMeshKit.get_bridge_segment_mesh(),
+		EvoWorldMeshKit.get_shield_dome_mesh(),
+		EvoWorldMeshKit.get_orb_mesh()
+	]
+	var all_meshes_valid := true
+	for m in sample_meshes:
+		if m == null or m.get_surface_count() == 0:
+			all_meshes_valid = false
+			break
+	r._assert(all_meshes_valid and EvoWorldMeshKit._cache.size() >= 18, "EvoWorldMeshKit generates and caches valid procedural 3D meshes")
+
+	# 4. EvoWorldAtmosphere3D climate presets
+	var atmos := EvoWorldAtmosphere3D.new()
+	atmos.apply_climate("wet_warm", "normal", true)
+	var wind_normal := atmos.wind_strength
+	atmos.apply_climate("wet_warm", "wet_bloom", true)
+	var wind_bloom := atmos.wind_strength
+	atmos.apply_climate("dry_cold", "drought", true)
+	var sun_drought := atmos.sun_light.light_energy
+	atmos.apply_climate("dry_cold", "frost", true)
+	var fog_frost := atmos.environment.fog_density
+	r._assert(wind_bloom > wind_normal and sun_drought > 1.5 and fog_frost > 0.01, "EvoWorldAtmosphere3D applies all climate lighting, fog, and wind presets")
+	atmos.free()
+
+	# 5. EvoHexTerrain3D across all 5 lenses + selection rings
+	var terrain := EvoHexTerrain3D.new()
+	terrain.rebuild(st, "biome", "0,0", "deme-rift-west", "")
+	r._assert(terrain._terrain_mesh_inst.mesh != null and terrain._hex_data_img != null, "EvoHexTerrain3D builds sculpted 3D hex terrain mesh and shader data texture")
+	for lens_id in ["food", "health", "diplomacy", "territory", "biome"]:
+		terrain.update_lens(st, lens_id, "deme-rift-west", "")
+		r._assert(terrain._active_lens == lens_id, "EvoHexTerrain3D updates lens cleanly to '%s'" % lens_id)
+	terrain.update_selection(st, "0,0", "1,0", ["0,0", "1,0"])
+	r._assert(terrain._selected_ring.visible and terrain._hover_ring.visible, "EvoHexTerrain3D updates selected and hovered hex rings")
+	terrain.free()
+
+	# 6. EvoFloraProps3D wild flora, rural farms, ruins & wind
+	var flora := EvoFloraProps3D.new()
+	(st.cells["0,1"] as EvoTypes.HexCell).biome = "savanna"
+	(st.cells["0,1"] as EvoTypes.HexCell).altitude = 0.45
+	(st.cells["0,1"] as EvoTypes.HexCell).land_use = "crops"
+	(st.cells["0,1"] as EvoTypes.HexCell).owner_deme_id = "deme-rift-west"
+	(st.cells["0,-1"] as EvoTypes.HexCell).has_ruins = true
+	flora.set_wind_strength(0.8)
+	flora.rebuild(st)
+	flora._process(0.05)
+	r._assert(flora.get_draw_call_count() > 0, "EvoFloraProps3D populates instanced 3D flora, crops, and ruins draw batches")
+	flora.free()
+
+	# 7. EvoSettlements3D: Tiers I-IV, multi-hex continuous curtain walls & crisis states (siege, epidemic, starving)
+	var st_set := EvoPresets.create_preset_world("preset-four-realms", "en")
+	_reset_savanna_board(st_set)
+	var s_keys := st_set.demes.keys()
+	var d_t1: EvoTypes.Deme = st_set.demes[s_keys[0]]
+	var d_t2: EvoTypes.Deme = st_set.demes[s_keys[1]]
+	var d_t3: EvoTypes.Deme = st_set.demes[s_keys[2]]
+	var d_t4: EvoTypes.Deme = st_set.demes[s_keys[3]]
+	_place_deme(st_set, d_t1, ["-2,0"], 65, 2.0) # Tier I + starving
+	d_t1.last_food_intake = 2.0
+	d_t1.last_food_need = 40.0
+	_place_deme(st_set, d_t2, ["0,-2"], 140, 120.0) # Tier II + infected
+	d_t2.defense_tier = 1
+	d_t2.infection_turns = 2
+	_place_deme(st_set, d_t3, ["2,0"], 260, 160.0) # Tier III + under siege
+	d_t3.defense_tier = 2
+	d_t3.under_siege_turns = 2
+	d_t3.besieged_by_id = d_t4.id
+	_place_deme(st_set, d_t4, ["0,0", "1,0"], 400, 220.0) # Tier IV 2-hex walled city
+	d_t4.defense_tier = 3
+
+	var settlements := EvoSettlements3D.new()
+	settlements.rebuild(st_set, d_t4.id, d_t4.lineage_id)
+	settlements._process(0.05)
+	r._assert(
+		settlements._static_batch.mesh != null
+		and settlements._anchors.size() == 4
+		and settlements.get_settlement_anchor_3d(d_t4.id).y > 1.0,
+		"EvoSettlements3D builds Tiers I-IV settlements and single capital 3D anchors"
+	)
+	r._assert(not settlements._crisis_rings.is_empty() and not settlements._siege_smoke.is_empty(), "EvoSettlements3D builds crisis ring and siege smoke VFX for besieged city")
+	r._assert(not settlements._miasma_rings.is_empty() and not settlements._miasma_orbs.is_empty(), "EvoSettlements3D builds toxic miasma rings and orbs for infected settlement")
+
+	# Verify multi-hex exterior wall edge count is 10 (5 + 5) instead of 12
+	var outer_edges := 0
+	for uhid in d_t4.urban_hex_ids:
+		var hc: EvoTypes.HexCell = st_set.cells[uhid]
 		for e in range(6):
-			var nb_id := main.world_renderer._neighbor_id(hc, EDGE_DIR_MAP[e])
-			var nb_cell: EvoTypes.HexCell = state.cells[nb_id]
-			var suppressed := not nb_cell.deme_ids.is_empty() and nb_cell.deme_ids[0] == city.id
-			if not suppressed:
-				outer_wall_edges += 1
-	r._assert(outer_wall_edges == 10, "Multi-hex 2-district city suppresses shared interior wall edges leaving 10 continuous outer curtain wall segments")
+			var nb_id := EvoWorldCoords.neighbor_id(hc, EvoWorldCoords.EDGE_TO_DIR[e])
+			if not d_t4.urban_hex_ids.has(nb_id):
+				outer_edges += 1
+	r._assert(outer_edges == 10, "Multi-hex 2-district city suppresses shared interior wall edge leaving 10 continuous exterior curtain segments")
+	settlements.free()
 
-	# Clicking secondary district ("1,0") selects the owning multi-hex Deme cleanly
-	main.hud._on_tool_button_pressed("inspect")
-	main._on_world_hex_clicked("1,0", MOUSE_BUTTON_LEFT)
-	r._assert(main.world_renderer.selected_deme_id == city.id and main.hud._selected_deme_id == city.id, "Clicking secondary urban district (1,0) selects owning multi-hex Deme")
+	# 8. EvoInteractions3D: 3D bridges over water, vertical stratification, 5 semantic filters, spotlight & ambient persistence
+	var st_int := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-cooperation", "strat-war")
+	_reset_savanna_board(st_int)
+	var i_a: EvoTypes.Deme = st_int.demes["deme-rift-west"]
+	var i_b: EvoTypes.Deme = st_int.demes["deme-rift-east"]
+	_place_deme(st_int, i_a, ["-1,0"], 180, 160.0)
+	_place_deme(st_int, i_b, ["1,0"], 180, 160.0)
+	# Make middle hex (0,0) ocean to force 3D arched bridge construction across water
+	var bridge_water: EvoTypes.HexCell = st_int.cells["0,0"]
+	bridge_water.biome = "ocean"
+	bridge_water.altitude = 0.02
 
+	var bridge_route := EvoInteractions3D._sample_route_with_bridges(st_int, "-1,0", "1,0", 0.0, 0.34, 0.34)
+	r._assert(not (bridge_route["bridges"] as Array).is_empty(), "EvoInteractions3D generates 3D arched bridge transforms across water spans")
+
+	# Vertical stratification heights strictly ordered across low < mid < high < spire bands
+	var h_low := EvoInteractions3D._arc_apex_height("trade", false)
+	var h_mid := EvoInteractions3D._arc_apex_height("war", false)
+	var h_high := EvoInteractions3D._arc_apex_height("pact", false)
+	var h_spire := EvoInteractions3D._arc_apex_height("symbiosis", false)
+	r._assert(h_low < h_mid and h_mid < h_high and h_high < h_spire, "EvoInteractions3D stratifies arc apexes cleanly: low (%.2f) < mid (%.2f) < high (%.2f) < spire (%.2f)" % [h_low, h_mid, h_high, h_spire])
+
+	# Build Layer 1 + Layer 2 with events from all 4 semantic categories
+	var ex_fl := EvoTypes.HexEdgeFlow.new()
+	ex_fl.from_hex_id = "-1,0"
+	ex_fl.to_hex_id = "1,0"
+	ex_fl.from_deme_id = i_a.id
+	ex_fl.to_deme_id = i_b.id
+	ex_fl.flow_type = "exchange"
+	st_int.active_flows.append(ex_fl)
+	st_int.turn_events = [
+		{"type": "offer_pact", "from_hex": "-1,0", "to_hex": "1,0", "from_deme": i_a.id, "to_deme": i_b.id, "actor_name": i_a.name, "target_name": i_b.name, "envoy": "Peace across the strait!"},
+		{"type": "trade", "from_hex": "-1,0", "to_hex": "1,0", "from_deme": i_a.id, "to_deme": i_b.id, "actor_name": i_a.name, "target_name": i_b.name, "magnitude": 22.0, "mutual": true},
+		{"type": "raid", "from_hex": "1,0", "to_hex": "-1,0", "from_deme": i_b.id, "to_deme": i_a.id, "actor_name": i_b.name, "target_name": i_a.name, "magnitude": 16.0},
+		{"type": "cultural_schism", "from_hex": "-1,0", "to_hex": "-1,0", "from_deme": i_a.id, "to_deme": "", "actor_name": i_a.name, "target_name": ""}
+	]
+	st_int.last_turn_events = st_int.turn_events.duplicate(true)
+
+	var inter := EvoInteractions3D.new()
+	inter.replay_seconds = 1.0
+	inter.rebuild(st_int, i_a.id, true)
+	r._assert(not inter.is_turn_replay_complete() and inter.get_active_interaction_count() >= 4, "EvoInteractions3D stages 3-beat turn replay for multi-category interactions")
+
+	# Advance past replay duration -> replay completes AND ambient persistence keeps all arcs & badges visible!
+	inter._process(1.5)
+	r._assert(inter.is_turn_replay_complete(), "EvoInteractions3D completes replay after replay duration")
+	r._assert(inter.get_active_interaction_count() >= 4 and not inter.get_active_badges().is_empty(), "EvoInteractions3D keeps turn arcs and badges persistently visible in ambient loop after replay finishes")
+	var first_arc_reveal := float((inter._arc_entries[0]["ribbon_mat"] as ShaderMaterial).get_shader_parameter("progress_reveal"))
+	r._assert(is_equal_approx(first_arc_reveal, 1.0), "Ambient persistence holds completed arc progress_reveal at 1.0")
+
+	# All 5 semantic filters
+	for f_id in ["conflict", "diplomacy", "economy", "ecology", "all"]:
+		inter.set_interaction_filter(f_id)
+		var badges := inter.get_active_badges()
+		if f_id == "all":
+			r._assert(inter.get_active_interaction_count() >= 4, "Filter 'all' displays all 4 semantic categories")
+		else:
+			var all_match := true
+			for b in badges:
+				if not EvoUiStyle.matches_interaction_filter(str(b["event_type"]), f_id):
+					all_match = false
+					break
+			r._assert(inter.get_active_interaction_count() >= 1 and all_match, "Semantic filter '%s' isolates only matching interaction arcs and ground layers" % f_id)
+
+	# Spotlight dimming & single-event replay
+	inter.set_spotlight_event("1,0", "-1,0", "raid")
+	var matched_dim := -1.0
+	var other_dim := -1.0
+	for entry in inter._arc_entries:
+		var d_val := float((entry["ribbon_mat"] as ShaderMaterial).get_shader_parameter("dim_factor"))
+		if str(entry["event_type"]) == "raid":
+			matched_dim = d_val
+		elif not bool(entry["is_intention"]):
+			other_dim = d_val
+	r._assert(matched_dim > 1.2 and other_dim > 0.0 and other_dim < 0.25, "Spotlight brightens matched interaction (%.2f) and dims non-matching arcs (%.2f)" % [matched_dim, other_dim])
+	inter.clear_spotlight_event()
+	inter.replay_single_event({"type": "walled_union", "from_hex": "-1,0", "to_hex": "1,0", "actor_name": i_a.name, "target_name": i_b.name})
+	r._assert(not inter._temp_spotlight_entry.is_empty(), "replay_single_event spawns immediate temporary spotlight arc")
+	inter.free()
+
+	# 9. Real scenes/main.tscn boot: EvoCameraController, EvoWorldRenderer & EvoWorldLabelsOverlay
+	var main := _boot_main_scene(r)
+	main.hud._set_startup_blocked(false)
+	r._assert(main.camera is EvoCameraController and main.world_renderer is EvoWorldRenderer and main.labels_overlay is EvoWorldLabelsOverlay and main.hud is EvoMainHud, "scenes/main.tscn boots full 3D Diorama + LabelsOverlay + Obsidian Atlas HUD tree")
+	main.camera.apply_preset("low", true)
+	var p_low := main.camera.get_pitch_deg()
+	main.camera.apply_preset("tactical", true)
+	var p_tac := main.camera.get_pitch_deg()
+	main.camera.set_yaw(0.6, true)
+	main.camera.apply_preset("reset_orbit", true)
+	main.camera.focus_world_pair(Vector3(-2.0, 0.5, 0.0), Vector3(2.0, 0.5, 0.0))
+	r._assert(is_equal_approx(p_low, 30.0) and is_equal_approx(p_tac, 58.0) and is_equal_approx(main.camera.get_yaw(), EvoCameraRig3D.DEFAULT_YAW), "EvoCameraController applies low/tactical/reset_orbit presets and focus_world_pair cleanly")
+	var label_data := main.world_renderer.get_settlement_label_data()
+	r._assert(label_data.size() == main.world_state.demes.size() and label_data[0].has("action_tag") and label_data[0].has("food_ratio"), "EvoWorldRenderer.get_settlement_label_data provides structured Layer 3 nameplate payloads")
+
+	var rect_exp := main.labels_overlay._compute_safe_rect(Vector2(1600.0, 960.0))
+	main.hud.inspector_panel.set_collapsed(true)
+	var rect_col := main.labels_overlay._compute_safe_rect(Vector2(1600.0, 960.0))
+	r._assert(rect_col.size.x > rect_exp.size.x + 250.0, "EvoWorldLabelsOverlay expands safe viewport rect when right inspector collapses")
+	var placed_a := main.labels_overlay._place_non_overlapping(Vector2(400, 400), Vector2(150, 36), rect_col, [])
+	var placed_b := main.labels_overlay._place_non_overlapping(Vector2(400, 400), Vector2(150, 36), rect_col, [placed_a.grow(4.0)])
+	r._assert(placed_b.size != Vector2.ZERO and not placed_a.intersects(placed_b), "EvoWorldLabelsOverlay de-overlap algorithm separates colliding label rects cleanly")
 	main.free()
 
 
-static func _test_bugfix_regressions(r) -> void:
-	print("-- Testing Bugfix Regressions --")
-	# 1. strip_migration_suffix preserves root deme IDs and strips migration/warband suffixes
-	r._assert(EvoSettlementPhase.strip_migration_suffix("deme-rift-west") == "deme-rift-west", "strip_migration_suffix preserves 'deme-rift-west'")
-	r._assert(EvoSettlementPhase.strip_migration_suffix("deme-rift-west-m3-0_0") == "deme-rift-west", "strip_migration_suffix strips '-m3-0_0' suffix")
-	r._assert(EvoSettlementPhase.strip_migration_suffix("deme-rift-west-w2") == "deme-rift-west", "strip_migration_suffix strips '-w2' suffix")
+static func _test_obsidian_atlas_hud_and_modals(r) -> void:
+	print("-- Testing Obsidian Atlas HUD, Semantic Palette, Widgets, Zero Popup Overlap & Modals --")
 
-	# 2. resolve_model_for_slot assigns Slot B to secondary model
-	r._assert(EvoDecisionModel.resolve_model_for_slot("B", "d3:4b", "tev1:4b") == "tev1:4b", "resolve_model_for_slot assigns Slot B to secondary model 'tev1:4b'")
+	# 1. EvoUiStyle 49+ semantic interaction palette coverage
+	r._assert(EvoUiStyle.INTERACTION_COLORS.size() >= 49, "EvoUiStyle.INTERACTION_COLORS defines >= 49 semantic interaction types (has %d)" % EvoUiStyle.INTERACTION_COLORS.size())
+	var all_events_styled := true
+	for ev_type in EvoTypes.EVENT_TYPES:
+		if not EvoUiStyle.INTERACTION_COLORS.has(ev_type) or not EvoUiStyle.INTERACTION_CATEGORIES.has(ev_type) or not EvoUiStyle.INTERACTION_TAGS.has(ev_type):
+			all_events_styled = false
+			break
+	r._assert(all_events_styled, "Every canonical event type in EvoTypes.EVENT_TYPES has explicit color, category, and 3-char tag in EvoUiStyle")
 
-	# 3. EvoActionMenu.is_passable rejects altitude > 0.85 (0.88 mountain barrier)
-	var mountain_cell := EvoTypes.HexCell.new()
-	mountain_cell.id = "0,1"
-	mountain_cell.biome = "mountain"
-	mountain_cell.altitude = 0.88
-	mountain_cell.carrying_capacity = 100.0
-	r._assert(not EvoActionMenu.is_passable(mountain_cell), "EvoActionMenu.is_passable rejects mountain barrier with altitude 0.88 (> 0.85)")
+	# Defense posture & village tier formatting in ES & EN
+	for p_case in [
+		["open_harvest", "Cosecha abierta", "Open harvest"],
+		["patrol_fields", "Patrullando cultivos", "Patrolling fields"],
+		["mobilized_garrison", "Guarnición movilizada", "Mobilized garrison"]
+	]:
+		r._assert(
+			EvoUiStyle.get_defense_posture_label(p_case[0], "es").contains(p_case[1])
+			and EvoUiStyle.get_defense_posture_label(p_case[0], "en").contains(p_case[2]),
+			"EvoUiStyle.get_defense_posture_label formats '%s' in ES & EN" % p_case[0]
+		)
 
-	# 4. validate_and_balance_thermodynamics preserves positive ecological_impact minus excess when target_metabolic > 1.0
-	var high_vec := EvoTypes.BiophysicalVector.new(0.0, 1.0, 0.30, 1.0, 1.0, 0.0)
-	var balanced_high := EvoThermodynamics.validate_and_balance_thermodynamics(high_vec, false)
-	r._assert(is_equal_approx(balanced_high.metabolic_cost, 1.0), "validate_and_balance_thermodynamics caps metabolic_cost at 1.0 when target_metabolic > 1.0")
-	r._assert(is_equal_approx(balanced_high.ecological_impact, 0.10), "validate_and_balance_thermodynamics preserves positive ecological_impact minus excess (0.30 - 0.20 = 0.10)")
-
-	# 5. EvoLabModal.refresh() preserves checked strategy traits in strategy_trait_checks
-	var state := EvoCatalog.create_preset_world("preset-rift-savanna", "es")
-	var lab := EvoLabModal.new()
-	r.root.add_child(lab)
-	if lab._title_label == null:
-		lab._ready()
-	lab.open_modal(state, "es")
-	lab._switch_tab("strategies")
-	lab._start_new_item()
-	(lab.strategy_trait_checks["bio-thermal-tolerance"] as CheckBox).button_pressed = true
-	(lab.strategy_trait_checks["bio-social-instinct"] as CheckBox).button_pressed = true
-	lab.refresh(state)
-	r._assert((lab.strategy_trait_checks["bio-thermal-tolerance"] as CheckBox).button_pressed and (lab.strategy_trait_checks["bio-social-instinct"] as CheckBox).button_pressed, "EvoLabModal.refresh() preserves checked strategy traits in strategy_trait_checks")
-	lab.free()
-
-	# 6. EvoUiStyle.get_village_tier_label matches Deme.get_village_tier() across all 4 tiers (I..IV)
 	var tier_cases := [
 		{"pop": 65, "merged": 0, "def": 0, "hexes": ["0,0"], "tier": 1, "es": "I · Campamento", "en": "I · Camp"},
 		{"pop": 90, "merged": 0, "def": 1, "hexes": ["0,0"], "tier": 2, "es": "II · Aldea", "en": "II · Village"},
@@ -428,529 +704,363 @@ static func _test_bugfix_regressions(r) -> void:
 		var lbl_en := EvoUiStyle.get_village_tier_label(td.population, "en", td.merged_count, td.defense_tier, td.is_multi_hex())
 		r._assert(
 			td.get_village_tier() == int(tc["tier"]) and lbl_es == str(tc["es"]) and lbl_en == str(tc["en"]) and lbl_es.begins_with(td.get_village_roman() + " · "),
-			"EvoUiStyle.get_village_tier_label matches Deme.get_village_tier() for tier %d (pop=%d, def=%d, multi_hex=%s)" % [int(tc["tier"]), td.population, td.defense_tier, str(td.is_multi_hex())]
+			"EvoUiStyle.get_village_tier_label matches Deme.get_village_tier() for tier %d" % int(tc["tier"])
 		)
 
-	# 7. max_rural quota enforcement releases excess rural hexes when a deme drops in tier
-	var state_quota := EvoPresets.create_preset_world("preset-rift-savanna", "en")
-	var q_deme: EvoTypes.Deme = state_quota.demes["deme-rift-west"]
-	var q_other: EvoTypes.Deme = state_quota.demes["deme-rift-east"]
-	(state_quota.cells[q_deme.hex_id] as EvoTypes.HexCell).deme_ids.erase(q_deme.id)
-	(state_quota.cells[q_other.hex_id] as EvoTypes.HexCell).deme_ids.erase(q_other.id)
-	q_deme.hex_id = "0,0"
-	q_deme.urban_hex_ids = ["0,0"]
-	q_other.hex_id = "0,4"
-	q_other.urban_hex_ids = ["0,4"]
-	(state_quota.cells["0,0"] as EvoTypes.HexCell).deme_ids.assign([q_deme.id])
-	(state_quota.cells["0,4"] as EvoTypes.HexCell).deme_ids.assign([q_other.id])
-	q_deme.population = 400
-	q_deme.defense_tier = 2
-	for nid in HexMath.get_neighbor_ids(0, 0, state_quota.cells):
-		var nc: EvoTypes.HexCell = state_quota.cells[nid]
-		nc.biome = "savanna"
-		nc.altitude = 0.45
-		nc.current_resources = 500.0
-	EvoRuralHinterland.claim_hinterlands(state_quota)
-	var count_t4 := 0
-	for nid in HexMath.get_neighbor_ids(0, 0, state_quota.cells):
-		if (state_quota.cells[nid] as EvoTypes.HexCell).owner_deme_id == q_deme.id:
-			count_t4 += 1
-	r._assert(count_t4 == 4, "Tier 4 deme claims 4 rural hinterland hexes")
-
-	q_deme.population = 180
-	q_deme.defense_tier = 1
-	EvoRuralHinterland.claim_hinterlands(state_quota)
-	var count_t3 := 0
-	for nid in HexMath.get_neighbor_ids(0, 0, state_quota.cells):
-		if (state_quota.cells[nid] as EvoTypes.HexCell).owner_deme_id == q_deme.id:
-			count_t3 += 1
-	r._assert(q_deme.get_village_tier() == 3 and count_t3 == 2, "Dropping to Tier 3 releases excess rural hexes down to max_rural == 2")
-
-	q_deme.population = 70
-	q_deme.defense_tier = 0
-	EvoRuralHinterland.claim_hinterlands(state_quota)
-	var count_t1 := 0
-	for nid in HexMath.get_neighbor_ids(0, 0, state_quota.cells):
-		if (state_quota.cells[nid] as EvoTypes.HexCell).owner_deme_id == q_deme.id:
-			count_t1 += 1
-	r._assert(q_deme.get_village_tier() == 1 and count_t1 == 0, "Dropping to Tier 1 releases all rural hexes (max_rural == 0)")
-
-	# 8. Mountain/flood displacement relocates single-hex city, clears non-adjacent rural hexes, and splits disconnected 3-hex cities
-	var state_reloc := EvoPresets.create_preset_world("preset-rift-savanna", "en")
-	state_reloc.unlimited_pressure_mode = true
-	var r_d1: EvoTypes.Deme = state_reloc.demes["deme-rift-west"]
-	var r_d2: EvoTypes.Deme = state_reloc.demes["deme-rift-east"]
-	(state_reloc.cells[r_d1.hex_id] as EvoTypes.HexCell).deme_ids.erase(r_d1.id)
-	(state_reloc.cells[r_d2.hex_id] as EvoTypes.HexCell).deme_ids.erase(r_d2.id)
-	r_d1.hex_id = "0,0"
-	r_d1.urban_hex_ids = ["0,0"]
-	r_d2.hex_id = "1,2"
-	r_d2.urban_hex_ids = ["0,2", "1,2", "2,2"]
-	(state_reloc.cells["0,0"] as EvoTypes.HexCell).deme_ids.assign([r_d1.id])
-	for u_hid in r_d2.urban_hex_ids:
-		var uc: EvoTypes.HexCell = state_reloc.cells[u_hid]
-		uc.biome = "savanna"
-		uc.altitude = 0.45
-		uc.deme_ids.assign([r_d2.id])
-	r_d1.population = 180
-	r_d2.population = 360
-	r_d2.energy_reserves = 210.0
-	for nid in HexMath.get_neighbor_ids(0, 0, state_reloc.cells):
-		var nc: EvoTypes.HexCell = state_reloc.cells[nid]
-		nc.biome = "ocean"
-		nc.altitude = 0.05
-	var escape_cell: EvoTypes.HexCell = state_reloc.cells["-1,0"]
-	escape_cell.biome = "savanna"
-	escape_cell.altitude = 0.45
-	escape_cell.current_resources = 500.0
-	var far_rural_cell: EvoTypes.HexCell = state_reloc.cells["0,1"]
-	far_rural_cell.biome = "savanna"
-	far_rural_cell.altitude = 0.45
-	far_rural_cell.current_resources = 10.0
-	far_rural_cell.owner_deme_id = r_d1.id
-	far_rural_cell.land_use = "crops"
-	EvoTurnEngine.apply_set_biome(state_reloc, ["0,0"], "high_mountain", "en")
-	r._assert(r_d1.hex_id == "-1,0" and r_d1.urban_hex_ids == ["-1,0"], "Displaced deme relocates from high_mountain (0,0) to richest passable neighbor (-1,0)")
-	r._assert(far_rural_cell.owner_deme_id == "" and far_rural_cell.land_use == "wild", "Relocation clears rural hex (0,1) that is no longer adjacent to (-1,0)")
-	EvoTurnEngine.apply_set_biome(state_reloc, ["1,2"], "high_mountain", "en")
-	r._assert(r_d2.urban_hex_ids == ["0,2"] and state_reloc.demes.size() == 3, "Submerging/blocking middle district of 3-hex city splits disconnected wing into an allied sister city")
-
-	# 9. Seeded Ollama result application on next generation
-	var state_pf := EvoPresets.create_preset_world("preset-rift-savanna", "es")
-	EvoOllamaClient.clear_cache()
-	var pf_west: EvoTypes.Deme = state_pf.demes["deme-rift-west"]
-	pf_west.population = 150
-	var pf_ext_key := "none"
-	for opt in EvoActionMenu.build(pf_west, state_pf):
-		if str(opt["key"]) != "none":
-			pf_ext_key = str(opt["key"])
-			break
-	r._assert(pf_ext_key != "none", "Seeded test deme has a non-'none' external action (%s)" % pf_ext_key)
-	EvoOllamaClient.seed_deme_result(pf_west.id, {
-		"probabilities": {pf_ext_key: 0.99, "none": 0.01},
-		"domestic_probabilities": {"intensify": 0.99, "forage": 0.01},
-		"posture_probabilities": {"open_harvest": 0.10, "patrol_fields": 0.80, "mobilized_garrison": 0.10},
-		"confidence": 0.93
-	})
-	EvoDecisionModel.evaluate_all_demes(state_pf, "es", false)
+	# 2. All 6 EvoUiWidgets custom widgets
+	var w_bipolar := EvoUiWidgets.BipolarBar.new()
+	w_bipolar.set_data(0.65, "Trust", "+0.65")
+	var w_pill := EvoUiWidgets.StatusPill.new()
+	w_pill.set_status("PACT", EvoUiStyle.STATUS_OK, "diplomacy")
+	var w_kpi := EvoUiWidgets.KpiCard.new()
+	w_kpi.set_kpi("Population", "240", "+12", EvoUiStyle.STATUS_OK, 80.0, EvoUiStyle.ACCENT_BRASS, "III")
+	var w_glyph := EvoUiWidgets.VectorGlyph.new("forge", EvoUiStyle.ACCENT_GOLD_BRIGHT, 18.0)
+	var w_spark := EvoUiWidgets.SparkChart.new()
+	w_spark.set_series([{"name": "A", "color": EvoUiStyle.STATUS_OK, "values": PackedFloat32Array([100.0, 140.0, 180.0])}], PackedStringArray(["G0", "G1", "G2"]))
+	var w_vec := EvoUiWidgets.BipolarVectorChart.new()
+	w_vec.set_vector(EvoTypes.BiophysicalVector.new(0.2, 0.4, -0.1, 0.3, 0.5, 0.25), "en")
+	var w_icon_btn := EvoUiWidgets.make_icon_button("settings", "Settings", "ghost")
+	EvoUiWidgets.set_icon_button_variant(w_icon_btn, "active")
 	r._assert(
-		is_equal_approx(pf_west.last_confidence, 0.93)
-		and pf_west.defense_posture == "patrol_fields"
-		and pf_west.domestic_action == "intensify"
-		and str(pf_west.chosen_action.get("key", "")) == pf_ext_key,
-		"evaluate_all_demes applies seeded Ollama external action, domestic_action & posture cleanly"
+		is_equal_approx(w_bipolar.value, 0.65)
+		and w_kpi.value_label.text == "240"
+		and w_glyph.glyph_name == "forge"
+		and w_spark.series.size() == 1
+		and is_equal_approx(w_vec.vector.social_cohesion, 0.5),
+		"All 6 EvoUiWidgets custom controls instantiate and bind state cleanly"
 	)
-	EvoOllamaClient.clear_cache()
+	for wn in [w_bipolar, w_pill, w_kpi, w_glyph, w_spark, w_vec, w_icon_btn]:
+		wn.free()
 
-
-static func _test_turn_events_and_world_stats(r) -> void:
-	print("-- Testing Turn Events Queue, World Stats History & Serialization --")
-	var state := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
-	var total_events_seen := 0
-	var all_events_valid := true
-	for g_i in range(8):
-		EvoOllamaClient.clear_cache()
-		if g_i == 0 and state.demes.has("deme-rift-west"):
-			var dw: EvoTypes.Deme = state.demes["deme-rift-west"]
-			dw.energy_reserves = 200.0
-			dw.domestic_action = "fortify"
-			dw.chosen_action = EvoActionMenu.option("none")
-		EvoTurnEngine.advance_generation(state, "en")
-		total_events_seen += state.turn_events.size()
-		for ev in state.turn_events:
-			var ev_type := str(ev["type"])
-			var from_hex := str(ev["from_hex"])
-			var to_hex := str(ev["to_hex"])
-			if not (ev_type in EvoTypes.EVENT_TYPES) or not state.cells.has(from_hex) or not state.cells.has(to_hex):
-				all_events_valid = false
-				break
-	r._assert(total_events_seen > 0, "Multi-turn simulation populates state.turn_events (total=%d)" % total_events_seen)
-	r._assert(all_events_valid, "All turn_events entries have canonical type in EvoTypes.EVENT_TYPES and valid hex IDs")
-	r._assert(state.stats_history.size() == 8, "EvoTurnEngine.advance_generation records per-generation snapshot in state.stats_history")
-
-	# Verify EvoEnvPhase.run_environmental_phase clears turn_events
-	EvoTypes.push_event(state, "pact", "0,0", "1,0", "deme-rift-west", "deme-rift-east", 2.0, 0)
-	r._assert(not state.turn_events.is_empty(), "EvoTypes.push_event appends to state.turn_events")
-	EvoEnvPhase.run_environmental_phase(state, "en")
-	r._assert(state.turn_events.is_empty(), "EvoEnvPhase.run_environmental_phase clears state.turn_events")
-
-	# Verify STATS_HISTORY_LIMIT cap
-	for g_idx in range(20, 20 + EvoTypes.STATS_HISTORY_LIMIT + 15):
-		state.generation = g_idx
-		EvoTypes.record_turn_stats(state)
-	r._assert(state.stats_history.size() == EvoTypes.STATS_HISTORY_LIMIT, "EvoTypes.record_turn_stats caps state.stats_history at STATS_HISTORY_LIMIT (%d)" % EvoTypes.STATS_HISTORY_LIMIT)
-
-	# Verify JSON round-trip preserves stats_history and Deme fields
-	var sample_deme: EvoTypes.Deme = state.demes.values()[0]
-	sample_deme.infection_turns = 2
-	sample_deme.immunity_turns = 5
-	sample_deme.last_food_intake = 42.5
-	sample_deme.last_food_need = 36.25
-	sample_deme.last_population_delta = -7
-	var json_str := JSON.stringify(state.to_dict())
-	var parsed: Dictionary = JSON.parse_string(json_str)
-	var restored := EvoTypes.WorldState.from_dict(parsed)
-	r._assert(restored.stats_history.size() == state.stats_history.size(), "WorldState JSON round-trip preserves stats_history")
-	var restored_deme: EvoTypes.Deme = restored.demes[sample_deme.id]
-	r._assert(
-		restored_deme.infection_turns == 2
-		and restored_deme.immunity_turns == 5
-		and is_equal_approx(restored_deme.last_food_intake, 42.5)
-		and is_equal_approx(restored_deme.last_food_need, 36.25)
-		and restored_deme.last_population_delta == -7,
-		"Deme JSON round-trip preserves infection_turns, immunity_turns, last_food_intake, last_food_need, and last_population_delta"
-	)
-
-
-static func _test_ux_clarity_stats_lens_and_fx(r) -> void:
-	print("-- Testing Event Replay FX, Live Chronicle Feed, Stats Strip & HUD Readability --")
-	var packed: PackedScene = load("res://scenes/main.tscn")
-	var main: EvoMainController = packed.instantiate() as EvoMainController
-	main.quit_on_close_enabled = false
-	r.root.add_child(main)
-	if main.camera == null:
-		main._ready()
-
-	main.load_preset("preset-rift-savanna")
-	main.hud._set_startup_blocked(false)
-
-	r._assert(main.hud._stats_strip_panel != null and main.hud._stats_strip_panel.visible, "HUD A-vs-B stats strip panel exists and is visible")
-	r._assert(main.hud._event_feed_panel != null and main.hud._event_feed_panel.visible, "HUD live chronicle feed panel exists and is visible")
-
-	var saw_fx_active := false
-	for g_i in range(6):
-		EvoOllamaClient.clear_cache()
-		if g_i == 0 and main.world_state.demes.has("deme-rift-west"):
-			var dw: EvoTypes.Deme = main.world_state.demes["deme-rift-west"]
-			dw.population = 90
-			dw.defense_tier = 1
-			dw.energy_reserves = 200.0
-			dw.domestic_action = "fortify"
-			dw.chosen_action = EvoActionMenu.option("none")
-		main.step_generation()
-		main.world_renderer._process(0.016)
-		if not main.world_state.turn_events.is_empty() and not main.world_renderer._fx_active.is_empty():
-			saw_fx_active = true
-	r._assert(saw_fx_active, "world_renderer._fx_active is populated when turn_events is non-empty")
-
-	var feed_btn: Button = null
-	for child in main.hud._event_feed_vbox.get_children():
-		if child is Button:
-			feed_btn = child as Button
-			break
-	r._assert(feed_btn != null, "Live chronicle feed vbox contains clickable Button rows")
-	var latest_entry: EvoTypes.ChronicleEntry = main.world_state.chronicle.back()
-	main.world_renderer.selected_hex_id = "0,0"
-	feed_btn.pressed.emit()
-	r._assert(main.world_renderer.selected_hex_id == latest_entry.hex_id, "Clicking live chronicle feed button jumps world_renderer.selected_hex_id to entry hex (%s)" % latest_entry.hex_id)
-
-	r._assert(main.speed_index == 1 and EvoMainController.STEP_INTERVALS == [4.0, 2.0, 0.6], "Default speed_index is 1 with STEP_INTERVALS = [4.0, 2.0, 0.6]")
-	main.hud._on_speed_pressed()
-	r._assert(main.speed_index == 2, "First speed button press advances speed_index to 2 (0.6s)")
-	main.hud._on_speed_pressed()
-	r._assert(main.speed_index == 0, "Second speed button press wraps speed_index to 0 (4.0s)")
-	main.hud._on_speed_pressed()
-	r._assert(main.speed_index == 1, "Third speed button press returns speed_index to 1 (2.0s)")
-
-	main.world_state.macro_outcome_type = "ecological_equilibrium"
-	main.world_state.macro_outcome_title = "Equilibrium Reached"
-	main.world_state.macro_outcome_summary = "Populations stabilized."
-	main.hud.refresh(main.world_state)
-	r._assert(main.hud._milestone_banner.visible, "Milestone banner appears when macro_outcome_type is first set")
-	main.hud._milestone_banner.visible = false
-	main.hud.refresh(main.world_state)
-	r._assert(not main.hud._milestone_banner.visible, "Closed macro outcome banner does not re-open on subsequent hud.refresh() for the same macro_outcome_type")
-
-	r._assert(EvoCameraController.MIN_ZOOM <= 0.15, "Camera MIN_ZOOM allows full-map zoom-out (%.2f <= 0.15)" % EvoCameraController.MIN_ZOOM)
-	main.camera.apply_preset("fit")
-	r._assert(main.camera._target_zoom < 0.25 and main.camera._target_pan == Vector2.ZERO, "Camera apply_preset('fit') zooms out to fit full map (%.3f) and centers on Vector2.ZERO" % main.camera._target_zoom)
-	main.world_renderer._dirty = false
-	main.world_renderer._overlay_dirty = false
-	main.world_renderer.refresh_overlay(main.world_state)
-	r._assert(main.world_renderer._overlay_dirty and not main.world_renderer._dirty, "world_renderer.refresh_overlay marks only _overlay_dirty without triggering full column/prop _dirty rebuild")
-	main.hud.refresh_inspector_only(main.world_state)
-
-	main.free()
-
-	# Verify rural hinterland preservation when settling onto an open frontier
-	var bugs_state := EvoPresets.create_preset_world("preset-rift-savanna", "es", "strat-cooperation", "strat-war")
-	for cid in bugs_state.cells.keys():
-		var c: EvoTypes.HexCell = bugs_state.cells[cid]
-		c.deme_ids.clear()
-		c.owner_deme_id = ""
-		c.land_use = "wild"
-	var d_a: EvoTypes.Deme = bugs_state.demes["deme-rift-west"].duplicate_deme()
-	var d_b_tpl: EvoTypes.Deme = bugs_state.demes["deme-rift-east"].duplicate_deme()
-	bugs_state.demes.clear()
-	d_a.id = "deme-a-main"
-	d_a.hex_id = "-2,1"
-	d_a.urban_hex_ids = ["-2,1"]
-	d_a.population = 420
-	d_a.defense_tier = 2
-	d_a.energy_reserves = 210.0
-	bugs_state.demes[d_a.id] = d_a
-	(bugs_state.cells["-2,1"] as EvoTypes.HexCell).deme_ids.assign([d_a.id])
-	var crop_coords: Array[String] = ["-2,0", "-3,1", "-3,2", "-2,2"]
-	for cc in crop_coords:
-		var ccell: EvoTypes.HexCell = bugs_state.cells[cc]
-		ccell.biome = "savanna"
-		ccell.altitude = 0.42
-		ccell.owner_deme_id = d_a.id
-		ccell.land_use = "crops"
-	var db := d_b_tpl.duplicate_deme()
-	db.id = "deme-b-1"
-	db.hex_id = "1,0"
-	db.urban_hex_ids = ["1,0"]
-	db.population = 120
-	db.defense_tier = 1
-	db.energy_reserves = 120.0
-	bugs_state.demes[db.id] = db
-	(bugs_state.cells[db.hex_id] as EvoTypes.HexCell).deme_ids.assign([db.id])
-	d_a.domestic_action = "forage"
-	d_a.chosen_action = EvoActionMenu.option("settle", "-1,1")
-	db.domestic_action = "forage"
-	db.chosen_action = EvoActionMenu.option("none")
-	EvoBiophysPhase.run_biophysical_phase(bugs_state, "es")
-	var budded_safe := false
-	for did in bugs_state.demes.keys():
-		var d: EvoTypes.Deme = bugs_state.demes[did]
-		if d.lineage_id == d_a.lineage_id and d.id != d_a.id and d.hex_id == "-1,1":
-			budded_safe = true
-	var crops_kept := 0
-	for cc in crop_coords:
-		var ccell: EvoTypes.HexCell = bugs_state.cells[cc]
-		if ccell.owner_deme_id == d_a.id and ccell.land_use == "crops" and ccell.deme_ids.is_empty():
-			crops_kept += 1
-	r._assert(budded_safe and crops_kept == 4, "City settles new camp on open neighbor (-1,1) while keeping all 4 crops intact")
-
-
-static func _test_phases_1_2_3_improvements(r) -> void:
-	print("-- Testing Phases 1, 2 & 3 Event Types, Repelled Raids, Shader/Lens & Follow Camera --")
-	for ev_id in ["offer_pact", "offer_union", "demand_tribute", "aid", "trade", "raid_repelled"]:
-		r._assert(ev_id in EvoTypes.EVENT_TYPES, "EvoTypes.EVENT_TYPES includes '%s'" % ev_id)
-	var verb_es := EvoI18n.event_verb("raid_repelled", "es")
-	var verb_en := EvoI18n.event_verb("raid_repelled", "en")
-	r._assert(verb_es != "" and verb_es != "raid_repelled" and verb_en != "" and verb_en != "raid_repelled", "EvoI18n.event_verb('raid_repelled') returns non-empty localized ES/EN text")
-
-	var repel_state := EvoPresets.create_preset_world("preset-rift-savanna", "es", "strat-war", "strat-cooperation")
-	for cid in repel_state.cells.keys():
-		var c: EvoTypes.HexCell = repel_state.cells[cid]
-		c.deme_ids.clear()
-		c.owner_deme_id = ""
-		c.land_use = "wild"
-	var attacker: EvoTypes.Deme = repel_state.demes["deme-rift-west"]
-	var defender: EvoTypes.Deme = repel_state.demes["deme-rift-east"]
-	attacker.hex_id = "0,0"
-	attacker.urban_hex_ids = ["0,0"]
-	attacker.population = 45
-	attacker.defense_tier = 0
-	defender.hex_id = "1,0"
-	defender.urban_hex_ids = ["1,0"]
-	defender.population = 260
-	defender.defense_tier = 3
-	defender.defense_posture = "mobilized_garrison"
-	(repel_state.cells["0,0"] as EvoTypes.HexCell).biome = "savanna"
-	(repel_state.cells["0,0"] as EvoTypes.HexCell).altitude = 0.45
-	(repel_state.cells["0,0"] as EvoTypes.HexCell).deme_ids.assign([attacker.id])
-	(repel_state.cells["1,0"] as EvoTypes.HexCell).biome = "savanna"
-	(repel_state.cells["1,0"] as EvoTypes.HexCell).altitude = 0.45
-	(repel_state.cells["1,0"] as EvoTypes.HexCell).deme_ids.assign([defender.id])
-	attacker.chosen_action = EvoActionMenu.option("raid", defender.id)
-	defender.domestic_action = "forage"
-	defender.chosen_action = EvoActionMenu.option("none")
-	EvoBiophysPhase.run_biophysical_phase(repel_state, "es")
-	var has_repel_flow := repel_state.active_flows.any(func(fl: EvoTypes.HexEdgeFlow) -> bool: return fl.flow_type == "raid_repelled")
-	var has_raid_flow := repel_state.active_flows.any(func(fl: EvoTypes.HexEdgeFlow) -> bool: return fl.flow_type == "raid")
-	var has_repel_event := repel_state.turn_events.any(func(ev: Dictionary) -> bool: return str(ev["type"]) == "raid_repelled")
-	var has_raid_event := repel_state.turn_events.any(func(ev: Dictionary) -> bool: return str(ev["type"]) == "raid")
-	r._assert(has_repel_flow and not has_raid_flow and has_repel_event and not has_raid_event, "Defeated raid emits 'raid_repelled' flow and event instead of 'raid'")
-
-	var hex_shader := load("res://src/world/shaders/terrain_hex.gdshader")
-	r._assert(hex_shader is Shader, "res://src/world/shaders/terrain_hex.gdshader loads validly as Shader")
-
-	var packed: PackedScene = load("res://scenes/main.tscn")
-	var main: EvoMainController = packed.instantiate() as EvoMainController
-	main.quit_on_close_enabled = false
-	r.root.add_child(main)
-	if main.camera == null:
-		main._ready()
-	main.hud._set_startup_blocked(false)
-
-	main.hud._on_lens_pressed("diplomacy")
-	main.world_renderer._process(0.016)
-	r._assert(main.world_renderer.active_lens == "diplomacy" and main.world_renderer._anim_layer.modulate.a >= 0.85, "Diplomacy lens keeps world_renderer._anim_layer.modulate.a >= 0.85")
-
-	r._assert(main.hud._follow_events_btn != null and main.hud._follow_events_btn.toggle_mode, "main.hud._follow_events_btn exists as toggle button")
-	r._assert(not main.follow_events_enabled, "main.follow_events_enabled defaults to false")
-	main.hud._follow_events_btn.button_pressed = true
-	r._assert(main.follow_events_enabled and EvoMainController.STEP_INTERVALS == [4.0, 2.0, 0.6], "Enabling _follow_events_btn sets main.follow_events_enabled without altering STEP_INTERVALS")
-	main.hud._follow_events_btn.button_pressed = false
-	r._assert(not main.follow_events_enabled and EvoMainController.STEP_INTERVALS == [4.0, 2.0, 0.6], "Disabling _follow_events_btn clears main.follow_events_enabled without altering STEP_INTERVALS")
-
-	main.free()
-
-
-static func _test_wave2_storytelling_and_pooled_hud(r) -> void:
-	print("-- Testing Wave 2 Storytelling Overlays, 3-Beat Choreography & Pooled Causal HUD --")
-	var packed: PackedScene = load("res://scenes/main.tscn")
-	var main: EvoMainController = packed.instantiate() as EvoMainController
-	main.quit_on_close_enabled = false
-	r.root.add_child(main)
-	if main.camera == null:
-		main._ready()
-	main.hud._set_startup_blocked(false)
-
-	# 1. Four-Realms preset, multipolar Top Bar & 4-slot Stats Strip
-	main.load_preset("preset-four-realms")
-	var ws: EvoTypes.WorldState = main.world_state
+	# 3. Boot full app scene and verify all 27 EvoMainHud signals
+	var main := _boot_main_scene(r)
 	var hud: EvoMainHud = main.hud
-	var wr: EvoWorldRenderer = main.world_renderer
-	r._assert(ws.demes.size() == 4, "preset-four-realms spawns 4 active realms")
-	r._assert(hud._four_realms_badge.visible and not hud._matchup_card.visible, "4-Realms preset switches top bar from 1v1 matchup to multipolar badge")
-	var slot_widgets: Dictionary = hud.get_meta("_stats_slot_widgets")
-	var visible_slot_cards := 0
-	for k in slot_widgets.keys():
-		if ((slot_widgets[k] as Dictionary)["box"] as Control).visible:
-			visible_slot_cards += 1
-	r._assert(visible_slot_cards == 4, "Stats Strip renders all 4 active faction slots for preset-four-realms")
+	var expected_signals: Array[String] = [
+		"preset_selected", "matchup_changed", "matchup_reset_requested", "state_imported",
+		"play_pause_toggled", "step_generation_requested", "speed_changed", "follow_events_toggled",
+		"intentions_toggled", "language_changed", "settings_changed", "decision_models_changed",
+		"cognitive_settings_changed", "camera_preset_requested", "tool_changed",
+		"sea_level_change_requested", "lens_changed", "interaction_filter_changed",
+		"deme_selected", "hex_jump_requested", "lineage_highlight_requested",
+		"inject_trait_requested", "catalog_item_saved", "chronicle_entry_hovered",
+		"chronicle_entry_unhovered", "chronicle_entry_clicked", "quit_requested"
+	]
+	var missing_sigs: Array[String] = []
+	for sig in expected_signals:
+		if not hud.has_signal(sig):
+			missing_sigs.append(sig)
+	r._assert(expected_signals.size() == 27 and missing_sigs.is_empty(), "EvoMainHud exposes all 27 canonical signals including interaction_filter_changed")
 
-	# 2. Inspector "Why This Decision" (ethos, reason, plan, inbox), clickable Relations & newest-first social_memory
-	var d_keys: Array = ws.demes.keys()
+	# 4. Cognitive settings, Dual-Model Duel, & Ollama Blocking Popups
+	EvoUserSettings.config_path_override = ""
+	r._assert(EvoUserSettings.get_config_dir().ends_with("/.config/Evolution"), "Default config dir points to ~/.config/Evolution")
+	EvoUserSettings.config_path_override = r._suite_cfg_path
+	r._assert(EvoUserSettings.cognitive_mode == EvoUserSettings.MODE_CHAT_JSON and not EvoUserSettings.dual_model_duel, "Default cognitive engine uses chat_json single-pinned model")
+	r._assert(EvoDecisionModel.resolve_model_for_slot("A") == EvoUserSettings.DEFAULT_PRIMARY_MODEL and EvoDecisionModel.resolve_model_for_slot("B") == EvoUserSettings.DEFAULT_PRIMARY_MODEL, "Slots A & B share single pinned chat model by default")
+	r._assert(not hud.settings_modals._secondary_row.visible, "Settings popover hides secondary model row when dual_model_duel is false")
+
+	var test_cfg_path := ProjectSettings.globalize_path("user://test_evolution_settings.json")
+	EvoUserSettings.config_path_override = test_cfg_path
+	EvoUserSettings.primary_model = "custom-dec-a:4b"
+	EvoUserSettings.secondary_model = "custom-dec-b:4b"
+	EvoUserSettings.dual_model_duel = true
+	EvoUserSettings.save_settings()
+	EvoUserSettings.primary_model = EvoUserSettings.DEFAULT_PRIMARY_MODEL
+	EvoUserSettings.secondary_model = EvoUserSettings.DEFAULT_SECONDARY_MODEL
+	EvoUserSettings.dual_model_duel = false
+	EvoUserSettings.load_settings()
+	r._assert(EvoUserSettings.primary_model == "custom-dec-a:4b" and EvoUserSettings.secondary_model == "custom-dec-b:4b" and EvoUserSettings.dual_model_duel, "Settings JSON round-trip preserves dual_model_duel and Strategy A/B models")
+	hud.settings_modals.apply_decision_models_update(main.world_state)
+	hud.set_language("en")
+	r._assert(hud.settings_modals._secondary_row.visible and "Strategy A" in hud.settings_modals._primary_model_lbl.text and "Strategy B" in hud.settings_modals._secondary_model_lbl.text, "Enabling dual_model_duel reveals Strategy A/B selectors in settings popover")
+	r._assert("custom-dec-a:4b" in hud.settings_modals._models_diag_lbl.text and "custom-dec-b:4b" in hud.settings_modals._models_diag_lbl.text, "Settings diagnostic readout reflects both duel models")
+	r._assert("custom-dec-a:4b" in hud.top_bar.settings_button.tooltip_text and "custom-dec-b:4b" in hud.top_bar.settings_button.tooltip_text, "Top bar settings tooltip reflects active duel models")
+
+	# Ollama offline & missing models blocking popups
+	var quit_signals: Array[int] = [0]
+	hud.quit_requested.connect(func() -> void: quit_signals[0] += 1)
+	hud.settings_modals.show_ollama_offline_popup()
+	r._assert(hud.settings_modals.is_ollama_modal_visible() and hud.settings_modals.is_startup_blocked(), "Ollama offline popup is visible and blocks startup")
+	r._assert(hud.hotbar_dock.play_button.disabled and hud.hotbar_dock.step_button.disabled, "Play and Step buttons disabled while Ollama is offline")
+	r._assert(not hud.settings_modals._modal_download_btn.visible, "Download button hidden when Ollama is offline")
+	var blocked_gen := main.world_state.generation
+	main.step_generation()
+	r._assert(main.world_state.generation == blocked_gen, "Simulation cannot advance generation while startup is blocked")
+	hud.settings_modals.dismiss_ollama_modal()
+	r._assert(not hud.settings_modals.is_ollama_modal_visible() and quit_signals[0] == 1, "Dismissing Ollama offline popup emits quit_requested")
+
+	hud.settings_modals.show_missing_models_popup(["missing-dec:4b"])
+	r._assert(hud.settings_modals.is_ollama_modal_visible() and "missing-dec:4b" in hud.settings_modals._modal_desc_lbl.text, "Missing models popup lists missing model tags")
+	hud.settings_modals.dismiss_ollama_modal()
+	r._assert(not hud.settings_modals.is_ollama_modal_visible() and quit_signals[0] == 2, "Dismissing missing models popup emits quit_requested")
+
+	hud._set_startup_blocked(false)
+	DirAccess.remove_absolute(test_cfg_path)
+	EvoUserSettings.config_path_override = r._suite_cfg_path
+	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_CHAT_JSON
+	EvoUserSettings.primary_model = EvoUserSettings.DEFAULT_PRIMARY_MODEL
+	EvoUserSettings.secondary_model = EvoUserSettings.DEFAULT_SECONDARY_MODEL
+	EvoUserSettings.dual_model_duel = false
+	hud.settings_modals.apply_decision_models_update(main.world_state)
+
+	# 5. Zero Popup Overlap invariant across all popovers & modals
+	hud.top_bar.set_matchup_open(true)
+	hud.top_bar.matchup_popover_toggled.emit(true)
+	r._assert(hud.top_bar.is_matchup_open(), "Matchup popover opens")
+	hud.stats_strip.set_chart_open(true)
+	hud.stats_strip.chart_toggled.emit(true)
+	r._assert(hud.stats_strip.is_chart_open() and not hud.top_bar.is_matchup_open(), "Zero Popup Overlap: opening chart drawer closes matchup popover")
+	hud._on_settings_toggled()
+	r._assert(hud.settings_modals.is_settings_open() and not hud.stats_strip.is_chart_open(), "Zero Popup Overlap: opening settings popover closes chart drawer")
+	hud.hotbar_dock.set_legend_open(true)
+	hud.hotbar_dock.legend_toggled.emit(true)
+	r._assert(hud.hotbar_dock.is_legend_open() and not hud.settings_modals.is_settings_open(), "Zero Popup Overlap: opening legend popover closes settings popover")
+	hud.open_diplomacy_modal()
+	r._assert(hud.diplomacy_modal.visible and not hud.hotbar_dock.is_legend_open(), "Zero Popup Overlap: opening Diplomacy modal closes floating popovers")
+	hud.open_notebook_modal()
+	r._assert(hud.notebook_modal.visible and not hud.diplomacy_modal.visible, "Zero Popup Overlap: opening Notebook modal closes Diplomacy modal")
+	r._assert(hud.close_top_modal() and not hud.notebook_modal.visible, "close_top_modal() dismisses active top modal cleanly")
+
+	# 6. Playback, Speed Cycle, Follow Events, Lenses, Interaction Filters & Terraform Tools
+	r._assert(main.speed_index == 1 and EvoMainController.STEP_INTERVALS == [4.0, 2.0, 0.6], "Default speed_index == 1 with STEP_INTERVALS == [4.0, 2.0, 0.6]")
+	hud.hotbar_dock.cycle_speed()
+	r._assert(main.speed_index == 2, "Speed cycle advances to index 2 (0.6s)")
+	hud.hotbar_dock.cycle_speed()
+	r._assert(main.speed_index == 0, "Speed cycle wraps to index 0 (4.0s)")
+	hud.hotbar_dock.cycle_speed()
+	r._assert(main.speed_index == 1, "Speed cycle returns to index 1 (2.0s)")
+
+	r._assert(not main.follow_events_enabled, "follow_events_enabled defaults to false")
+	hud.hotbar_dock.follow_events_button.button_pressed = true
+	r._assert(main.follow_events_enabled, "Hotbar follow_events_button enables main.follow_events_enabled")
+	hud.hotbar_dock.follow_events_button.button_pressed = false
+	r._assert(not main.follow_events_enabled, "Hotbar follow_events_button disables main.follow_events_enabled")
+
+	for lens_id in ["food", "health", "diplomacy", "territory", "biome"]:
+		hud.hotbar_dock.set_lens(lens_id, true)
+		r._assert(main.world_renderer.active_lens == lens_id, "Hotbar lens switch updates world_renderer.active_lens to '%s'" % lens_id)
+
+	for filter_id in ["conflict", "diplomacy", "economy", "ecology", "all"]:
+		hud.set_interaction_filter(filter_id)
+		r._assert(main.world_renderer.interaction_filter == filter_id, "HUD interaction_filter_changed wires '%s' to EvoWorldRenderer" % filter_id)
+
+	# Environmental tools via Hotbar Dock & MainController
+	main.world_state.selective_pressure_points = 100
+	hud.hotbar_dock.set_tool("set_biome", "tundra", true)
+	main._on_world_hex_clicked("0,0", MOUSE_BUTTON_LEFT)
+	r._assert((main.world_state.cells["0,0"] as EvoTypes.HexCell).biome == "tundra", "Terraform set_biome applies cleanly via hotbar dock + main controller")
+	hud.hotbar_dock.set_tool("adjust_altitude", "raise", true)
+	var alt_before := (main.world_state.cells["0,0"] as EvoTypes.HexCell).altitude
+	main._on_world_hex_clicked("0,0", MOUSE_BUTTON_LEFT)
+	r._assert((main.world_state.cells["0,0"] as EvoTypes.HexCell).altitude > alt_before, "Terraform adjust_altitude raises hex altitude")
+	var sea_before := main.world_state.sea_level
+	main._on_sea_level_change_requested(0.05)
+	r._assert(is_equal_approx(main.world_state.sea_level, sea_before + 0.05), "Sea level adjustment applies cleanly")
+	hud.hotbar_dock.select_hotbar_slot(0)
+
+	# 7. Four-Realms Multipolar HUD + 4-Tab EvoHudInspectorPanel + Pooled Zero-Churn Refresh
+	main.load_preset("preset-four-realms")
+	hud.set_language("en")
+	main._on_language_changed("en")
+	var ws: EvoTypes.WorldState = main.world_state
+	r._assert(ws.demes.size() == 4, "preset-four-realms spawns 4 active realms")
+	r._assert(hud.top_bar._chip_four_box.visible and not hud.top_bar._chip_duel_box.visible, "4-Realms preset switches Top Bar matchup chip to multipolar mode")
+	r._assert(hud.stats_strip.get_visible_slot_count() == 4, "Stats Strip renders all 4 active faction slots in 4-Realms")
+
+	# Enrich two realms with multi-hex union, rural hinterland, bilateral opinions, proposals, siege, casus belli, ethos, inbox & memory
+	var d_keys := ws.demes.keys()
 	var d0: EvoTypes.Deme = ws.demes[d_keys[0]]
 	var d1: EvoTypes.Deme = ws.demes[d_keys[1]]
-	d0.ethos = {"martial": 0.45, "mercantile": 0.80, "communal": -0.20}
+	_reset_savanna_board(ws)
+	_place_deme(ws, d0, ["0,0", "1,0"], 320, 190.0)
+	_place_deme(ws, d1, ["0,2"], 220, 150.0)
+	_place_deme(ws, ws.demes[d_keys[2]], ["-2,2"], 150, 120.0)
+	_place_deme(ws, ws.demes[d_keys[3]], ["2,-2"], 150, 120.0)
+	d0.defense_tier = 2
+	d0.defense_posture = "patrol_fields"
+	d0.under_siege_turns = 2
+	d0.besieged_by_id = d1.id
+	d0.ethos = {"martial": 0.45, "mercantile": 0.80, "communal": -0.25}
 	d0.last_reason = "Secure central delta grain corridor before drought"
 	d0.current_plan = "Build alliance with canopy neighbors"
-	d0.inbox = [{"from_id": d1.id, "from_name": d1.name, "text": "Let us share the river trade!", "turn": 0}]
-	d0.social_memory = ["G2: Signed trade pact with " + d1.name, "G1: Repelled border raid"]
-	var rel: EvoTypes.Relation = EvoRelations.record(ws, d0, d1, 0.52, "Trade pact signed")
-	rel.pact_turns = 3
-	rel.vassal_of = d0.id
-	rel.vassal_turns = 4
-	rel.adjust_favor(d0.id, 0.35)
+	d0.last_outcome = "Defended frontier granaries"
+	d0.last_envoy_sent = "Hold the river crossing!"
+	d0.inbox = [{"from_id": d1.id, "from_name": d1.name, "text": "Let us share the river trade!", "turn": 1}]
+	d0.social_memory = ["T2: Signed trade pact with " + d1.name, "T1: Repelled border raid"]
+	(ws.cells["-1,0"] as EvoTypes.HexCell).biome = "savanna"
+	(ws.cells["-1,0"] as EvoTypes.HexCell).altitude = 0.45
+	(ws.cells["-1,0"] as EvoTypes.HexCell).owner_deme_id = d0.id
+	(ws.cells["-1,0"] as EvoTypes.HexCell).land_use = "crops"
 
+	var rel01 := EvoRelations.record(ws, d0, d1, 0.45, "Border trade and treaty talks")
+	if rel01.id_a == d0.id:
+		rel01.opinion_a_to_b = 0.55
+		rel01.opinion_b_to_a = -0.35
+	else:
+		rel01.opinion_a_to_b = -0.35
+		rel01.opinion_b_to_a = 0.55
+	rel01.sync_trust()
+	rel01.pact_turns = 3
+	rel01.vassal_of = d0.id
+	rel01.vassal_turns = 4
+	rel01.proposal_kind = "union"
+	rel01.proposal_from = d1.id
+	rel01.proposal_gen = ws.generation
+	d0.casus_belli[d1.id] = 2
+
+	main.world_renderer.set_world_state(ws)
+	hud.set_world_state(ws)
 	hud.select_deme(d0.id)
 	hud.refresh(ws)
-	var w: Dictionary = hud._insp_widgets
-	r._assert(hud._event_feed_pool.size() == EvoHudBannersToasts.POOL_SIZE, "Live Chronicle pre-allocates 30 pooled rows")
-	r._assert(not w.is_empty() and "Secure central delta" in (w["why_reason"] as Label).text, "Inspector Why-This-Decision card displays deme.last_reason")
-	r._assert("Build alliance" in (w["why_plan"] as Label).text, "Inspector displays deme.current_plan")
-	var inbox_lbls: Array = w["inbox_lbls"]
-	r._assert((inbox_lbls[0] as Label).visible and "river trade" in (inbox_lbls[0] as Label).text, "Inspector displays diplomatic inbox quote")
-	var merc_bar: ProgressBar = (w["ethos_mercantile"] as Dictionary)["bar"] as ProgressBar
-	r._assert(w.has("ethos_martial") and w.has("ethos_mercantile") and w.has("ethos_communal") and merc_bar.value > 80.0, "Inspector updates 3-axis ethos mini-bars")
-	var rel_btns: Array = w["rel_btns"]
-	var rel_btn: Button = rel_btns[0] as Button
-	var d1_short := EvoHudInspectorFormatters.format_short_deme_label(d1).split(" (")[0]
-	r._assert(rel_btn.visible and d1_short in rel_btn.text and "🤝" in rel_btn.text and "👑" in rel_btn.text and d1.name in rel_btn.tooltip_text, "Inspector renders clickable Relations row with pact/vassal badges and full tooltip")
-	var mem_lbl: Label = w["mem_lbl"] as Label
-	r._assert(mem_lbl.visible and "G2:" in mem_lbl.text, "Inspector renders newest-first social_memory")
 
-	# 3. Verify Zero queue_free() Widget Churn & Fast hud.refresh() (< 15 ms headless)
-	for i in range(25):
+	var insp: EvoHudInspectorPanel = hud.inspector_panel
+	r._assert(insp.get_deme_selector().item_count == 4, "Inspector village selector lists all 4 living settlements")
+	r._assert("0,0) · (1,0" in insp._coords_lbl.text, "Inspector header displays all districts of multi-hex city")
+
+	# Tab 1: Overview (multi-district count, rural defense posture, crisis chips)
+	insp.set_tab("overview")
+	r._assert("2 united districts" in insp._union_v_lbl.text and "Patrolling fields" in insp._posture_pill._label.text, "Inspector Overview tab displays united districts and rural defense posture")
+
+	# Tab 2: Relations (alerts for siege/proposal/casus-belli, bilateral opinions, inbox, sent envoy, social memory)
+	insp.set_tab("relations")
+	r._assert(insp._alerts_card.visible, "Inspector Relations tab surfaces pending proposal, siege & casus belli alerts")
+	var rel_texts: Array[String] = []
+	_collect_label_texts(insp._sheet_relations, rel_texts)
+	var joined_rel := "\n".join(rel_texts)
+	r._assert("river trade" in joined_rel and "Hold the river crossing" in joined_rel and "T2" in joined_rel, "Inspector Relations tab displays incoming inbox, outgoing envoy & newest-first social memory")
+	var ncard0: Dictionary = insp._neighbor_cards[0]
+	var bar_us: EvoUiWidgets.BipolarBar = ncard0["bar_us"]
+	var bar_them: EvoUiWidgets.BipolarBar = ncard0["bar_them"]
+	r._assert(is_equal_approx(bar_us.value, 0.55) and is_equal_approx(bar_them.value, -0.35), "Inspector Relations card renders asymmetric bilateral opinions (us +0.55 / them -0.35)")
+	var city_rel_lines := EvoHudInspectorPanel.build_deme_relations_lines(ws, "en", d0)
+	var self_listed := city_rel_lines.any(func(item: Dictionary) -> bool: return str(item["deme_id"]) == d0.id)
+	r._assert(not self_listed, "Multi-hex city excludes its own districts from neighbor relations")
+
+	# Tab 3: Economy & Rural Hinterland
+	insp.set_tab("economy")
+	r._assert(insp._rural_card.visible and "1 / " in insp._rural_quota_pill._label.text and insp._rural_chips[0].visible, "Inspector Economy tab displays claimed rural hinterland quota and clickable crop chips")
+
+	# Tab 4: Mind & Agency (3-axis ethos BipolarBars, reason, plan, outcome)
+	insp.set_tab("mind")
+	r._assert(
+		is_equal_approx(insp._ethos_martial.value, 0.45)
+		and is_equal_approx(insp._ethos_mercantile.value, 0.80)
+		and is_equal_approx(insp._ethos_communal.value, -0.25),
+		"Inspector Mind tab updates 3-axis ethos BipolarBars accurately"
+	)
+	r._assert("Secure central delta" in insp._delib_reason_lbl.text and "Build alliance" in insp._delib_plan_v_lbl.text, "Inspector Mind tab displays last_reason and current_plan")
+
+	# Clicking secondary urban hex selects owning multi-hex Deme; clicking empty hex switches inspector to Economy tab
+	main._on_world_hex_clicked("1,0", MOUSE_BUTTON_LEFT)
+	r._assert(main.world_renderer.selected_deme_id == d0.id and hud.get_selected_deme_id() == d0.id, "Clicking secondary urban district (1,0) selects owning multi-hex Deme")
+	var empty_hid := ""
+	for hid in ws.cells.keys():
+		if (ws.cells[hid] as EvoTypes.HexCell).deme_ids.is_empty():
+			empty_hid = str(hid)
+			break
+	main._on_world_hex_clicked(empty_hid, MOUSE_BUTTON_LEFT)
+	r._assert(main.world_renderer.selected_deme_id == "" and hud.get_selected_deme_id() == "" and insp._active_tab == "economy", "Clicking empty hex clears selected deme and switches inspector to Economy habitat tab")
+	hud.select_deme(d0.id)
+
+	# 8. Structured Collapsible Chronicle Feed (EvoHudBannersToasts) + Zero Widget Churn + Fast Refresh
+	var feed: EvoHudBannersToasts = hud.banners_toasts
+	r._assert(feed._row_pool.size() == EvoHudBannersToasts.POOL_SIZE, "EvoHudBannersToasts pre-allocates 30 pooled chronicle rows")
+	for i in range(45):
 		var ce := EvoTypes.ChronicleEntry.new()
-		ce.generation = i + 1
-		ce.event_type = "trade" if i % 2 == 0 else "raid"
+		ce.id = "ce-test-%d" % i
+		ce.generation = (i / 5) + 1
+		ce.event_type = "trade" if i % 3 == 0 else ("raid" if i % 3 == 1 else "cultural_schism")
 		ce.hex_id = d0.hex_id
 		ce.target_hex_id = d1.hex_id
 		ce.deme_id = d0.id
+		ce.target_deme_id = d1.id
 		ce.actor_name = d0.name
 		ce.target_name = d1.name
-		ce.title = "Event %d" % i
-		ce.reason = "Reason %d" % i
-		ce.causal_explanation = "Causal detail %d" % i
+		ce.title = "Chronicle Event %d" % i
+		ce.reason = "Strategic reason %d" % i
+		ce.causal_explanation = "Causal trace %d" % i
 		ws.chronicle.append(ce)
+	ws.turn_events = [
+		{"type": "raid", "from_hex": d0.hex_id, "to_hex": d1.hex_id, "from_deme": d0.id, "to_deme": d1.id, "actor_name": d0.name, "target_name": d1.name, "magnitude": 14.0, "casualties": 8}
+	]
+	ws.last_turn_events = ws.turn_events.duplicate(true)
 	hud.refresh(ws)
+	r._assert(feed.get_visible_entry_count() == EvoHudBannersToasts.POOL_SIZE, "Chronicle feed fills up to POOL_SIZE structured rows")
 
-	var feed_children_before := hud._event_feed_vbox.get_child_count()
-	var deme_children_before := hud._deme_sheet_vbox.get_child_count()
-	var pool_row0_id := hud._event_feed_pool[0].get_instance_id()
-	var why_reason_id := (w["why_reason"] as Label).get_instance_id()
-	var rel_row0_id := rel_btn.get_instance_id()
+	feed.set_collapsed(true)
+	r._assert(feed.is_collapsed() and not feed._feed_body_vbox.visible, "Chronicle feed collapses cleanly")
+	feed.set_collapsed(false)
+	r._assert(not feed.is_collapsed() and feed._feed_body_vbox.visible, "Chronicle feed expands cleanly")
 
+	# Milestone banner shows once per macro_outcome_type and does not re-open when closed
+	ws.macro_outcome_type = "ecological_equilibrium"
+	ws.macro_outcome_title = "Equilibrium Reached"
+	ws.macro_outcome_summary = "Populations stabilized."
+	hud.refresh(ws)
+	r._assert(feed._milestone_banner.visible, "Milestone banner appears when macro_outcome_type is first set")
+	feed._milestone_banner.visible = false
+	hud.refresh(ws)
+	r._assert(not feed._milestone_banner.visible, "Dismissed milestone banner stays closed across subsequent refreshes")
+	feed.show_toast("Test notification", EvoUiStyle.STATUS_OK)
+	r._assert(feed._toast_pill.visible, "Toast pill displays notification cleanly")
+
+	# Verify Zero Widget Churn & Fast Pooled hud.refresh()
+	var pool0_id := (feed._row_pool[0]["panel"] as PanelContainer).get_instance_id()
+	var ncard0_id := (insp._neighbor_cards[0]["panel"] as PanelContainer).get_instance_id()
 	var t0 := Time.get_ticks_usec()
-	for _i in range(5):
+	for _ri in range(5):
 		ws.generation += 1
 		hud.refresh(ws)
 	var avg_refresh_ms := float(Time.get_ticks_usec() - t0) / 5000.0
-	r._assert(hud._event_feed_vbox.get_child_count() == feed_children_before and hud._event_feed_pool[0].get_instance_id() == pool_row0_id, "Pooled Chronicle preserves exact child count & widget instances across refreshes")
-	r._assert(hud._deme_sheet_vbox.get_child_count() == deme_children_before and (w["why_reason"] as Label).get_instance_id() == why_reason_id and (rel_btns[0] as Button).get_instance_id() == rel_row0_id, "Pooled Inspector preserves exact child count & widget instances across refreshes")
-	r._assert(avg_refresh_ms < 15.0, "Pooled hud.refresh() stays fast (< 15 ms headless; got %.2f ms)" % avg_refresh_ms)
+	r._assert((feed._row_pool[0]["panel"] as PanelContainer).get_instance_id() == pool0_id and (insp._neighbor_cards[0]["panel"] as PanelContainer).get_instance_id() == ncard0_id, "Pooled Chronicle & Inspector preserve exact widget instances across refreshes")
+	r._assert(avg_refresh_ms < 15.0, "Pooled Obsidian Atlas hud.refresh() stays fast (< 15 ms headless; got %.2f ms)" % avg_refresh_ms)
 
-	# 4. 3-Beat Choreography FX, Single-Event Replay, Persistent Last-Turn Trail, Spotlighting, Intentions & Lenses
-	ws.turn_events = [
-		{"type": "offer_pact", "from_hex": d0.hex_id, "to_hex": d1.hex_id, "actor_name": d0.name, "target_name": d1.name, "envoy": "Peace!"},
-		{"type": "raid", "from_hex": d1.hex_id, "to_hex": d0.hex_id, "actor_name": d1.name, "target_name": d0.name, "amount": 18},
-		{"type": "cultural_schism", "from_hex": d0.hex_id, "to_hex": d0.hex_id, "actor_name": d0.name, "target_name": ""}
-	]
-	ws.last_turn_events = ws.turn_events.duplicate(true)
-	EvoEventFxRenderer.enqueue_turn(wr, ws, 1.0)
-	r._assert(not EvoEventFxRenderer.is_replay_complete(wr) and EvoEventFxRenderer.has_active_fx(wr), "3-beat enqueue_turn activates staged FX replay")
-	var b1_start := -1.0
-	var b2_start := -1.0
-	var b3_start := -1.0
-	for fx in wr._fx_active:
-		var b := int(fx["beat"])
-		if b == 1:
-			b1_start = float(fx["start"])
-		elif b == 2:
-			b2_start = float(fx["start"])
-		elif b == 3:
-			b3_start = float(fx["start"])
-	r._assert(b1_start >= 0.0 and b2_start > b1_start and b3_start > b2_start, "3-beat choreography schedules Beat 1 < Beat 2 < Beat 3 sequentially")
-	wr._anim_time += 4.0
-	r._assert(EvoEventFxRenderer.is_replay_complete(wr), "3-beat replay reports complete after beat window elapses")
+	# 9. EvoDiplomacyModal (3 tabs, 5 matrix filters & focus/select signals)
+	var dip_focus_hits: Array[int] = [0]
+	var dip_select_hits: Array[int] = [0]
+	hud.diplomacy_modal.focus_pair_requested.connect(func(_f, _t, _e, _rsn) -> void: dip_focus_hits[0] += 1)
+	hud.diplomacy_modal.select_deme_requested.connect(func(_did, _hid) -> void: dip_select_hits[0] += 1)
+	hud.open_diplomacy_modal()
+	r._assert(hud.diplomacy_modal.visible and hud.diplomacy_modal._tab_bar.tab_count == 3, "EvoDiplomacyModal opens cleanly with 3 tabs")
+	for mf in EvoDiplomacyModal.MATRIX_FILTERS:
+		hud.diplomacy_modal.set_matrix_filter(mf)
+		r._assert(hud.diplomacy_modal._matrix_filter == mf, "EvoDiplomacyModal switches Relations Matrix filter to '%s'" % mf)
+	hud.diplomacy_modal.set_matrix_filter("all")
+	r._assert(hud.diplomacy_modal._matrix_list_vbox.get_child_count() >= 1, "Diplomacy Matrix renders active bilateral relation rows")
+	hud.diplomacy_modal.set_active_tab(1)
+	r._assert(hud.diplomacy_modal._interactions_page.visible and hud.diplomacy_modal._interactions_list_vbox.get_child_count() >= 1, "Diplomacy Tab 2 renders active turn interactions")
+	hud.diplomacy_modal.set_active_tab(2)
+	r._assert(hud.diplomacy_modal._standings_page.visible and hud.diplomacy_modal._standings_vbox.get_child_count() >= 1, "Diplomacy Tab 3 renders faction standings")
+	hud.diplomacy_modal._emit_focus_pair(d0.hex_id, d1.hex_id, "pact", "Inspect pact")
+	r._assert(dip_focus_hits[0] == 1 and not hud.diplomacy_modal.visible, "EvoDiplomacyModal focus_pair_requested emits and closes modal")
+	hud.open_diplomacy_modal()
+	hud.diplomacy_modal._emit_select_deme(d1.id, d1.hex_id)
+	r._assert(dip_select_hits[0] == 1 and not hud.diplomacy_modal.visible, "EvoDiplomacyModal select_deme_requested emits and closes modal")
 
-	EvoEventFxRenderer.replay_single_event(wr, {"type": "trade", "from_hex": d0.hex_id, "to_hex": d1.hex_id, "actor_name": d0.name, "target_name": d1.name})
-	r._assert(EvoEventFxRenderer.has_active_fx(wr), "replay_single_event spawns immediate spotlight replay FX")
-	wr.set_spotlight_event(d0.hex_id, d1.hex_id, "raid")
-	r._assert(EvoWorldOverlayRenderer._spotlight_from_hex == d0.hex_id and EvoWorldOverlayRenderer._spotlight_to_hex == d1.hex_id and EvoWorldOverlayRenderer._spotlight_event_type == "raid", "set_spotlight_event activates Chronicle-to-Map spotlight arc")
-	wr.clear_spotlight_event()
-	r._assert(EvoWorldOverlayRenderer._spotlight_from_hex == "" and EvoWorldOverlayRenderer._spotlight_to_hex == "", "clear_spotlight_event clears spotlight state")
-	wr.set_show_intentions(false)
-	r._assert(not EvoWorldOverlayRenderer._show_intentions, "set_show_intentions toggles Live Intentions overlay off")
-	wr.set_show_intentions(true)
-	r._assert(EvoWorldOverlayRenderer._show_intentions, "set_show_intentions toggles Live Intentions overlay on")
-
-	for lens_id in ["diplomacy", "food", "territory"]:
-		hud._on_lens_pressed(lens_id)
-		EvoHudHotbarDock.refresh_legend_for_hud(hud, ws, "en")
-		var legend_texts: Array[String] = []
-		_collect_label_texts(hud._legend_vbox, legend_texts)
-		var joined := " | ".join(legend_texts)
-		if lens_id == "diplomacy":
-			r._assert("Trust arc" in joined and "Vassalage" in joined, "Diplomacy legend matches trust-colored arcs & vassalage")
-		elif lens_id == "food":
-			r._assert("Adequacy % pill" in joined, "Food legend matches caloric adequacy % pill")
-		elif lens_id == "territory":
-			r._assert("Multipolar" in joined, "Territory legend adapts to 4-Realms multipolar map")
-
-	# 5. Notebook 5 Semantic Filters & Entry Spotlight Jump
-	var schism_ce := EvoTypes.ChronicleEntry.new()
-	schism_ce.generation = 9
-	schism_ce.event_type = "cultural_schism"
-	schism_ce.hex_id = d0.hex_id
-	schism_ce.target_hex_id = d1.hex_id
-	schism_ce.deme_id = d0.id
-	schism_ce.actor_name = d0.name
-	schism_ce.target_name = d1.name
-	schism_ce.title = "Cultural Schism"
-	schism_ce.reason = "Frontier ethos split"
-	schism_ce.causal_explanation = "Ethos diverged."
-	ws.chronicle.append(schism_ce)
-
+	# 10. Upgraded EvoNotebookModal (5 filters, live search, settlement filter, pagination & spotlight jump)
 	var nb_clicks: Array[int] = [0]
-	hud.notebook_modal.entry_clicked.connect(func(_f, _t, _e, _reason): nb_clicks[0] += 1)
+	hud.notebook_modal.entry_clicked.connect(func(_f, _t, _e, _rsn) -> void: nb_clicks[0] += 1)
 	hud.open_notebook_modal()
-	r._assert(hud.notebook_modal.FILTER_KEYS == ["all", "war", "diplomacy", "health", "evolution"], "Notebook uses 5 semantic category filters")
-	hud.notebook_modal.set_filter("evolution")
-	r._assert(hud.notebook_modal._cards_vbox.get_child_count() >= 1, "Notebook evolution filter surfaces cultural_schism entries")
-	hud.notebook_modal._on_jump_pressed(schism_ce.hex_id, schism_ce.target_hex_id, schism_ce.deme_id, schism_ce.event_type, schism_ce.reason)
+	r._assert(hud.notebook_modal.FILTER_KEYS == ["all", "conflict", "diplomacy", "economy", "ecology"], "EvoNotebookModal uses 5 Obsidian Atlas semantic category filters")
+	# 45+ entries exceed PAGE_SIZE (40) -> Load More button present at end of _cards_vbox
+	var has_load_more := hud.notebook_modal._cards_vbox.get_child_count() > 0 and hud.notebook_modal._cards_vbox.get_child(hud.notebook_modal._cards_vbox.get_child_count() - 1) is Button
+	r._assert(has_load_more, "EvoNotebookModal paginates > PAGE_SIZE (40) entries with a Load More button")
+	hud.notebook_modal._on_load_more_pressed()
+	r._assert(hud.notebook_modal._display_limit == EvoNotebookModal.PAGE_SIZE * 2, "Load More increases Notebook display limit by PAGE_SIZE")
+	hud.notebook_modal.set_filter("ecology")
+	r._assert(hud.notebook_modal._cards_vbox.get_child_count() >= 1, "Notebook 'ecology' filter surfaces cultural_schism entries")
+	hud.notebook_modal.set_search_query("Event 44")
+	r._assert("1" in hud.notebook_modal._count_pill._label.text, "Notebook live search narrows chronicle results accurately")
+	hud.notebook_modal.set_search_query("")
+	hud.notebook_modal.set_filter("all")
+	hud.notebook_modal.set_settlement_filter(d0.id)
+	r._assert(hud.notebook_modal._cards_vbox.get_child_count() >= 1, "Notebook settlement filter narrows entries to selected deme")
+	hud.notebook_modal._on_jump_pressed(d0.hex_id, d1.hex_id, d0.id, "raid", "Test jump")
 	r._assert(nb_clicks[0] == 1 and not hud.notebook_modal.visible, "Notebook View-on-Map emits entry_clicked spotlight and closes modal")
 
-	# 6. TreeModal cultural_schism & Clickable Village Jump
+	# 11. Zoomable EvoTreeModal (zoom presets, fit_to_view, cultural_schism & village jump)
 	var schism_lin := EvoTypes.LineageNode.new()
-	schism_lin.id = "lin-wave2-schism"
+	schism_lin.id = "lin-obsidian-schism"
 	schism_lin.name = "Schism Branch"
 	schism_lin.parent_id = d0.lineage_id
 	schism_lin.founded_generation = 9
@@ -959,31 +1069,201 @@ static func _test_wave2_storytelling_and_pooled_hud(r) -> void:
 	schism_lin.color = "#a855f7"
 	ws.lineage_tree[schism_lin.id] = schism_lin
 	var tree_jumps: Array[int] = [0]
-	hud.tree_modal.jump_to_hex_requested.connect(func(_h, _d): tree_jumps[0] += 1)
+	hud.tree_modal.jump_to_hex_requested.connect(func(_h, _d) -> void: tree_jumps[0] += 1)
 	hud.open_tree_modal(d0.lineage_id)
-	var has_clickable_village_btn := false
+	hud.tree_modal.set_zoom(1.25)
+	r._assert(is_equal_approx(hud.tree_modal._canvas.zoom, 1.25), "EvoTreeModal zoom preset updates canvas zoom to 1.25")
+	hud.tree_modal.set_zoom(0.75)
+	r._assert(is_equal_approx(hud.tree_modal._canvas.zoom, 0.75), "EvoTreeModal zoom preset updates canvas zoom to 0.75")
+	var has_village_btn := false
 	for child in hud.tree_modal._detail_vbox.get_children():
 		if child is Button and d0.name in (child as Button).text:
-			has_clickable_village_btn = true
+			has_village_btn = true
 			break
-	r._assert(has_clickable_village_btn, "TreeModal renders active villages as clickable jump buttons")
+	r._assert(has_village_btn, "EvoTreeModal renders active villages as clickable jump buttons")
 	hud.tree_modal._on_village_jump_pressed(d0.hex_id, d0.id)
-	r._assert(tree_jumps[0] == 1 and not hud.tree_modal.visible, "TreeModal village button emits jump_to_hex_requested and closes modal")
+	r._assert(tree_jumps[0] == 1 and not hud.tree_modal.visible, "EvoTreeModal village jump emits jump_to_hex_requested and closes modal")
 
-	# 7. Verifier visual polish regressions (glyphs, nameplate length, inspector bottom anchor, clean Chronicle title)
-	for dec_type in ["pay_tribute", "accept_pact", "accept_union", "unite", "conquer", "betray", "forage", "intensify", "innovate", "none"]:
-		r._assert(EvoEventFxRenderer.get_event_glyph(dec_type) != "•", "get_event_glyph('%s') returns a dedicated icon glyph" % dec_type)
-	var d_test := EvoTypes.Deme.new()
-	d_test.name = "Verdant Canopy Clan"
-	r._assert(EvoWorldOverlayRenderer._short_deme_name(d_test) == "Verdant Canopy", "Short deme name fits 'Verdant Canopy' without mid-word ellipsis")
-	d_test.name = "Obsidian Hearth Scholars"
-	r._assert(EvoWorldOverlayRenderer._short_deme_name(d_test) == "Obsidian Hearth", "Short deme name fits 'Obsidian Hearth' without mid-word ellipsis")
-	r._assert(hud._inspector_frame.anchor_bottom == 1.0 and hud._inspector_frame.offset_bottom == -16, "Inspector stretches cleanly to bottom-right margin")
-	var dup_ce := EvoTypes.ChronicleEntry.new()
-	dup_ce.actor_name = "Iron Ridge Horde (0,0)"
-	dup_ce.target_name = "Amber Delta Guild (1,0)"
-	dup_ce.title = "Iron Ridge Horde raided Amber Delta Guild"
-	r._assert(EvoHudBannersToasts._format_feed_row_title(dup_ce) == "Iron Ridge Horde raided Amber Delta Guild", "Chronicle row title strips coordinates before checking actor deduplication")
+	# 12. Upgraded EvoLabModal (BipolarVectorChart, preserved trait checks & ThermoThresholdOverlay C_req)
+	hud.open_lab_modal()
+	var lab: EvoLabModal = hud.lab_modal
+	lab._switch_tab("strategy")
+	lab._start_new_item()
+	(lab.strategy_trait_checks["bio-thermal-tolerance"] as CheckBox).button_pressed = true
+	(lab.strategy_trait_checks["bio-social-instinct"] as CheckBox).button_pressed = true
+	lab.refresh(ws)
+	r._assert(
+		(lab.strategy_trait_checks["bio-thermal-tolerance"] as CheckBox).button_pressed
+		and (lab.strategy_trait_checks["bio-social-instinct"] as CheckBox).button_pressed,
+		"EvoLabModal.refresh() preserves checked strategy traits"
+	)
+	r._assert(lab.strategy_vector_chart != null and lab.strategy_vector_chart is EvoUiWidgets.BipolarVectorChart, "EvoLabModal strategy tab embeds BipolarVectorChart preview")
 
-	EvoWorldOverlayRenderer.invalidate_caches()
+	lab._switch_tab("biological")
+	lab._start_new_item()
+	(lab.sliders["extraction_efficiency"] as HSlider).value = 0.90
+	(lab.sliders["spatial_mobility"] as HSlider).value = 0.80
+	(lab.sliders["metabolic_cost"] as HSlider).value = 0.0
+	lab._update_thermodynamics_preview()
+	var thermo_ov: EvoLabThermoForm.ThermoThresholdOverlay = lab._thermo_overlay as EvoLabThermoForm.ThermoThresholdOverlay
+	r._assert(thermo_ov != null and thermo_ov.c_req > 0.5 and not thermo_ov.is_balanced, "EvoLabModal ThermoThresholdOverlay tracks C_req threshold and detects thermodynamic deficit")
+	lab._auto_balance_vector()
+	r._assert(thermo_ov.is_balanced and thermo_ov.c_actual >= thermo_ov.c_req - 0.01, "EvoLabModal auto-balance raises C_actual to meet C_req threshold")
+	lab.close_modal()
+
 	main.free()
+
+
+static func _test_domain_regressions_and_stats(r) -> void:
+	print("-- Testing Domain Regressions, Disused Connections, Rural Quota, Stats History & Sprites --")
+
+	# 1. Pixel-art sprite asset inventory integrity
+	EvoPixelArtGen.ensure_all_assets()
+	var total_sprites := 0
+	for group in [
+		["terrain", EvoPixelArtGen.TERRAIN_SPRITES],
+		["villages", EvoPixelArtGen.VILLAGE_SPRITES],
+		["ui", EvoPixelArtGen.UI_SPRITES]
+	]:
+		var folder: String = group[0]
+		var names: Array = group[1]
+		for s_name in names:
+			var path := "res://assets/sprites/%s/%s.png" % [folder, s_name]
+			var tex := EvoPixelArtGen.get_texture(s_name)
+			r._assert(FileAccess.file_exists(ProjectSettings.globalize_path(path)) and tex != null and tex.get_width() > 0, "Sprite asset valid: %s" % path)
+			total_sprites += 1
+	r._assert(total_sprites >= 60, "All %d sprite assets verified" % total_sprites)
+
+	# 2. Core utility & thermodynamic regressions
+	r._assert(EvoSettlementPhase.strip_migration_suffix("deme-rift-west") == "deme-rift-west", "strip_migration_suffix preserves root ID")
+	r._assert(EvoSettlementPhase.strip_migration_suffix("deme-rift-west-m3-0_0") == "deme-rift-west", "strip_migration_suffix strips migration suffix")
+	r._assert(EvoSettlementPhase.strip_migration_suffix("deme-rift-west-w2") == "deme-rift-west", "strip_migration_suffix strips warband suffix")
+	r._assert(EvoDecisionModel.resolve_model_for_slot("B", "d3:4b", "tev1:4b") == "tev1:4b", "resolve_model_for_slot assigns Slot B to secondary model")
+
+	var mountain_cell := EvoTypes.HexCell.new()
+	mountain_cell.id = "0,1"
+	mountain_cell.biome = "mountain"
+	mountain_cell.altitude = 0.88
+	mountain_cell.carrying_capacity = 100.0
+	r._assert(not EvoActionMenu.is_passable(mountain_cell), "EvoActionMenu.is_passable rejects mountain barrier > 0.85")
+
+	var high_vec := EvoTypes.BiophysicalVector.new(0.0, 1.0, 0.30, 1.0, 1.0, 0.0)
+	var balanced_high := EvoThermodynamics.validate_and_balance_thermodynamics(high_vec, false)
+	r._assert(is_equal_approx(balanced_high.metabolic_cost, 1.0) and is_equal_approx(balanced_high.ecological_impact, 0.10), "validate_and_balance_thermodynamics caps metabolic_cost at 1.0 and preserves excess ecological_impact")
+
+	# 3. Disused connections aging lifecycle
+	var life_state := EvoCatalog.create_preset_world("preset-finite-island", "es")
+	var ld1: EvoTypes.Deme = life_state.demes["deme-island-1"]
+	var ld2: EvoTypes.Deme = life_state.demes["deme-island-2"]
+	_reset_savanna_board(life_state)
+	_place_deme(life_state, ld1, ["0,0"], 120, 120.0)
+	_place_deme(life_state, ld2, ["1,0"], 120, 120.0)
+	var coop_fl := EvoTypes.HexEdgeFlow.new()
+	coop_fl.from_hex_id = "0,0"
+	coop_fl.to_hex_id = "1,0"
+	coop_fl.flow_type = "cooperate"
+	coop_fl.from_deme_id = ld1.id
+	coop_fl.to_deme_id = ld2.id
+	life_state.active_flows.append(coop_fl)
+	EvoEnvPhase.run_environmental_phase(life_state, "es")
+	r._assert(life_state.disused_connections.size() == 1 and int(life_state.disused_connections[0].get("age", -1)) == 0, "Active friendly flow recorded into disused_connections with age 0")
+	ld1.chosen_action = EvoActionMenu.option("raid", ld2.id)
+	ld2.domestic_action = "forage"
+	ld2.chosen_action = EvoActionMenu.option("none")
+	EvoBiophysPhase.run_biophysical_phase(life_state, "es")
+	r._assert(life_state.disused_connections.size() == 1 and int(life_state.disused_connections[0].get("age", 0)) == 1, "Severed friendly flow ages to 1 in biophys_phase")
+
+	# 4. max_rural quota drop enforcement & rural preservation on settle
+	var st_quota := EvoPresets.create_preset_world("preset-rift-savanna", "en")
+	_reset_savanna_board(st_quota)
+	var q_d: EvoTypes.Deme = st_quota.demes["deme-rift-west"]
+	var q_o: EvoTypes.Deme = st_quota.demes["deme-rift-east"]
+	_place_deme(st_quota, q_d, ["0,0"], 400, 200.0)
+	_place_deme(st_quota, q_o, ["0,4"], 120, 120.0)
+	q_d.defense_tier = 2
+	for nid in HexMath.get_neighbor_ids(0, 0, st_quota.cells):
+		var nc: EvoTypes.HexCell = st_quota.cells[nid]
+		nc.biome = "savanna"
+		nc.altitude = 0.45
+		nc.current_resources = 500.0
+	EvoRuralHinterland.claim_hinterlands(st_quota)
+	var count_t4 := HexMath.get_neighbor_ids(0, 0, st_quota.cells).filter(func(nid: String) -> bool: return (st_quota.cells[nid] as EvoTypes.HexCell).owner_deme_id == q_d.id).size()
+	r._assert(count_t4 == 4, "Tier 4 deme claims 4 rural hinterland hexes")
+	q_d.population = 180
+	q_d.defense_tier = 1
+	EvoRuralHinterland.claim_hinterlands(st_quota)
+	var count_t3 := HexMath.get_neighbor_ids(0, 0, st_quota.cells).filter(func(nid: String) -> bool: return (st_quota.cells[nid] as EvoTypes.HexCell).owner_deme_id == q_d.id).size()
+	r._assert(q_d.get_village_tier() == 3 and count_t3 == 2, "Dropping to Tier 3 releases excess rural hexes down to 2")
+	q_d.population = 70
+	q_d.defense_tier = 0
+	EvoRuralHinterland.claim_hinterlands(st_quota)
+	var count_t1 := HexMath.get_neighbor_ids(0, 0, st_quota.cells).filter(func(nid: String) -> bool: return (st_quota.cells[nid] as EvoTypes.HexCell).owner_deme_id == q_d.id).size()
+	r._assert(q_d.get_village_tier() == 1 and count_t1 == 0, "Dropping to Tier 1 releases all rural hexes")
+
+	# 5. Seeded Ollama evaluation
+	var st_pf := EvoPresets.create_preset_world("preset-rift-savanna", "es")
+	EvoOllamaClient.clear_cache()
+	var pf_w: EvoTypes.Deme = st_pf.demes["deme-rift-west"]
+	pf_w.population = 150
+	var pf_ext_key := "none"
+	for opt in EvoActionMenu.build(pf_w, st_pf):
+		if str(opt["key"]) != "none":
+			pf_ext_key = str(opt["key"])
+			break
+	EvoOllamaClient.seed_deme_result(pf_w.id, {
+		"probabilities": {pf_ext_key: 0.99, "none": 0.01},
+		"domestic_probabilities": {"intensify": 0.99, "forage": 0.01},
+		"posture_probabilities": {"open_harvest": 0.10, "patrol_fields": 0.80, "mobilized_garrison": 0.10},
+		"confidence": 0.93
+	})
+	EvoDecisionModel.evaluate_all_demes(st_pf, "es", false)
+	r._assert(
+		is_equal_approx(pf_w.last_confidence, 0.93)
+		and pf_w.defense_posture == "patrol_fields"
+		and pf_w.domestic_action == "intensify"
+		and str(pf_w.chosen_action.get("key", "")) == pf_ext_key,
+		"evaluate_all_demes applies seeded Ollama external action, domestic_action & posture"
+	)
+	EvoOllamaClient.clear_cache()
+
+	# 6. Multi-turn events validity, STATS_HISTORY_LIMIT cap & JSON round-trip
+	var st_hist := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
+	var total_events := 0
+	var all_valid := true
+	for g_i in range(6):
+		EvoOllamaClient.clear_cache()
+		if g_i == 0 and st_hist.demes.has("deme-rift-west"):
+			var dw: EvoTypes.Deme = st_hist.demes["deme-rift-west"]
+			dw.energy_reserves = 200.0
+			dw.domestic_action = "fortify"
+			dw.chosen_action = EvoActionMenu.option("none")
+		EvoTurnEngine.advance_generation(st_hist, "en")
+		total_events += st_hist.turn_events.size()
+		for ev in st_hist.turn_events:
+			if not (str(ev["type"]) in EvoTypes.EVENT_TYPES) or not st_hist.cells.has(str(ev["from_hex"])) or not st_hist.cells.has(str(ev["to_hex"])):
+				all_valid = false
+				break
+	r._assert(total_events > 0 and all_valid and st_hist.stats_history.size() == 6, "Multi-turn advance_generation emits valid turn_events and stats_history snapshots")
+
+	for g_idx in range(20, 20 + EvoTypes.STATS_HISTORY_LIMIT + 15):
+		st_hist.generation = g_idx
+		EvoTypes.record_turn_stats(st_hist)
+	r._assert(st_hist.stats_history.size() == EvoTypes.STATS_HISTORY_LIMIT, "record_turn_stats caps stats_history at STATS_HISTORY_LIMIT")
+
+	var sd: EvoTypes.Deme = st_hist.demes.values()[0]
+	sd.infection_turns = 2
+	sd.immunity_turns = 5
+	sd.last_food_intake = 42.5
+	sd.last_food_need = 36.25
+	sd.last_population_delta = -7
+	var restored := EvoTypes.WorldState.from_dict(JSON.parse_string(JSON.stringify(st_hist.to_dict())) as Dictionary)
+	var rd: EvoTypes.Deme = restored.demes[sd.id]
+	r._assert(
+		restored.stats_history.size() == st_hist.stats_history.size()
+		and rd.infection_turns == 2
+		and rd.immunity_turns == 5
+		and is_equal_approx(rd.last_food_intake, 42.5)
+		and is_equal_approx(rd.last_food_need, 36.25)
+		and rd.last_population_delta == -7,
+		"WorldState JSON round-trip preserves stats_history and Deme health/vital fields"
+	)

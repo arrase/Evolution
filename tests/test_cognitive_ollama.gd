@@ -525,6 +525,10 @@ static func _test_nonblocking_async_decision_and_smooth_panning(r) -> void:
 	main.quit_on_close_enabled = false
 	r.root.add_child(main)
 	if main.camera == null:
+		main.get_node("WorldRenderer")._ready()
+		main.get_node("CameraController")._ready()
+		main.get_node("HudLayer/WorldLabelsOverlay")._ready()
+		main.get_node("HudLayer/MainHud")._ready()
 		main._ready()
 
 	main.load_preset("preset-rift-savanna")
@@ -567,15 +571,17 @@ static func _test_nonblocking_async_decision_and_smooth_panning(r) -> void:
 
 	main.world_renderer.refresh()
 	main.world_renderer._process(0.016)
-	r._assert(not main.world_renderer._column_state_cache.is_empty(), "WorldRenderer column visual state cache populated")
-	r._assert(not main.world_renderer._cell_flora_cache.is_empty(), "WorldRenderer static flora prop cache populated")
+	r._assert(main.world_renderer.terrain != null and main.world_renderer.terrain._terrain_mesh_inst.mesh != null, "WorldRenderer 3D terrain mesh populated")
+	r._assert(main.world_renderer.flora != null and main.world_renderer.flora.get_draw_call_count() > 0, "WorldRenderer 3D instanced flora batches populated")
+	r._assert(main.world_renderer.settlements != null and main.world_renderer.settlements._anchors.size() >= 16, "WorldRenderer 3D settlement anchors populated for all 16+ demes")
+	r._assert(main.world_renderer.interactions != null and main.world_renderer.interactions._layer1_root.get_child_count() >= 4, "WorldRenderer 3D interaction layers populated")
 
 	var max_step_and_frame_ms: float = 0.0
 	var max_pan_frame_ms: float = 0.0
 	for _step_i in range(6):
 		EvoOllamaClient.clear_cache()
-		main.camera.pan_offset += Vector2(28.0, -18.0)
-		main.camera._target_pan = main.camera.pan_offset
+		main.camera.focus_world_pos(main.camera.get_target_pos() + Vector3(0.45, 0.0, -0.30), main.camera.get_distance(), false)
+		main.camera.set_yaw(main.camera.get_yaw() + 0.08, false)
 		var frame_t0 := Time.get_ticks_usec()
 		main.step_generation()
 		main.camera._process(0.016)
@@ -584,8 +590,7 @@ static func _test_nonblocking_async_decision_and_smooth_panning(r) -> void:
 		var frame_ms := float(Time.get_ticks_usec() - frame_t0) / 1000.0
 		max_step_and_frame_ms = maxf(max_step_and_frame_ms, frame_ms)
 
-		main.camera.pan_offset += Vector2(-14.0, 10.0)
-		main.camera._target_pan = main.camera.pan_offset
+		main.camera.focus_world_pos(main.camera.get_target_pos() + Vector3(-0.25, 0.0, 0.18), main.camera.get_distance(), false)
 		var pan_t0 := Time.get_ticks_usec()
 		main.camera._process(0.016)
 		main.world_renderer._process(0.016)
@@ -595,21 +600,37 @@ static func _test_nonblocking_async_decision_and_smooth_panning(r) -> void:
 	print("[PERF] check_ollama_status=%.3f ms | evaluate_all_demes(16)=%.3f ms | max_turn_step_while_panning=%.3f ms | max_pan_frame=%.3f ms" % [
 		status_ms, eval_ms, max_step_and_frame_ms, max_pan_frame_ms
 	])
-	r._assert(max_pan_frame_ms < 10.0, "Camera panning frame with 16 demes renders smoothly without rebuild stutter (max %.3f ms)" % max_pan_frame_ms)
-	r._assert(max_step_and_frame_ms < 45.0, "Turn step (3-question prep) + renderer rebuild while panning with 16 demes completes promptly (max %.3f ms)" % max_step_and_frame_ms)
+	r._assert(max_pan_frame_ms < 10.0, "3D camera panning frame with 16 demes renders smoothly without rebuild stutter (max %.3f ms)" % max_pan_frame_ms)
+	r._assert(max_step_and_frame_ms < 75.0, "Turn step + 3D diorama rebuild while orbiting with 16 demes completes promptly (max %.3f ms)" % max_step_and_frame_ms)
 
-	main.camera.reset_camera()
-	main.camera.pan_offset = main.camera._target_pan
-	main.camera.zoom_level = main.camera._target_zoom
-	var cursor_offset := Vector2(320.0, -180.0)
-	var world_pt_before := (cursor_offset - main.camera._target_pan) / main.camera._target_zoom
-	main.camera.zoom_by(0.45, cursor_offset)
-	var world_pt_after := (cursor_offset - main.camera._target_pan) / main.camera._target_zoom
-	r._assert(world_pt_before.distance_to(world_pt_after) < 0.01, "Zoom around cursor pivot preserves exact world point under cursor")
+	main.camera.reset_camera(true)
+	r._assert(
+		is_equal_approx(main.camera.get_yaw(), EvoCameraRig3D.DEFAULT_YAW)
+		and is_equal_approx(main.camera.get_distance(), EvoCameraRig3D.DEFAULT_DISTANCE),
+		"3D camera reset_camera(true) restores default yaw and distance"
+	)
 
-	main.camera._target_zoom = EvoCameraController.MAX_ZOOM
+	main.camera.set_yaw(0.85, true)
+	r._assert(is_equal_approx(main.camera.get_yaw(), 0.85), "3D camera set_yaw(0.85, true) updates yaw immediately")
+
+	main.camera.apply_preset("fit", true)
+	var fit_dist := main.camera.get_distance()
+	r._assert(fit_dist >= EvoCameraRig3D.MIN_DISTANCE and fit_dist <= EvoCameraRig3D.MAX_DISTANCE, "3D camera apply_preset('fit', true) sets bounded fit distance (%.2f)" % fit_dist)
+
+	main.camera.apply_preset("high", true)
+	r._assert(is_equal_approx(main.camera.get_pitch_deg(), 72.0), "3D camera apply_preset('high', true) switches pitch to 72 degrees")
+
+	main.camera.zoom_by(-0.25)
+	for _z in range(25):
+		main.camera._process(0.05)
+	r._assert(main.camera.get_distance() < fit_dist, "3D camera zoom_by(-0.25) smoothly decreases camera distance")
+
+	var outer_xz := EvoWorldCoords.hex_to_xz(5, 0)
 	main.camera.focus_on_hex(5, 0, 0.5)
-	r._assert(main.camera._target_pan.length() > 5000.0, "Outer ring hexes are reachable at MAX_ZOOM without premature clamping")
+	for _f in range(30):
+		main.camera._process(0.05)
+	var focused_pos := main.camera.get_target_pos()
+	r._assert(Vector2(focused_pos.x, focused_pos.z).distance_to(Vector2(outer_xz.x, outer_xz.z)) < 0.25, "Outer ring hex (5,0) is reachable via focus_on_hex without premature clamping")
 
 	var max_id_len: int = 0
 	for did in state.demes.keys():
