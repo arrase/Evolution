@@ -1,5 +1,5 @@
 class_name EvoMainController
-extends Node2D
+extends Node
 
 const STEP_INTERVALS: Array[float] = [4.0, 2.0, 0.6]
 const REPLAY_SPEED_SCALES: Array[float] = [0.75, 1.0, 1.8]
@@ -7,6 +7,7 @@ const REPLAY_SPEED_SCALES: Array[float] = [0.75, 1.0, 1.8]
 var world_state: EvoTypes.WorldState
 var camera: EvoCameraController
 var world_renderer: EvoWorldRenderer
+var labels_overlay: EvoWorldLabelsOverlay
 var ui_layer: CanvasLayer
 var hud: EvoMainHud
 
@@ -16,6 +17,8 @@ var is_playing: bool = false
 var speed_index: int = 1
 var follow_events_enabled: bool = false
 var quit_on_close_enabled: bool = true
+
+var _initialized: bool = false
 var _play_timer: float = 0.0
 var _last_model_revision: int = 0
 var _pending_manual_step: bool = false
@@ -24,36 +27,57 @@ var _last_progress_sig: Vector3i = Vector3i(-1, -1, 0)
 
 
 func _ready() -> void:
-	if camera != null:
+	if _initialized:
 		return
+	_initialized = true
+
 	EvoUserSettings.load_settings()
 	EvoDecisionModel.check_ollama_status(true)
 
-	camera = EvoCameraController.new()
-	camera.name = "CameraController"
-	add_child(camera)
-
-	world_renderer = EvoWorldRenderer.new()
-	world_renderer.name = "WorldRenderer"
-	world_renderer.lang = lang
-	add_child(world_renderer)
-	world_renderer.set_camera(camera)
-	world_renderer.set_show_intentions(EvoUserSettings.show_intentions_overlay)
-
-	ui_layer = CanvasLayer.new()
-	ui_layer.name = "UILayer"
-	add_child(ui_layer)
-
-	hud = EvoMainHud.new()
-	hud.name = "MainHud"
-	ui_layer.add_child(hud)
-	if hud._preset_option == null:
-		hud._ready()
-
+	_bind_scene_nodes()
 	_connect_signals()
 	load_preset("preset-rift-savanna")
 	set_process(true)
 	set_process_unhandled_key_input(true)
+
+
+func _bind_scene_nodes() -> void:
+	world_renderer = get_node_or_null("WorldRenderer") as EvoWorldRenderer
+	if world_renderer == null:
+		world_renderer = EvoWorldRenderer.new()
+		world_renderer.name = "WorldRenderer"
+		add_child(world_renderer)
+	world_renderer.lang = lang
+
+	camera = get_node_or_null("CameraController") as EvoCameraController
+	if camera == null:
+		camera = EvoCameraController.new()
+		camera.name = "CameraController"
+		add_child(camera)
+
+	world_renderer.set_camera(camera)
+	world_renderer.set_show_intentions(EvoUserSettings.show_intentions_overlay)
+
+	ui_layer = get_node_or_null("HudLayer") as CanvasLayer
+	if ui_layer == null:
+		ui_layer = CanvasLayer.new()
+		ui_layer.name = "HudLayer"
+		ui_layer.layer = 10
+		add_child(ui_layer)
+
+	labels_overlay = ui_layer.get_node_or_null("WorldLabelsOverlay") as EvoWorldLabelsOverlay
+	if labels_overlay == null:
+		labels_overlay = EvoWorldLabelsOverlay.new()
+		labels_overlay.name = "WorldLabelsOverlay"
+		ui_layer.add_child(labels_overlay)
+
+	hud = ui_layer.get_node_or_null("MainHud") as EvoMainHud
+	if hud == null:
+		hud = EvoMainHud.new()
+		hud.name = "MainHud"
+		ui_layer.add_child(hud)
+
+	labels_overlay.setup(world_renderer, camera, hud)
 
 
 func _exit_tree() -> void:
@@ -102,36 +126,25 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var ke := event as InputEventKey
 	if not ke.pressed or ke.echo:
 		return
-	if ke.keycode == KEY_SPACE:
-		if get_viewport() != null:
-			var focus_owner := get_viewport().gui_get_focus_owner()
-			if focus_owner is LineEdit or focus_owner is TextEdit:
-				return
-		if hud != null and (
-			hud._ollama_startup_blocked
-			or (hud._missing_models_modal != null and hud._missing_models_modal.visible)
-			or (hud._settings_popup != null and hud._settings_popup.visible)
-			or (hud.lab_modal != null and hud.lab_modal.visible)
-			or (hud.notebook_modal != null and hud.notebook_modal.visible)
-			or (hud.tree_modal != null and hud.tree_modal.visible)
-		):
+	if get_viewport() != null:
+		var focus_owner := get_viewport().gui_get_focus_owner()
+		if focus_owner is LineEdit or focus_owner is TextEdit:
 			return
+
+	if ke.keycode == KEY_ESCAPE:
+		hud.close_top_modal()
+		get_viewport().set_input_as_handled()
+		return
+
+	if hud.has_blocking_modal():
+		return
+
+	if ke.keycode == KEY_SPACE:
 		_on_play_pause_toggled(not is_playing)
 		hud.set_playing_state(is_playing)
 		get_viewport().set_input_as_handled()
-	elif ke.keycode == KEY_ESCAPE:
-		if hud._missing_models_modal != null and hud._missing_models_modal.visible:
-			hud._on_missing_models_skip_pressed()
-		elif hud._settings_popup != null and hud._settings_popup.visible:
-			hud._settings_popup.visible = false
-		elif hud.notebook_modal != null and hud.notebook_modal.visible:
-			hud.notebook_modal.close_modal()
-		elif hud.tree_modal != null and hud.tree_modal.visible:
-			hud.tree_modal.close_modal()
-		elif hud.lab_modal != null and hud.lab_modal.visible:
-			hud.lab_modal.close_modal()
-		else:
-			hud._on_tool_button_pressed("inspect")
+	elif ke.keycode == KEY_D and not ke.ctrl_pressed and not ke.alt_pressed and not ke.meta_pressed and not ke.shift_pressed:
+		hud.open_diplomacy_modal()
 		get_viewport().set_input_as_handled()
 
 
@@ -154,6 +167,7 @@ func _connect_signals() -> void:
 	hud.decision_models_changed.connect(_on_decision_models_changed)
 	hud.cognitive_settings_changed.connect(_on_cognitive_settings_changed)
 	hud.intentions_toggled.connect(_on_intentions_toggled)
+	hud.interaction_filter_changed.connect(_on_interaction_filter_changed)
 	hud.chronicle_entry_hovered.connect(_on_chronicle_entry_hovered)
 	hud.chronicle_entry_unhovered.connect(_on_chronicle_entry_unhovered)
 	hud.chronicle_entry_clicked.connect(_on_chronicle_entry_clicked)
@@ -222,10 +236,7 @@ func load_preset(preset_id: String, strategy_a_id: String = "", strategy_b_id: S
 	if needs_reapply:
 		_reapply_starting_strategies()
 
-	camera.reset_camera()
 	world_renderer.highlighted_lineage_id = ""
-	world_renderer.set_world_state(world_state)
-
 	if not world_state.demes.is_empty():
 		var first_deme_id := str(world_state.demes.keys()[0])
 		var first_deme: EvoTypes.Deme = world_state.demes[first_deme_id]
@@ -236,8 +247,13 @@ func load_preset(preset_id: String, strategy_a_id: String = "", strategy_b_id: S
 		world_renderer.selected_hex_id = "0,0"
 
 	hud.set_playing_state(false)
+	hud.sync_selection(world_renderer.selected_deme_id, world_renderer.selected_hex_id)
 	hud.setup(world_state, lang)
-	world_renderer.refresh()
+	world_renderer.set_interaction_filter(hud.get_interaction_filter())
+	world_renderer.set_world_state(world_state)
+
+	camera.reset_camera(true)
+	_fit_camera_to_world(true)
 
 
 func set_matchup_strategies(strategy_a_id: String, strategy_b_id: String) -> void:
@@ -319,22 +335,17 @@ func _sync_selection_after_world_mutation() -> void:
 	else:
 		if world_state.cells.has(world_renderer.selected_hex_id):
 			var cell: EvoTypes.HexCell = world_state.cells[world_renderer.selected_hex_id]
-			if not cell.deme_ids.is_empty():
-				world_renderer.selected_deme_id = cell.deme_ids[0]
-			else:
-				world_renderer.selected_deme_id = ""
+			world_renderer.selected_deme_id = cell.deme_ids[0] if not cell.deme_ids.is_empty() else ""
 		else:
 			world_renderer.selected_deme_id = ""
-	if hud != null:
-		hud._selected_deme_id = world_renderer.selected_deme_id
-		hud._selected_hex_id = world_renderer.selected_hex_id
+	hud.sync_selection(world_renderer.selected_deme_id, world_renderer.selected_hex_id)
 
 
 func step_generation() -> void:
 	_play_timer = 0.0
 	if world_state == null:
 		return
-	if hud != null and (hud._ollama_startup_blocked or (hud._missing_models_modal != null and hud._missing_models_modal.visible)):
+	if hud.has_blocking_modal():
 		return
 	if EvoDecisionModel.has_pending_jobs():
 		_pending_manual_step = true
@@ -356,6 +367,20 @@ func step_generation() -> void:
 		_focus_camera_on_priority_turn_event()
 
 
+func _get_right_inset_px() -> float:
+	if hud != null and hud.inspector_panel != null and not bool(hud.inspector_panel.is_collapsed()):
+		return 348.0
+	return 0.0
+
+
+func _fit_camera_to_world(immediate: bool = false) -> void:
+	if world_state == null:
+		camera.reset_camera(immediate)
+		return
+	var bounds := EvoWorldCoords.map_bounds_xz(world_state)
+	camera.fit_map_bounds(bounds[0], bounds[1], _get_right_inset_px(), immediate)
+
+
 func _focus_camera_on_hex_or_pair(from_hex: String, to_hex: String) -> void:
 	if world_state == null:
 		return
@@ -368,12 +393,10 @@ func _focus_camera_on_hex_or_pair(from_hex: String, to_hex: String) -> void:
 		)
 	elif has_to:
 		var cell_to: EvoTypes.HexCell = world_state.cells[to_hex]
-		var alt_to := maxf(cell_to.altitude, world_state.sea_level) if cell_to.biome == "ocean" else cell_to.altitude
-		camera.focus_on_hex(cell_to.q, cell_to.r, alt_to)
+		camera.focus_on_hex(cell_to.q, cell_to.r, EvoWorldCoords.cell_surface_y(cell_to, world_state.sea_level))
 	elif has_from:
 		var cell_from: EvoTypes.HexCell = world_state.cells[from_hex]
-		var alt_from := maxf(cell_from.altitude, world_state.sea_level) if cell_from.biome == "ocean" else cell_from.altitude
-		camera.focus_on_hex(cell_from.q, cell_from.r, alt_from)
+		camera.focus_on_hex(cell_from.q, cell_from.r, EvoWorldCoords.cell_surface_y(cell_from, world_state.sea_level))
 
 
 func _focus_camera_on_priority_turn_event() -> void:
@@ -385,7 +408,9 @@ func _focus_camera_on_priority_turn_event() -> void:
 		if rank < best_rank:
 			best_rank = rank
 			best_event = candidate
-	_focus_camera_on_hex_or_pair(str(best_event.get("from_hex", "")), str(best_event.get("to_hex", "")))
+	var f_hex := str(best_event["from_hex"]) if best_event.has("from_hex") else ""
+	var t_hex := str(best_event["to_hex"]) if best_event.has("to_hex") else ""
+	_focus_camera_on_hex_or_pair(f_hex, t_hex)
 
 
 static func _turn_event_priority(ev_type: String) -> int:
@@ -436,7 +461,7 @@ func _apply_brush_at_hex(hex_id: String, defer_eval: bool = false) -> void:
 		else:
 			world_renderer.selected_hex_id = hex_id
 			hud.select_hex(hex_id)
-			world_renderer.selected_deme_id = hud._selected_deme_id
+			world_renderer.selected_deme_id = hud.get_selected_deme_id()
 			_sync_selection_after_world_mutation()
 		if defer_eval:
 			_brush_dirty_eval = true
@@ -450,17 +475,22 @@ func _on_world_hex_clicked(hex_id: String, button_index: int) -> void:
 		return
 	var tool_id := hud.get_active_tool()
 	if tool_id == "inspect":
+		if (
+			world_renderer.selected_hex_id == hex_id
+			and world_renderer.selected_deme_id != ""
+			and world_state != null
+			and world_state.cells.has(hex_id)
+			and (world_state.cells[hex_id] as EvoTypes.HexCell).deme_ids.has(world_renderer.selected_deme_id)
+		):
+			return
 		world_renderer.selected_hex_id = hex_id
 		if world_state != null and world_state.cells.has(hex_id):
 			var c: EvoTypes.HexCell = world_state.cells[hex_id]
-			if not c.deme_ids.is_empty():
-				world_renderer.selected_deme_id = c.deme_ids[0]
-			else:
-				world_renderer.selected_deme_id = ""
+			world_renderer.selected_deme_id = c.deme_ids[0] if not c.deme_ids.is_empty() else ""
 		hud.select_hex(hex_id)
 		world_renderer.refresh_overlay(world_state)
 	elif tool_id in ["set_biome", "adjust_altitude", "adjust_carrying_capacity"]:
-		_apply_brush_at_hex(hex_id, world_renderer._is_left_down)
+		_apply_brush_at_hex(hex_id, world_renderer.is_pointer_dragging())
 
 
 func _on_world_hex_dragged(hex_id: String) -> void:
@@ -482,7 +512,7 @@ func _on_world_brush_drag_ended() -> void:
 func _on_world_deme_clicked(deme_id: String, hex_id: String) -> void:
 	world_renderer.selected_deme_id = deme_id
 	world_renderer.selected_hex_id = hex_id
-	hud._selected_hex_id = hex_id
+	hud.sync_selection(deme_id, hex_id)
 	hud.select_deme(deme_id)
 	world_renderer.refresh_overlay(world_state)
 
@@ -493,32 +523,32 @@ func _on_state_imported(new_state: EvoTypes.WorldState) -> void:
 	_pending_manual_step = false
 	world_state = new_state
 	hud.set_playing_state(false)
-	if hud._world_state != world_state:
-		hud.set_world_state(world_state)
-	if not world_state.demes.has(hud._selected_deme_id):
-		hud._selected_deme_id = str(world_state.demes.keys()[0]) if not world_state.demes.is_empty() else ""
-	EvoOllamaClient.clear_cache()
-	world_renderer.selected_deme_id = hud._selected_deme_id
-	if world_state.demes.has(hud._selected_deme_id):
-		world_renderer.selected_hex_id = (world_state.demes[hud._selected_deme_id] as EvoTypes.Deme).hex_id
+	hud.set_world_state(world_state)
+
+	var sel_deme := hud.get_selected_deme_id()
+	if not world_state.demes.has(sel_deme):
+		sel_deme = str(world_state.demes.keys()[0]) if not world_state.demes.is_empty() else ""
+	var sel_hex := ""
+	if world_state.demes.has(sel_deme):
+		sel_hex = (world_state.demes[sel_deme] as EvoTypes.Deme).hex_id
+	elif world_state.cells.has("0,0"):
+		sel_hex = "0,0"
 	elif not world_state.cells.is_empty():
-		if world_state.cells.has(hud._selected_hex_id):
-			world_renderer.selected_hex_id = hud._selected_hex_id
-		elif world_state.cells.has("0,0"):
-			world_renderer.selected_hex_id = "0,0"
-		else:
-			world_renderer.selected_hex_id = str(world_state.cells.keys()[0])
-	else:
-		world_renderer.selected_hex_id = ""
+		sel_hex = str(world_state.cells.keys()[0])
+
+	EvoOllamaClient.clear_cache()
+	world_renderer.selected_deme_id = sel_deme
+	world_renderer.selected_hex_id = sel_hex
 	world_renderer.highlighted_lineage_id = ""
-	hud._selected_hex_id = world_renderer.selected_hex_id
-	EvoDecisionModel.evaluate_all_demes(world_state, hud._lang if hud != null else lang)
+	hud.sync_selection(sel_deme, sel_hex)
+	EvoDecisionModel.evaluate_all_demes(world_state, lang)
 	world_renderer.set_world_state(world_state)
 	hud.refresh(world_state)
+	_fit_camera_to_world(true)
 
 
 func _on_play_pause_toggled(p_playing: bool) -> void:
-	if p_playing and hud != null and (hud._ollama_startup_blocked or (hud._missing_models_modal != null and hud._missing_models_modal.visible)):
+	if p_playing and hud.has_blocking_modal():
 		is_playing = false
 		hud.set_playing_state(false)
 		return
@@ -537,10 +567,9 @@ func _on_quit_requested() -> void:
 func _on_speed_changed(p_speed_index: int) -> void:
 	speed_index = p_speed_index
 	_play_timer = 0.0
-	if world_renderer != null:
-		var spd_idx := clampi(speed_index, 0, STEP_INTERVALS.size() - 1)
-		world_renderer.replay_seconds = STEP_INTERVALS[spd_idx]
-		world_renderer.replay_speed_scale = REPLAY_SPEED_SCALES[spd_idx]
+	var spd_idx := clampi(speed_index, 0, STEP_INTERVALS.size() - 1)
+	world_renderer.replay_seconds = STEP_INTERVALS[spd_idx]
+	world_renderer.replay_speed_scale = REPLAY_SPEED_SCALES[spd_idx]
 
 
 func _on_follow_events_toggled(enabled: bool) -> void:
@@ -550,43 +579,39 @@ func _on_follow_events_toggled(enabled: bool) -> void:
 func _on_intentions_toggled(enabled: bool) -> void:
 	EvoUserSettings.show_intentions_overlay = enabled
 	EvoUserSettings.save_settings()
-	if world_renderer != null:
-		world_renderer.set_show_intentions(enabled)
+	world_renderer.set_show_intentions(enabled)
+
+
+func _on_interaction_filter_changed(filter_id: String) -> void:
+	world_renderer.set_interaction_filter(filter_id)
 
 
 func _on_chronicle_entry_hovered(from_hex: String, to_hex: String, event_type: String) -> void:
-	if world_renderer != null:
-		world_renderer.set_spotlight_event(from_hex, to_hex, event_type)
+	world_renderer.set_spotlight_event(from_hex, to_hex, event_type)
 
 
 func _on_chronicle_entry_unhovered() -> void:
-	if world_renderer != null:
-		world_renderer.clear_spotlight_event()
+	world_renderer.clear_spotlight_event()
 
 
 func _on_chronicle_entry_clicked(from_hex: String, to_hex: String, event_type: String, reason: String) -> void:
 	_focus_camera_on_hex_or_pair(from_hex, to_hex)
-	if world_renderer != null:
-		world_renderer.set_spotlight_event(from_hex, to_hex, event_type)
-		world_renderer.replay_single_event({
-			"type": event_type,
-			"from_hex": from_hex,
-			"to_hex": to_hex,
-			"reason": reason
-		})
+	world_renderer.set_spotlight_event(from_hex, to_hex, event_type)
+	world_renderer.replay_single_event({
+		"type": event_type,
+		"from_hex": from_hex,
+		"to_hex": to_hex,
+		"reason": reason
+	})
 
 
 func _on_language_changed(new_lang: String) -> void:
 	lang = new_lang
-	if world_renderer != null:
-		world_renderer.lang = lang
+	world_renderer.lang = lang
 	if world_state != null:
 		EvoI18n.localize_world_state(world_state, lang)
 		EvoDecisionModel.evaluate_all_demes(world_state, lang)
-		if hud != null and hud._lang != lang:
-			hud.set_language(lang)
-		else:
-			hud.refresh(world_state)
+		hud.refresh(world_state)
 		world_renderer.refresh()
 
 
@@ -599,9 +624,8 @@ func _on_settings_changed(auto_pause: bool, unlimited_pressure: bool, free_sandb
 
 
 func _on_decision_models_changed() -> void:
-	if world_renderer != null:
-		world_renderer.refresh_village_decisions()
-		world_renderer.refresh()
+	world_renderer.refresh_village_decisions()
+	world_renderer.refresh()
 
 
 func _on_cognitive_settings_changed() -> void:
@@ -620,9 +644,10 @@ func _on_camera_preset_requested(action: String, value: float) -> void:
 	if action == "pitch":
 		camera.set_pitch_preset(value)
 	elif action == "fit":
-		camera.apply_preset("fit")
+		_fit_camera_to_world(false)
 	elif action == "reset":
-		camera.reset_camera()
+		camera.reset_camera(false)
+		_fit_camera_to_world(false)
 	else:
 		camera.apply_preset(action)
 
@@ -644,8 +669,7 @@ func _on_sea_level_change_requested(delta: float) -> void:
 
 
 func _on_lens_changed(lens_id: String) -> void:
-	world_renderer.active_lens = lens_id
-	world_renderer.refresh()
+	world_renderer.set_active_lens(lens_id)
 
 
 func _on_hud_deme_selected(deme_id: String, hex_id: String) -> void:
@@ -653,8 +677,7 @@ func _on_hud_deme_selected(deme_id: String, hex_id: String) -> void:
 	world_renderer.selected_hex_id = hex_id
 	if world_state != null and world_state.cells.has(hex_id):
 		var c: EvoTypes.HexCell = world_state.cells[hex_id]
-		var focus_alt := maxf(c.altitude, world_state.sea_level) if c.biome == "ocean" else c.altitude
-		camera.focus_on_hex(c.q, c.r, focus_alt)
+		camera.focus_on_hex(c.q, c.r, EvoWorldCoords.cell_surface_y(c, world_state.sea_level))
 	world_renderer.refresh_overlay(world_state)
 
 
@@ -664,8 +687,7 @@ func _on_hud_hex_jump_requested(hex_id: String, deme_id: String) -> void:
 		world_renderer.selected_deme_id = deme_id
 	if world_state != null and world_state.cells.has(hex_id):
 		var c: EvoTypes.HexCell = world_state.cells[hex_id]
-		var focus_alt := maxf(c.altitude, world_state.sea_level) if c.biome == "ocean" else c.altitude
-		camera.focus_on_hex(c.q, c.r, focus_alt)
+		camera.focus_on_hex(c.q, c.r, EvoWorldCoords.cell_surface_y(c, world_state.sea_level))
 	world_renderer.refresh_overlay(world_state)
 
 
@@ -688,6 +710,6 @@ func _on_catalog_item_saved(item_type: String, item_data: Variant = null) -> voi
 			_on_strategy_saved(str((item_data as Dictionary)["id"]))
 			return
 		EvoOllamaClient.clear_cache()
-		EvoDecisionModel.evaluate_all_demes(world_state, hud._lang if hud != null else lang)
+		EvoDecisionModel.evaluate_all_demes(world_state, lang)
 		hud.refresh(world_state)
 		world_renderer.refresh()

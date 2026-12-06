@@ -88,6 +88,8 @@ var active_weather_phase: String = "normal"
 var _weather_particles: GPUParticles3D = null
 var _weather_proc_mat: ParticleProcessMaterial = null
 var _weather_mesh_mat: StandardMaterial3D = null
+var _rain_mesh: CylinderMesh = null
+var _mote_mesh: SphereMesh = null
 var _climate_key: String = ""
 var _climate_tween: Tween = null
 
@@ -186,18 +188,47 @@ func _setup_weather_particles() -> void:
 	_weather_proc_mat = ParticleProcessMaterial.new()
 	_weather_proc_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	_weather_proc_mat.emission_box_extents = Vector3(11.0, 1.5, 11.0)
+	_weather_proc_mat.scale_min = 0.72
+	_weather_proc_mat.scale_max = 1.22
+	var fade_grad := Gradient.new()
+	fade_grad.offsets = PackedFloat32Array([0.0, 0.18, 0.80, 1.0])
+	fade_grad.colors = PackedColorArray([
+		Color(1.0, 1.0, 1.0, 0.0),
+		Color(1.0, 1.0, 1.0, 1.0),
+		Color(1.0, 1.0, 1.0, 1.0),
+		Color(1.0, 1.0, 1.0, 0.0)
+	])
+	var fade_tex := GradientTexture1D.new()
+	fade_tex.gradient = fade_grad
+	_weather_proc_mat.color_ramp = fade_tex
 	_weather_particles.process_material = _weather_proc_mat
 
 	_weather_mesh_mat = StandardMaterial3D.new()
 	_weather_mesh_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_weather_mesh_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_weather_mesh_mat.vertex_color_use_as_albedo = true
+	_weather_mesh_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_weather_mesh_mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	_weather_mesh_mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	_weather_mesh_mat.distance_fade_min_distance = 2.0
+	_weather_mesh_mat.distance_fade_max_distance = 5.5
 
-	var drop_mesh := BoxMesh.new()
-	drop_mesh.size = Vector3(0.035, 0.035, 0.035)
-	drop_mesh.material = _weather_mesh_mat
-	_weather_particles.draw_pass_1 = drop_mesh
+	_rain_mesh = CylinderMesh.new()
+	_rain_mesh.top_radius = 0.004
+	_rain_mesh.bottom_radius = 0.006
+	_rain_mesh.height = 0.28
+	_rain_mesh.radial_segments = 4
+	_rain_mesh.rings = 1
+	_rain_mesh.material = _weather_mesh_mat
+
+	_mote_mesh = SphereMesh.new()
+	_mote_mesh.radius = 0.018
+	_mote_mesh.height = 0.036
+	_mote_mesh.radial_segments = 6
+	_mote_mesh.rings = 3
+	_mote_mesh.material = _weather_mesh_mat
+
+	_weather_particles.draw_pass_1 = _mote_mesh
 	add_child(_weather_particles)
 
 
@@ -212,60 +243,56 @@ func _resolve_preset_key(season: String, weather_phase: String) -> String:
 	return "normal_dry_cold" if season == "dry_cold" else "normal_wet_warm"
 
 
-func _configure_weather_particles(season: String, weather_phase: String) -> void:
+func _configure_weather_particles(_season: String, weather_phase: String) -> void:
 	if _weather_particles == null:
 		return
-	var mesh := _weather_particles.draw_pass_1 as BoxMesh
 	match weather_phase:
 		"wet_bloom":
+			_weather_particles.draw_pass_1 = _rain_mesh
 			_weather_particles.amount = 220
-			_weather_particles.lifetime = 1.4
-			_weather_proc_mat.direction = Vector3(0.18, -1.0, 0.12).normalized()
-			_weather_proc_mat.spread = 4.0
-			_weather_proc_mat.initial_velocity_min = 6.5
-			_weather_proc_mat.initial_velocity_max = 8.5
+			_weather_particles.lifetime = 1.35
+			_weather_proc_mat.direction = Vector3(0.16, -1.0, 0.10).normalized()
+			_weather_proc_mat.spread = 3.5
+			_weather_proc_mat.initial_velocity_min = 6.8
+			_weather_proc_mat.initial_velocity_max = 8.8
 			_weather_proc_mat.gravity = Vector3(0.0, -4.0, 0.0)
-			_weather_proc_mat.color = Color(0.76, 0.89, 1.0, 0.42)
-			mesh.size = Vector3(0.014, 0.28, 0.014)
-			_weather_mesh_mat.albedo_color = Color(0.82, 0.92, 1.0, 0.48)
+			_weather_proc_mat.color = Color(0.76, 0.89, 1.0, 0.34)
+			_weather_mesh_mat.albedo_color = Color(0.82, 0.92, 1.0, 0.38)
+			_weather_particles.visible = true
 			_weather_particles.emitting = true
 		"drought":
-			_weather_particles.amount = 110
-			_weather_particles.lifetime = 4.5
-			_weather_proc_mat.direction = Vector3(1.0, -0.12, 0.35).normalized()
-			_weather_proc_mat.spread = 22.0
-			_weather_proc_mat.initial_velocity_min = 0.7
-			_weather_proc_mat.initial_velocity_max = 1.6
-			_weather_proc_mat.gravity = Vector3(0.0, -0.15, 0.0)
-			_weather_proc_mat.color = Color(1.0, 0.85, 0.50, 0.45)
-			mesh.size = Vector3(0.045, 0.045, 0.045)
-			_weather_mesh_mat.albedo_color = Color(1.0, 0.86, 0.54, 0.46)
+			_mote_mesh.radius = 0.015
+			_mote_mesh.height = 0.020
+			_weather_particles.draw_pass_1 = _mote_mesh
+			_weather_particles.amount = 90
+			_weather_particles.lifetime = 4.2
+			_weather_proc_mat.direction = Vector3(1.0, -0.08, 0.32).normalized()
+			_weather_proc_mat.spread = 20.0
+			_weather_proc_mat.initial_velocity_min = 0.65
+			_weather_proc_mat.initial_velocity_max = 1.40
+			_weather_proc_mat.gravity = Vector3(0.0, -0.10, 0.0)
+			_weather_proc_mat.color = Color(1.0, 0.86, 0.56, 0.24)
+			_weather_mesh_mat.albedo_color = Color(1.0, 0.88, 0.60, 0.26)
+			_weather_particles.visible = true
 			_weather_particles.emitting = true
 		"frost":
-			_weather_particles.amount = 200
-			_weather_particles.lifetime = 4.8
-			_weather_proc_mat.direction = Vector3(0.25, -1.0, 0.15).normalized()
+			_mote_mesh.radius = 0.018
+			_mote_mesh.height = 0.036
+			_weather_particles.draw_pass_1 = _mote_mesh
+			_weather_particles.amount = 180
+			_weather_particles.lifetime = 4.6
+			_weather_proc_mat.direction = Vector3(0.22, -1.0, 0.14).normalized()
 			_weather_proc_mat.spread = 18.0
-			_weather_proc_mat.initial_velocity_min = 1.1
-			_weather_proc_mat.initial_velocity_max = 1.9
-			_weather_proc_mat.gravity = Vector3(0.0, -0.25, 0.0)
-			_weather_proc_mat.color = Color(0.95, 0.98, 1.0, 0.78)
-			mesh.size = Vector3(0.045, 0.045, 0.045)
-			_weather_mesh_mat.albedo_color = Color(0.95, 0.98, 1.0, 0.78)
+			_weather_proc_mat.initial_velocity_min = 1.0
+			_weather_proc_mat.initial_velocity_max = 1.8
+			_weather_proc_mat.gravity = Vector3(0.0, -0.22, 0.0)
+			_weather_proc_mat.color = Color(0.95, 0.98, 1.0, 0.56)
+			_weather_mesh_mat.albedo_color = Color(0.95, 0.98, 1.0, 0.60)
+			_weather_particles.visible = true
 			_weather_particles.emitting = true
 		_:
-			_weather_particles.amount = 65
-			_weather_particles.lifetime = 5.2
-			_weather_proc_mat.direction = Vector3(0.4, 0.08 if season == "wet_warm" else -0.35, 0.2).normalized()
-			_weather_proc_mat.spread = 38.0
-			_weather_proc_mat.initial_velocity_min = 0.25
-			_weather_proc_mat.initial_velocity_max = 0.65
-			_weather_proc_mat.gravity = Vector3.ZERO
-			var col := Color(1.0, 0.92, 0.52, 0.55) if season == "wet_warm" else Color(0.84, 0.92, 1.0, 0.35)
-			_weather_proc_mat.color = col
-			mesh.size = Vector3(0.036, 0.036, 0.036)
-			_weather_mesh_mat.albedo_color = col
-			_weather_particles.emitting = true
+			_weather_particles.emitting = false
+			_weather_particles.visible = false
 
 
 func apply_climate(season: String, weather_phase: String, immediate: bool = false) -> void:
