@@ -138,6 +138,7 @@ func rebuild(
 func set_interaction_filter(filter_id: String) -> void:
 	_active_filter = filter_id if filter_id != "" else "all"
 	_apply_filter_and_spotlight()
+	_update_animations(0.0)
 
 
 func set_spotlight_event(from_hex: String, to_hex: String, event_type: String) -> void:
@@ -147,6 +148,7 @@ func set_spotlight_event(from_hex: String, to_hex: String, event_type: String) -
 	_spotlight_event_type = event_type
 	_sync_spotlight_temp_arc()
 	_apply_filter_and_spotlight()
+	_update_animations(0.0)
 
 
 func clear_spotlight_event() -> void:
@@ -156,6 +158,7 @@ func clear_spotlight_event() -> void:
 	_spotlight_event_type = ""
 	_clear_temp_spotlight()
 	_apply_filter_and_spotlight()
+	_update_animations(0.0)
 
 
 func replay_single_event(ev: Dictionary) -> void:
@@ -198,7 +201,7 @@ func get_active_badges() -> Array[Dictionary]:
 			continue
 		if bool(entry["is_intention"]) and not bool(entry["is_selected_intention"]):
 			continue
-		var sel_bonus := 15 if (_selected_deme_id != "" and not _spotlight_active and _entry_involves_selected(entry)) else 0
+		var sel_bonus := 60 if (_selected_deme_id != "" and not _spotlight_active and _entry_involves_selected(entry)) else 0
 		badges.append({
 			"world_pos": entry["badge_pos"],
 			"event_type": str(entry["event_type"]),
@@ -207,12 +210,13 @@ func get_active_badges() -> Array[Dictionary]:
 			"envoy": str(entry["envoy"]),
 			"from_hex": str(entry["from_hex"]),
 			"to_hex": str(entry["to_hex"]),
+			"dim_factor": float(entry["dim_factor"]),
 			"priority": int(entry["priority"]) + sel_bonus + (40 if _entry_matches_spotlight(entry) else 0)
 		})
 	for solo in _solo_entries:
 		if not _is_entry_visible(solo):
 			continue
-		var sel_bonus := 15 if (_selected_deme_id != "" and not _spotlight_active and _entry_involves_selected(solo)) else 0
+		var sel_bonus := 60 if (_selected_deme_id != "" and not _spotlight_active and _entry_involves_selected(solo)) else 0
 		badges.append({
 			"world_pos": solo["badge_pos"],
 			"event_type": str(solo["event_type"]),
@@ -221,6 +225,7 @@ func get_active_badges() -> Array[Dictionary]:
 			"envoy": str(solo["envoy"]),
 			"from_hex": str(solo["from_hex"]),
 			"to_hex": str(solo["to_hex"]),
+			"dim_factor": float(solo["dim_factor"]),
 			"priority": int(solo["priority"]) + sel_bonus + (40 if _entry_matches_spotlight(solo) else 0)
 		})
 	if not _temp_spotlight_entry.is_empty():
@@ -232,6 +237,7 @@ func get_active_badges() -> Array[Dictionary]:
 			"envoy": str(_temp_spotlight_entry["envoy"]),
 			"from_hex": str(_temp_spotlight_entry["from_hex"]),
 			"to_hex": str(_temp_spotlight_entry["to_hex"]),
+			"dim_factor": float(_temp_spotlight_entry["dim_factor"]),
 			"priority": 120
 		})
 	badges.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -1935,14 +1941,15 @@ func _animate_arc_entry(entry: Dictionary, norm_replay: float, force_local: bool
 		return
 
 	var active := reveal > 0.01
+	var show_kinetics := active and dim_val >= 0.35
 	var in_ambient := local_t >= 0.999
 	var ground_pts: PackedVector3Array = entry["ground_points"]
 	var units: Array[Dictionary] = entry["units"]
 
 	for u_info in units:
 		var u_node: Node3D = u_info["node"]
-		u_node.visible = active
-		if not active:
+		u_node.visible = show_kinetics
+		if not show_kinetics:
 			continue
 		var mode := str(u_info["mode"])
 		var spd := float(u_info["speed"])
@@ -2007,8 +2014,8 @@ func _animate_arc_entry(entry: Dictionary, norm_replay: float, force_local: bool
 	var catapults: Array[Dictionary] = entry["catapults"]
 	for cat_info in catapults:
 		var cnode: Node3D = cat_info["node"]
-		cnode.visible = active
-		if active:
+		cnode.visible = show_kinetics
+		if show_kinetics:
 			var launch := fposmod(_anim_time * 0.55 + float(cat_info["phase"]), 1.0)
 			var kick := exp(-launch * 14.0) * 0.14
 			var brot: Basis = cat_info["base_rot"]
@@ -2017,9 +2024,9 @@ func _animate_arc_entry(entry: Dictionary, norm_replay: float, force_local: bool
 	var boulders: Array[Dictionary] = entry["boulders"]
 	for b_info in boulders:
 		var bnode: Node3D = b_info["node"]
-		bnode.visible = active
+		bnode.visible = show_kinetics
 		var trails: Array[Node3D] = b_info["trails"]
-		if active:
+		if show_kinetics:
 			var b_t := fposmod(_anim_time * 0.55 + float(b_info["phase"]), 1.0) if in_ambient else clampf(local_t * 1.25 - float(b_info["phase"]) * 0.25, 0.0, 1.0)
 			var bpos := EvoWorldCoords.sample_arc(b_info["start"], b_info["end"], float(b_info["apex"]), b_t, 0.0)
 			bnode.position = bpos
@@ -2037,8 +2044,8 @@ func _animate_arc_entry(entry: Dictionary, norm_replay: float, force_local: bool
 		var sd: Dictionary = entry["shield_dome"]
 		var dnode: Node3D = sd["node"]
 		var dmat: StandardMaterial3D = sd["mat"]
-		dnode.visible = active
-		if active:
+		dnode.visible = show_kinetics
+		if show_kinetics:
 			var impact_pulse := 0.5 + 0.5 * sin(_anim_time * 4.4)
 			dnode.scale = Vector3.ONE * (1.20 + 0.05 * impact_pulse)
 			dmat.emission_energy_multiplier = 0.44 + 0.22 * impact_pulse
@@ -2047,8 +2054,8 @@ func _animate_arc_entry(entry: Dictionary, norm_replay: float, force_local: bool
 	var flames: Array[Dictionary] = entry["flames"]
 	for fl_info in flames:
 		var fnode: Node3D = fl_info["node"]
-		fnode.visible = active
-		if not active:
+		fnode.visible = show_kinetics
+		if not show_kinetics:
 			continue
 		var ph := float(fl_info["phase"])
 		var bpos: Vector3 = fl_info["base_pos"]
@@ -2087,7 +2094,7 @@ func _animate_arc_entry(entry: Dictionary, norm_replay: float, force_local: bool
 	var sparks: Array[Dictionary] = entry["sparks"]
 	for sp_info in sparks:
 		var snode: Node3D = sp_info["node"]
-		var sp_active := active and (in_ambient or local_t >= 0.45)
+		var sp_active := show_kinetics and (in_ambient or local_t >= 0.45)
 		snode.visible = sp_active
 		if not sp_active:
 			continue
@@ -2126,11 +2133,12 @@ func _animate_solo_entry(solo: Dictionary, norm_replay: float, force_local: bool
 		rmat.albedo_color.a = (1.0 - wave) * 0.72 * solo_dim
 
 	var base_pos: Vector3 = solo["base_pos"]
+	var show_motes := active and float(solo["dim_factor"]) >= 0.35
 	var motes: Array[Dictionary] = solo["motes"]
 	for m in motes:
 		var mnode: Node3D = m["node"]
-		mnode.visible = active
-		if active:
+		mnode.visible = show_motes
+		if show_motes:
 			var u := fposmod(_anim_time * 0.42 + float(m["phase"]), 1.0)
 			var ang := u * TAU * 1.4 + float(m["phase"]) * TAU
 			var rad := lerpf(0.38, 0.14, u)

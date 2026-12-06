@@ -248,6 +248,7 @@ func load_preset(preset_id: String, strategy_a_id: String = "", strategy_b_id: S
 		world_renderer.selected_hex_id = "0,0"
 
 	hud.set_playing_state(false)
+	hud.clear_transient_banners()
 	hud.hotbar_dock.set_highlighted_lineage("")
 	hud.sync_selection(world_renderer.selected_deme_id, world_renderer.selected_hex_id)
 	hud.setup(world_state, lang)
@@ -648,6 +649,7 @@ func _on_state_imported(new_state: EvoTypes.WorldState) -> void:
 	_pending_manual_step = false
 	world_state = new_state
 	hud.set_playing_state(false)
+	hud.clear_transient_banners()
 	hud.set_world_state(world_state)
 
 	var sel_deme := hud.get_selected_deme_id()

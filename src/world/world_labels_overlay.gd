@@ -37,7 +37,12 @@ const DEOVERLAP_OFFSETS: Array[Vector2] = [
 	Vector2(-56.0, 42.0),
 	Vector2(0.0, -78.0),
 	Vector2(88.0, -24.0),
-	Vector2(-88.0, -24.0)
+	Vector2(-88.0, -24.0),
+	Vector2(0.0, 78.0),
+	Vector2(118.0, 0.0),
+	Vector2(-118.0, 0.0),
+	Vector2(118.0, 34.0),
+	Vector2(-118.0, 34.0)
 ]
 
 var world_renderer: EvoWorldRenderer = null
@@ -155,6 +160,7 @@ func _draw_settlement_nameplates(
 ) -> void:
 	var yaw := camera_controller.get_yaw()
 	var south_xz := Vector3(sin(yaw), 0.0, cos(yaw))
+	var cam_right := cam.global_basis.x
 	var items := world_renderer.get_settlement_label_data()
 
 	for item in items:
@@ -163,8 +169,12 @@ func _draw_settlement_nameplates(
 		if not cam.is_position_behind(base_pos) and not cam.is_position_behind(top_pos):
 			var b2 := cam.unproject_position(base_pos)
 			var t2 := cam.unproject_position(top_pos)
-			var bh := maxf(26.0, absf(b2.y - t2.y) + 12.0)
-			building_rects.append(Rect2(Vector2(b2.x - 36.0, minf(b2.y, t2.y) - 8.0), Vector2(72.0, bh)))
+			var right_pos := base_pos + cam_right * 0.72
+			var south_pos := base_pos + south_xz * 0.72
+			var half_w := maxf(36.0, absf(cam.unproject_position(right_pos).x - b2.x)) if not cam.is_position_behind(right_pos) else 36.0
+			var top_y := minf(b2.y, t2.y) - 8.0
+			var bot_y := maxf(b2.y + 4.0, cam.unproject_position(south_pos).y) if not cam.is_position_behind(south_pos) else (b2.y + 4.0)
+			building_rects.append(Rect2(Vector2(b2.x - half_w, top_y), Vector2(half_w * 2.0, maxf(26.0, bot_y - top_y))))
 
 		var anchor_3d := base_pos + south_xz * 0.76
 		if cam.is_position_behind(anchor_3d):
@@ -377,6 +387,8 @@ func _draw_interaction_badges(
 	for badge in badges:
 		var wpos: Vector3 = badge["world_pos"]
 		var prio := int(badge["priority"])
+		var is_dimmed := float(badge["dim_factor"]) < 0.35
+		var alpha := 0.42 if is_dimmed else 1.0
 		var is_behind := cam.is_position_behind(wpos)
 		var sp := cam.unproject_position(wpos) if not is_behind else Vector2(-9999.0, -9999.0)
 
@@ -393,7 +405,7 @@ func _draw_interaction_badges(
 			raw_label = EvoUiStyle.format_interaction_pill(str(badge["event_type"]), lang)
 		var label_txt := _truncate(raw_label, 26)
 		var envoy_txt := str(badge["envoy"]).strip_edges()
-		var show_envoy := envoy_txt != "" and (drawn < 2 or prio >= 100)
+		var show_envoy := envoy_txt != "" and not is_dimmed and (drawn < 2 or prio >= 100)
 		var quote_str := "«%s»" % _truncate(envoy_txt, 32) if show_envoy else ""
 
 		var lbl_w := _font_bold.get_string_size(label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
@@ -412,13 +424,22 @@ func _draw_interaction_badges(
 		_drawn_badges = drawn
 
 		var col: Color = badge["color"]
-		var box := _get_badge_box(Color(col.r, col.g, col.b, 0.85 if prio >= 100 else 0.65))
-		if prio >= 100:
+		var edge_pt := sp.clamp(placed.position, placed.end)
+		if edge_pt.distance_to(sp) > 16.0:
+			draw_line(sp, edge_pt, Color(col.r, col.g, col.b, 0.62 * alpha), 1.2, true)
+			draw_circle(sp, 2.4, Color(col.r, col.g, col.b, 0.90 * alpha))
+
+		var box := _get_badge_box(Color(col.r, col.g, col.b, 0.85 if prio >= 100 else 0.65), alpha)
+		if not is_dimmed and prio >= 100:
 			draw_style_box(_box_glow, placed.grow(2.0))
 		draw_style_box(box, placed)
 
 		var dot_center := Vector2(placed.position.x + 8.0, placed.position.y + 11.0)
-		draw_circle(dot_center, 3.0, col.lightened(0.15))
+		var dot_col := col.lightened(0.15)
+		dot_col.a = alpha
+		draw_circle(dot_center, 3.0, dot_col)
+		var lbl_col := col.lightened(0.36)
+		lbl_col.a = alpha
 		draw_string(
 			_font_bold,
 			Vector2(placed.position.x + 15.0, placed.position.y + 14.5),
@@ -426,7 +447,7 @@ func _draw_interaction_badges(
 			HORIZONTAL_ALIGNMENT_LEFT,
 			placed.size.x - 20.0,
 			10,
-			col.lightened(0.36)
+			lbl_col
 		)
 
 		if show_envoy:
@@ -437,7 +458,7 @@ func _draw_interaction_badges(
 				HORIZONTAL_ALIGNMENT_LEFT,
 				placed.size.x - 14.0,
 				10,
-				EvoUiStyle.TEXT_PRIMARY
+				Color(EvoUiStyle.TEXT_PRIMARY.r, EvoUiStyle.TEXT_PRIMARY.g, EvoUiStyle.TEXT_PRIMARY.b, alpha)
 			)
 
 	return offscreen
@@ -573,11 +594,14 @@ func _init_styles() -> void:
 	_box_glow.anti_aliasing = true
 
 
-func _get_badge_box(border_col: Color) -> StyleBoxFlat:
-	var key := border_col.to_html()
+func _get_badge_box(border_col: Color, alpha_scale: float = 1.0) -> StyleBoxFlat:
+	var key := "%s|%.2f" % [border_col.to_html(), alpha_scale]
 	if _badge_box_cache.has(key):
 		return _badge_box_cache[key] as StyleBoxFlat
-	var box := _make_pill_box(Color("#0C1118E8"), border_col, 1, 5)
+	var bg := Color("#0C1118E8")
+	bg.a *= alpha_scale
+	var box := _make_pill_box(bg, Color(border_col.r, border_col.g, border_col.b, border_col.a * alpha_scale), 1, 5)
+	box.shadow_color = Color(SHADOW_COL.r, SHADOW_COL.g, SHADOW_COL.b, SHADOW_COL.a * alpha_scale)
 	_badge_box_cache[key] = box
 	return box
 

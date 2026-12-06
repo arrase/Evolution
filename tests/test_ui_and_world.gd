@@ -1503,37 +1503,79 @@ static func _test_clarity_and_stability_regressions(r) -> void:
 		{"type": "pact", "from_hex": td0.hex_id, "to_hex": td1.hex_id, "from_deme": td0.id, "to_deme": td1.id, "actor_name": td0.name, "target_name": td1.name},
 		{"type": "vassal", "from_hex": td0.hex_id, "to_hex": td1.hex_id, "from_deme": td0.id, "to_deme": td1.id, "actor_name": td0.name, "target_name": td1.name},
 		{"type": "symbiosis", "from_hex": td0.hex_id, "to_hex": td1.hex_id, "from_deme": td0.id, "to_deme": td1.id, "actor_name": td0.name, "target_name": td1.name},
+		{"type": "colonize", "from_hex": td0.hex_id, "to_hex": "-1,0", "from_deme": td0.id, "to_deme": "", "actor_name": td0.name, "target_name": ""},
+		{"type": "war", "from_hex": td2.hex_id, "to_hex": td3.hex_id, "from_deme": td2.id, "to_deme": td3.id, "actor_name": td2.name, "target_name": td3.name, "casualties": 14},
 		{"type": "raid", "from_hex": td2.hex_id, "to_hex": td3.hex_id, "from_deme": td2.id, "to_deme": td3.id, "actor_name": td2.name, "target_name": td3.name, "magnitude": 12.0}
 	]
 	st_tac.last_turn_events = st_tac.turn_events.duplicate(true)
 
 	var inter := EvoInteractions3D.new()
 	inter.rebuild(st_tac, td0.id, false, "es")
+	inter._process(3.0)
 	var selected_dim := -1.0
 	var unrelated_dim := -1.0
+	var selected_units_visible := true
+	var unrelated_units_hidden := true
+	var saw_selected_unit := false
+	var saw_unrelated_unit := false
 	for entry in inter._arc_entries:
 		if bool(entry["is_intention"]):
 			continue
 		var shader_dim := float((entry["ribbon_mat"] as ShaderMaterial).get_shader_parameter("dim_factor"))
-		if str(entry["event_type"]) == "pact":
+		var ev_t := str(entry["event_type"])
+		if ev_t == "pact":
 			selected_dim = shader_dim
-		elif str(entry["event_type"]) == "raid":
+		elif ev_t == "raid":
 			unrelated_dim = shader_dim
+		var units: Array[Dictionary] = entry["units"]
+		if ev_t in ["pact", "vassal", "symbiosis", "colonize"]:
+			for u_info in units:
+				saw_selected_unit = true
+				if not (u_info["node"] as Node3D).visible:
+					selected_units_visible = false
+		elif ev_t in ["war", "raid"]:
+			for u_info in units:
+				saw_unrelated_unit = true
+				if (u_info["node"] as Node3D).visible:
+					unrelated_units_hidden = false
 	r._assert(
 		is_equal_approx(selected_dim, 1.0) and absf(unrelated_dim - 0.28) < 0.02,
 		"EvoInteractions3D applies selection-scoped dimming (selected=%.2f, unrelated=%.2f)" % [selected_dim, unrelated_dim]
+	)
+	r._assert(
+		saw_selected_unit and selected_units_visible and saw_unrelated_unit and unrelated_units_hidden,
+		"Selection-scoped focus keeps selected Layer-2 units visible and hides unrelated dimmed 3D units"
 	)
 
 	var cryptic_tags := ["PCT", "VAS", "SYM", "PLAN"]
 	var badges_es := inter.get_active_badges()
 	var es_joined := ""
 	var es_has_cryptic := false
+	var min_sel_prio := 999
+	var max_unrel_prio := -1
+	var sel_badge_dim_ok := true
+	var unrel_badge_dim_ok := true
 	for b in badges_es:
 		var lbl := str(b["label"])
 		es_joined += lbl + " | "
 		for tag in cryptic_tags:
 			if tag in lbl:
 				es_has_cryptic = true
+		var b_type := str(b["event_type"])
+		var b_dim := float(b["dim_factor"])
+		var b_prio := int(b["priority"])
+		if b_type in ["pact", "vassal", "symbiosis", "colonize"]:
+			min_sel_prio = mini(min_sel_prio, b_prio)
+			if not is_equal_approx(b_dim, 1.0):
+				sel_badge_dim_ok = false
+		elif b_type in ["war", "raid"]:
+			max_unrel_prio = maxi(max_unrel_prio, b_prio)
+			if b_dim >= 0.35:
+				unrel_badge_dim_ok = false
+	r._assert(
+		sel_badge_dim_ok and unrel_badge_dim_ok and min_sel_prio > max_unrel_prio and min_sel_prio >= 118 and max_unrel_prio == 92,
+		"Selected deme badges carry dim_factor==1.0 and outrank unrelated war/raid (min_sel=%d > max_unrel=%d)" % [min_sel_prio, max_unrel_prio]
+	)
 	r._assert(
 		not es_has_cryptic
 		and "Pacto" in es_joined
@@ -1541,6 +1583,33 @@ static func _test_clarity_and_stability_regressions(r) -> void:
 		and "Simbiosis" in es_joined
 		and "→ ⚖ Comercio" in es_joined,
 		"EvoInteractions3D rebuild(..., 'es') emits plain Spanish badges with zero cryptic acronyms"
+	)
+
+	# Deselection and spotlight clear restore unrelated Layer-2 3D unit visibility immediately
+	inter.rebuild(st_tac, "", false, "es")
+	var restored_after_deselect := true
+	for entry in inter._arc_entries:
+		if str(entry["event_type"]) in ["war", "raid"]:
+			for u_info in (entry["units"] as Array[Dictionary]):
+				if not (u_info["node"] as Node3D).visible:
+					restored_after_deselect = false
+	inter.set_spotlight_event(td0.hex_id, td1.hex_id, "pact")
+	var hidden_during_spot := true
+	for entry in inter._arc_entries:
+		if str(entry["event_type"]) in ["war", "raid"]:
+			for u_info in (entry["units"] as Array[Dictionary]):
+				if (u_info["node"] as Node3D).visible:
+					hidden_during_spot = false
+	inter.clear_spotlight_event()
+	var restored_after_spot := true
+	for entry in inter._arc_entries:
+		if str(entry["event_type"]) in ["war", "raid"]:
+			for u_info in (entry["units"] as Array[Dictionary]):
+				if not (u_info["node"] as Node3D).visible:
+					restored_after_spot = false
+	r._assert(
+		restored_after_deselect and hidden_during_spot and restored_after_spot,
+		"Layer-2 3D unit visibility hides during spotlight and restores immediately on deselection / spotlight clear"
 	)
 
 	inter.rebuild(st_tac, td0.id, false, "en")
@@ -1650,5 +1719,39 @@ static func _test_clarity_and_stability_regressions(r) -> void:
 	r._assert(
 		top_bar._weather_phase_lbl.visible and "Drought" in " ".join(pill_en_texts),
 		"EvoHudTopBar displays localized English weather text ('Drought') inside _weather_pill"
+	)
+
+	# 5. Transient banners/toasts clear immediately on clear_transient_banners() and load_preset(), and Food Legend syncs to < 60%
+	hud.banners_toasts.show_toast("☀ Sequía (2t) · -35% regeneración", EvoUiStyle.STATUS_WARN)
+	hud.show_milestone_banner("Milestone", "Transient summary")
+	r._assert(
+		hud.banners_toasts._toast_pill.visible and hud.banners_toasts._milestone_banner.visible,
+		"Active toast and milestone banner show before clear_transient_banners()"
+	)
+	hud.clear_transient_banners()
+	r._assert(
+		not hud.banners_toasts._toast_pill.visible
+		and not hud.banners_toasts._milestone_banner.visible
+		and is_equal_approx(hud.banners_toasts._toast_timer, 0.0)
+		and is_equal_approx(hud.banners_toasts._milestone_timer, 0.0),
+		"hud.clear_transient_banners() hides active toast and milestone and zeroes timers immediately"
+	)
+
+	hud.banners_toasts.show_toast("☀ Sequía (2t) · -35% regeneración", EvoUiStyle.STATUS_WARN)
+	r._assert(hud.banners_toasts._toast_pill.visible, "Toast active before scenario switch")
+	main.load_preset("preset-four-realms")
+	r._assert(
+		not hud.banners_toasts._toast_pill.visible and is_equal_approx(hud.banners_toasts._toast_timer, 0.0),
+		"main.load_preset() clears active transient toast immediately"
+	)
+
+	dock.set_lens("food", true)
+	dock.set_legend_open(true)
+	var food_legend_texts: Array[String] = []
+	_collect_label_texts(dock._legend_vbox, food_legend_texts)
+	var joined_food_legend := " ".join(food_legend_texts)
+	r._assert(
+		"K/Kmax < 60%" in joined_food_legend and not ("K/Kmax < 65%" in joined_food_legend),
+		"Food Legend red-rim threshold text matches 3D shader 0.60 ('K/Kmax < 60%')"
 	)
 	main.free()

@@ -328,6 +328,10 @@ func show_milestone_banner(title: String, summary: String, is_macro: bool = fals
 	)
 
 
+func clear_transient_banners() -> void:
+	banners_toasts.clear_transient_banners()
+
+
 func _set_startup_blocked(blocked: bool) -> void:
 	settings_modals.set_startup_blocked(blocked)
 	hotbar_dock.set_startup_blocked(blocked)

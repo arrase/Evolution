@@ -184,6 +184,19 @@ func show_toast(message: String, color: Color = EvoUiStyle.ACCENT_GOLD_BRIGHT) -
 	_toast_timer = TOAST_HOLD_SEC + TOAST_FADE_SEC
 
 
+func clear_transient_banners() -> void:
+	_milestone_timer = 0.0
+	_toast_timer = 0.0
+	if not _built:
+		return
+	_milestone_banner.visible = false
+	_milestone_banner.modulate.a = 1.0
+	_toast_pill.visible = false
+	_toast_pill.modulate.a = 1.0
+	_toast_anchor.offset_top = 64
+	_toast_anchor.offset_bottom = 98
+
+
 func _process(delta: float) -> void:
 	if _milestone_timer > 0.0 and _milestone_banner != null and _milestone_banner.visible:
 		_milestone_timer -= delta

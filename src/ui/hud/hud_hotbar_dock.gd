@@ -933,7 +933,7 @@ func _rebuild_legend_content() -> void:
 			_add_legend_row(Color("#F59E0B"), EvoUiStyle.tr_text(_lang, "Moderado · Reserva intermedia", "Moderate · Mid-level food"))
 			_add_legend_row(Color("#4ADE80"), EvoUiStyle.tr_text(_lang, "Rico · Alta fertilidad", "Rich · High fertility"))
 			_add_legend_row(Color("#059669"), EvoUiStyle.tr_text(_lang, "Abundante · Biomasa plena", "Abundant · Peak biomass"))
-			_add_legend_row(Color("#EF4444"), EvoUiStyle.tr_text(_lang, "Borde rojo sólido · Suelo degradado (K/Kmax < 65%)", "Solid red rim · Degraded soil (K/Kmax < 65%)"))
+			_add_legend_row(Color("#EF4444"), EvoUiStyle.tr_text(_lang, "Borde rojo sólido · Suelo degradado (K/Kmax < 60%)", "Solid red rim · Degraded soil (K/Kmax < 60%)"))
 		"health":
 			_add_legend_row(Color("#14B8A6"), EvoUiStyle.tr_text(_lang, "Sana · Salubridad ≥ 75% (resiste contagio)", "Healthy · Salubrity ≥ 75% (resists contagion)"))
 			_add_legend_row(Color("#F59E0B"), EvoUiStyle.tr_text(_lang, "Susceptible · Salubridad 45–74%", "Susceptible · Salubrity 45–74%"))
