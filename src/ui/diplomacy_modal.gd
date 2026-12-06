@@ -3,16 +3,33 @@ extends Control
 
 signal focus_pair_requested(from_hex: String, to_hex: String, event_type: String, reason: String)
 signal select_deme_requested(deme_id: String, hex_id: String)
-signal closed()
 
 const MATRIX_FILTERS: Array[String] = ["all", "pacts", "feuds", "vassals", "proposals"]
 const INTERACTION_SECTIONS: Array[String] = ["conflict", "diplomacy", "economy", "ecology"]
 const SLOT_ORDER: Array[String] = ["A", "B", "C", "D"]
+const SHELL_MIN_SIZE: Vector2 = Vector2(640.0, 420.0)
+const SHELL_MAX_SIZE: Vector2 = Vector2(1140.0, 680.0)
+
+const STANDINGS_COLUMNS: Array[Dictionary] = [
+	{"key": "diplomacy.col.faction", "w": 160.0, "align": HORIZONTAL_ALIGNMENT_LEFT, "expand": true},
+	{"key": "diplomacy.col.settlements", "w": 108.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+	{"key": "diplomacy.col.population", "w": 94.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+	{"key": "diplomacy.col.reserves", "w": 74.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+	{"key": "diplomacy.col.food", "w": 70.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+	{"key": "diplomacy.col.salubrity", "w": 86.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+	{"key": "diplomacy.col.rural", "w": 70.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+	{"key": "diplomacy.col.pacts", "w": 58.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+	{"key": "diplomacy.col.feuds", "w": 74.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+	{"key": "diplomacy.col.vassals", "w": 74.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+	{"key": "diplomacy.col.ethos", "w": 112.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false}
+]
 
 var _world_state: EvoTypes.WorldState = null
 var _lang: String = "es"
 var _active_tab: int = 0
 var _matrix_filter: String = "all"
+var _dirty_tabs: Array[bool] = [true, true, true]
+var _cached_stats: Dictionary = {}
 
 var _shell: PanelContainer
 var _title_label: Label
@@ -41,97 +58,38 @@ func _ready() -> void:
 	_build_ui()
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if visible and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		close_modal()
-		get_viewport().set_input_as_handled()
-
-
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and _shell != null:
-		_fit_shell_to_viewport()
-
-
-func _fit_shell_to_viewport() -> void:
-	var vp := get_viewport_rect().size if is_inside_tree() else Vector2(1600.0, 960.0)
-	if vp.x <= 0.0 or vp.y <= 0.0:
-		vp = Vector2(1600.0, 960.0)
-	_shell.custom_minimum_size = Vector2(
-		clampf(vp.x - 48.0, 640.0, 1140.0),
-		clampf(vp.y - 48.0, 420.0, 680.0)
-	)
+		EvoUiWidgets.fit_modal_shell(self, _shell, SHELL_MIN_SIZE, SHELL_MAX_SIZE)
 
 
 func _build_ui() -> void:
-	var backdrop := ColorRect.new()
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = EvoUiStyle.BG_BACKDROP
-	backdrop.gui_input.connect(_on_backdrop_input)
-	add_child(backdrop)
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-
-	_shell = PanelContainer.new()
-	_shell.add_theme_stylebox_override("panel", EvoUiStyle.make_modal_panel(16))
-	center.add_child(_shell)
-	_fit_shell_to_viewport()
-
-	var root_vbox := VBoxContainer.new()
-	root_vbox.add_theme_constant_override("separation", 12)
-	_shell.add_child(root_vbox)
-
-	# Header Row
-	var header_hbox := HBoxContainer.new()
-	header_hbox.add_theme_constant_override("separation", 10)
-	root_vbox.add_child(header_hbox)
-
-	var header_glyph := EvoUiWidgets.VectorGlyph.new("diplomacy", EvoUiStyle.ACCENT_GOLD_BRIGHT, 20.0)
-	header_hbox.add_child(header_glyph)
-
-	_title_label = Label.new()
-	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	EvoUiStyle.style_label(_title_label, "display")
-	header_hbox.add_child(_title_label)
+	var parts := EvoUiWidgets.build_modal_shell(self, "diplomacy", SHELL_MIN_SIZE, SHELL_MAX_SIZE, close_modal, 12)
+	_shell = parts["shell"]
+	_title_label = parts["title_label"]
+	_close_btn = parts["close_btn"]
+	var root_vbox: VBoxContainer = parts["root_vbox"]
+	var header_extras: HBoxContainer = parts["header_extras"]
 
 	_gen_pill = EvoUiWidgets.StatusPill.new()
-	header_hbox.add_child(_gen_pill)
-
+	header_extras.add_child(_gen_pill)
 	_pacts_pill = EvoUiWidgets.StatusPill.new()
-	header_hbox.add_child(_pacts_pill)
-
+	header_extras.add_child(_pacts_pill)
 	_feuds_pill = EvoUiWidgets.StatusPill.new()
-	header_hbox.add_child(_feuds_pill)
+	header_extras.add_child(_feuds_pill)
 
-	_close_btn = Button.new()
-	_close_btn.text = "×"
-	_close_btn.custom_minimum_size = Vector2(32, 30)
-	EvoUiStyle.style_button(_close_btn, "ghost")
-	_close_btn.pressed.connect(close_modal)
-	header_hbox.add_child(_close_btn)
-
-	# 3-Tab Navigation Bar
 	_tab_bar = TabBar.new()
 	_tab_bar.tab_alignment = TabBar.ALIGNMENT_LEFT
 	_tab_bar.add_tab("")
 	_tab_bar.add_tab("")
 	_tab_bar.add_tab("")
-	EvoUiStyle.style_tab_bar(_tab_bar)
 	_tab_bar.tab_changed.connect(_on_tab_changed)
 	root_vbox.add_child(_tab_bar)
 
-	var divider := HSeparator.new()
-	root_vbox.add_child(divider)
+	root_vbox.add_child(HSeparator.new())
 
 	# Tab 1: Relations Matrix
-	_matrix_page = VBoxContainer.new()
-	_matrix_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_matrix_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_matrix_page.add_theme_constant_override("separation", 10)
-	root_vbox.add_child(_matrix_page)
-
+	_matrix_page = _make_tab_page(root_vbox, true)
 	var filter_row := HFlowContainer.new()
 	filter_row.add_theme_constant_override("h_separation", 8)
 	filter_row.add_theme_constant_override("v_separation", 6)
@@ -139,49 +97,25 @@ func _build_ui() -> void:
 
 	for fk in MATRIX_FILTERS:
 		var fbtn := Button.new()
-		fbtn.pressed.connect(_on_matrix_filter_pressed.bind(fk))
+		fbtn.pressed.connect(set_matrix_filter.bind(fk))
 		filter_row.add_child(fbtn)
 		_matrix_filter_buttons[fk] = fbtn
 
-	var matrix_scroll := _make_scroll()
+	var matrix_scroll := _make_scroll(false)
 	_matrix_page.add_child(matrix_scroll)
-
-	_matrix_list_vbox = VBoxContainer.new()
-	_matrix_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_matrix_list_vbox.add_theme_constant_override("separation", 8)
-	matrix_scroll.add_child(_matrix_list_vbox)
+	_matrix_list_vbox = _make_scroll_list(matrix_scroll, 8)
 
 	# Tab 2: Active Turn Interactions
-	_interactions_page = VBoxContainer.new()
-	_interactions_page.visible = false
-	_interactions_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_interactions_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_interactions_page.add_theme_constant_override("separation", 10)
-	root_vbox.add_child(_interactions_page)
-
-	var interactions_scroll := _make_scroll()
+	_interactions_page = _make_tab_page(root_vbox, false)
+	var interactions_scroll := _make_scroll(false)
 	_interactions_page.add_child(interactions_scroll)
+	_interactions_list_vbox = _make_scroll_list(interactions_scroll, 10)
 
-	_interactions_list_vbox = VBoxContainer.new()
-	_interactions_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_interactions_list_vbox.add_theme_constant_override("separation", 10)
-	interactions_scroll.add_child(_interactions_list_vbox)
-
-	# Tab 3: Faction Standings
-	_standings_page = VBoxContainer.new()
-	_standings_page.visible = false
-	_standings_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_standings_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_standings_page.add_theme_constant_override("separation", 10)
-	root_vbox.add_child(_standings_page)
-
-	var standings_scroll := _make_scroll()
+	# Tab 3: Faction Standings (horizontal scroll enabled so wide table never clips)
+	_standings_page = _make_tab_page(root_vbox, false)
+	var standings_scroll := _make_scroll(true)
 	_standings_page.add_child(standings_scroll)
-
-	_standings_vbox = VBoxContainer.new()
-	_standings_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_standings_vbox.add_theme_constant_override("separation", 12)
-	standings_scroll.add_child(_standings_vbox)
+	_standings_vbox = _make_scroll_list(standings_scroll, 12)
 
 	_update_static_labels()
 
@@ -192,9 +126,9 @@ func open_modal(state: EvoTypes.WorldState, lang: String = "es") -> void:
 	_world_state = state
 	_lang = lang
 	visible = true
-	_fit_shell_to_viewport()
+	EvoUiWidgets.fit_modal_shell(self, _shell, SHELL_MIN_SIZE, SHELL_MAX_SIZE)
 	_update_static_labels()
-	_rebuild_all_views()
+	_mark_all_dirty_and_rebuild_active()
 
 
 func refresh(state: EvoTypes.WorldState, lang: String = "") -> void:
@@ -205,7 +139,9 @@ func refresh(state: EvoTypes.WorldState, lang: String = "") -> void:
 		return
 	if visible:
 		_update_static_labels()
-		_rebuild_all_views()
+		_mark_all_dirty_and_rebuild_active()
+	else:
+		_dirty_tabs = [true, true, true]
 
 
 func set_language(lang: String) -> void:
@@ -214,48 +150,65 @@ func set_language(lang: String) -> void:
 		return
 	_update_static_labels()
 	if visible:
-		_rebuild_all_views()
+		_mark_all_dirty_and_rebuild_active()
+	else:
+		_dirty_tabs = [true, true, true]
 
 
 func close_modal() -> void:
-	if not visible:
-		return
 	visible = false
-	closed.emit()
 
 
 func set_active_tab(tab_idx: int) -> void:
 	_active_tab = clampi(tab_idx, 0, 2)
-	if _tab_bar != null and _tab_bar.current_tab != _active_tab:
+	if _tab_bar.current_tab != _active_tab:
 		_tab_bar.current_tab = _active_tab
 	_sync_tab_visibility()
+	if visible and _dirty_tabs[_active_tab]:
+		_ensure_active_tab_built()
 
 
 func set_matrix_filter(filter_id: String) -> void:
 	if MATRIX_FILTERS.has(filter_id):
 		_matrix_filter = filter_id
-		_rebuild_matrix()
+		_dirty_tabs[0] = true
+		if visible and _active_tab == 0:
+			_ensure_active_tab_built()
 
 
-func _make_scroll() -> ScrollContainer:
+func _make_tab_page(parent: VBoxContainer, is_vis: bool) -> VBoxContainer:
+	var page := VBoxContainer.new()
+	page.visible = is_vis
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 10)
+	parent.add_child(page)
+	return page
+
+
+func _make_scroll(allow_horizontal: bool) -> ScrollContainer:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if allow_horizontal else ScrollContainer.SCROLL_MODE_DISABLED
 	return scroll
 
 
+func _make_scroll_list(scroll: ScrollContainer, sep: int) -> VBoxContainer:
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", sep)
+	scroll.add_child(vb)
+	return vb
+
+
 func _sync_tab_visibility() -> void:
-	if _matrix_page == null:
-		return
 	_matrix_page.visible = (_active_tab == 0)
 	_interactions_page.visible = (_active_tab == 1)
 	_standings_page.visible = (_active_tab == 2)
 
 
 func _update_static_labels() -> void:
-	if _title_label == null:
-		return
 	_title_label.text = EvoI18n.t(_lang, "diplomacy.title")
 	_close_btn.tooltip_text = EvoUiStyle.tr_text(_lang, "Cerrar (Esc)", "Close (Esc)")
 	_tab_bar.set_tab_title(0, EvoI18n.t(_lang, "diplomacy.tab.matrix"))
@@ -264,20 +217,32 @@ func _update_static_labels() -> void:
 	_sync_tab_visibility()
 
 
-func _rebuild_all_views() -> void:
-	_update_header_pills()
-	_rebuild_matrix()
-	_rebuild_interactions()
-	_rebuild_standings()
+func _mark_all_dirty_and_rebuild_active() -> void:
+	_cached_stats = EvoTypes.compute_world_stats(_world_state) if _world_state != null else {}
+	_update_header_pills(_cached_stats)
+	_dirty_tabs = [true, true, true]
+	_ensure_active_tab_built()
 
 
-func _update_header_pills() -> void:
-	if _world_state == null:
+func _ensure_active_tab_built() -> void:
+	match _active_tab:
+		0:
+			_rebuild_matrix()
+		1:
+			_rebuild_interactions()
+		2:
+			if _cached_stats.is_empty() and _world_state != null:
+				_cached_stats = EvoTypes.compute_world_stats(_world_state)
+			_rebuild_standings(_cached_stats)
+	_dirty_tabs[_active_tab] = false
+
+
+func _update_header_pills(stats: Dictionary) -> void:
+	if _world_state == null or stats.is_empty():
 		_gen_pill.set_status("G0", EvoUiStyle.ACCENT_BRASS, "", false)
 		_pacts_pill.set_status("0", EvoUiStyle.STATUS_OK, "diplomacy", false)
 		_feuds_pill.set_status("0", EvoUiStyle.STATUS_DANGER, "conflict", false)
 		return
-	var stats := EvoTypes.compute_world_stats(_world_state)
 	_gen_pill.set_status("G%d" % _world_state.generation, EvoUiStyle.ACCENT_BRASS, "", false)
 	_pacts_pill.set_status(
 		"%s %d" % [EvoI18n.t(_lang, "diplomacy.col.pacts"), int(stats["pacts"])],
@@ -318,19 +283,7 @@ func _collect_active_relations() -> Array[Dictionary]:
 			continue
 		var cb_ab := int(da.casus_belli[id_b]) if da.casus_belli.has(id_b) else 0
 		var cb_ba := int(db.casus_belli[id_a]) if db.casus_belli.has(id_a) else 0
-		var salience := absf(rel.trust) + float(rel.trade_count) * 0.08
-		if rel.feud_turns > 0:
-			salience += 5.0
-		if rel.vassal_turns > 0 and rel.vassal_of != "":
-			salience += 4.5
-		if rel.pact_turns > 0:
-			salience += 4.0
-		if rel.proposal_kind != "":
-			salience += 3.5
-		if cb_ab > 0 or cb_ba > 0:
-			salience += 3.0
-		if rel.truce_turns > 0:
-			salience += 2.0
+		var salience := EvoHudInspectorFormatters.relation_salience(rel, maxi(cb_ab, cb_ba))
 		items.append({
 			"rel": rel,
 			"deme_a": da,
@@ -351,7 +304,7 @@ func _matches_matrix_filter(item: Dictionary, filter_id: String) -> bool:
 		"pacts":
 			return rel.pact_turns > 0
 		"feuds":
-			return rel.feud_turns > 0 or int(item["cb_ab"]) > 0 or int(item["cb_ba"]) > 0
+			return rel.feud_turns > 0
 		"vassals":
 			return rel.vassal_turns > 0 and rel.vassal_of != ""
 		"proposals":
@@ -375,12 +328,7 @@ func _matrix_filter_label(filter_id: String) -> String:
 
 
 func _rebuild_matrix() -> void:
-	if _matrix_list_vbox == null:
-		return
-	for child in _matrix_list_vbox.get_children():
-		_matrix_list_vbox.remove_child(child)
-		child.queue_free()
-
+	_clear_vbox(_matrix_list_vbox)
 	var all_items := _collect_active_relations()
 	for fk in MATRIX_FILTERS:
 		var cnt := 0
@@ -399,56 +347,48 @@ func _rebuild_matrix() -> void:
 		shown += 1
 
 	if shown == 0:
-		_matrix_list_vbox.add_child(_make_empty_state(EvoI18n.t(_lang, "diplomacy.no_relations")))
+		_matrix_list_vbox.add_child(EvoUiWidgets.make_empty_label(EvoI18n.t(_lang, "diplomacy.no_relations")))
+
+
+func _dominant_relation_visual(rel: EvoTypes.Relation) -> Dictionary:
+	if rel.feud_turns > 0:
+		return {"type": "war", "accent": EvoUiStyle.get_interaction_color("feud")}
+	if rel.vassal_turns > 0 and rel.vassal_of != "":
+		return {"type": "vassal", "accent": EvoUiStyle.get_interaction_color("vassal")}
+	if rel.pact_turns > 0:
+		return {"type": "pact", "accent": EvoUiStyle.get_interaction_color("pact")}
+	if rel.proposal_kind != "":
+		var prop_type := "offer_pact" if rel.proposal_kind == "pact" else ("offer_union" if rel.proposal_kind == "union" else "demand_tribute")
+		return {"type": prop_type, "accent": EvoUiStyle.ACCENT_BRASS}
+	if rel.truce_turns > 0:
+		return {"type": "truce", "accent": EvoUiStyle.get_interaction_color("truce")}
+	if rel.trade_count > 0:
+		return {"type": "trade", "accent": EvoUiStyle.get_interaction_color("trade")}
+	return {"type": "diplomacy", "accent": EvoUiStyle.BORDER_DEFAULT}
 
 
 func _create_relation_card(item: Dictionary) -> Control:
 	var rel: EvoTypes.Relation = item["rel"]
 	var da: EvoTypes.Deme = item["deme_a"]
 	var db: EvoTypes.Deme = item["deme_b"]
-	var cb_ab: int = int(item["cb_ab"])
-	var cb_ba: int = int(item["cb_ba"])
-
-	var dominant_type := "diplomacy"
-	var accent := EvoUiStyle.BORDER_DEFAULT
-	if rel.feud_turns > 0:
-		dominant_type = "war"
-		accent = EvoUiStyle.get_interaction_color("feud")
-	elif rel.vassal_turns > 0 and rel.vassal_of != "":
-		dominant_type = "vassal"
-		accent = EvoUiStyle.get_interaction_color("vassal")
-	elif rel.pact_turns > 0:
-		dominant_type = "pact"
-		accent = EvoUiStyle.get_interaction_color("pact")
-	elif rel.proposal_kind != "":
-		dominant_type = "offer_pact" if rel.proposal_kind == "pact" else ("offer_union" if rel.proposal_kind == "union" else "demand_tribute")
-		accent = EvoUiStyle.ACCENT_BRASS
-	elif rel.truce_turns > 0:
-		dominant_type = "truce"
-		accent = EvoUiStyle.get_interaction_color("truce")
-	elif rel.trade_count > 0:
-		dominant_type = "trade"
-		accent = EvoUiStyle.get_interaction_color("trade")
+	var vis := _dominant_relation_visual(rel)
 
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(12, 10, EvoUiStyle.RADIUS_MD, accent))
+	card.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(12, 10, EvoUiStyle.RADIUS_MD, vis["accent"] as Color))
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
 	card.add_child(vb)
 
-	# Row 1: Group A <-> Group B + Status Pills + View on Map
 	var top_row := HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 8)
 	vb.add_child(top_row)
-
 	top_row.add_child(_make_deme_chip_button(da))
 
 	var sep_lbl := Label.new()
 	sep_lbl.text = "↔"
 	EvoUiStyle.style_label(sep_lbl, "secondary")
 	top_row.add_child(sep_lbl)
-
 	top_row.add_child(_make_deme_chip_button(db))
 
 	var pills_flow := HFlowContainer.new()
@@ -456,7 +396,36 @@ func _create_relation_card(item: Dictionary) -> Control:
 	pills_flow.add_theme_constant_override("h_separation", 6)
 	pills_flow.add_theme_constant_override("v_separation", 4)
 	top_row.add_child(pills_flow)
+	_populate_relation_pills(pills_flow, rel, da, db, int(item["cb_ab"]), int(item["cb_ba"]))
 
+	var last_ev_label := EvoUiStyle.get_event_type_label(rel.last_event, _lang) if rel.last_event != "" else ""
+	var reason_txt := last_ev_label if last_ev_label != "" else ("%s ↔ %s" % [da.name, db.name])
+	var map_btn := Button.new()
+	map_btn.text = EvoI18n.t(_lang, "diplomacy.view_on_map")
+	EvoUiStyle.style_button(map_btn, "secondary")
+	map_btn.pressed.connect(_emit_focus_pair.bind(da.hex_id, db.hex_id, str(vis["type"]), reason_txt))
+	top_row.add_child(map_btn)
+
+	vb.add_child(_build_relation_bars_row(rel, da, db))
+
+	if last_ev_label != "":
+		var ev_lbl := Label.new()
+		ev_lbl.text = "%s: %s" % [EvoI18n.t(_lang, "diplomacy.col.last_event"), last_ev_label]
+		ev_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		EvoUiStyle.style_label(ev_lbl, "secondary")
+		vb.add_child(ev_lbl)
+
+	return card
+
+
+func _populate_relation_pills(
+	pills_flow: HFlowContainer,
+	rel: EvoTypes.Relation,
+	da: EvoTypes.Deme,
+	db: EvoTypes.Deme,
+	cb_ab: int,
+	cb_ba: int
+) -> void:
 	if rel.pact_turns > 0:
 		var p := EvoUiWidgets.StatusPill.new()
 		p.set_status("%s %dt" % [EvoI18n.t(_lang, "badge.pact"), rel.pact_turns], EvoUiStyle.get_interaction_color("pact"), "diplomacy", false)
@@ -492,41 +461,24 @@ func _create_relation_card(item: Dictionary) -> Control:
 		p.tooltip_text = "%s → %s" % [proposer_name, kind_label]
 		pills_flow.add_child(p)
 	if cb_ab > 0 or cb_ba > 0:
-		var cb_max := maxi(cb_ab, cb_ba)
 		var p := EvoUiWidgets.StatusPill.new()
-		p.set_status("%s %dt" % [EvoI18n.t(_lang, "badge.casus_belli"), cb_max], EvoUiStyle.get_interaction_color("betrayal"), "conflict", false)
+		p.set_status("%s %dt" % [EvoI18n.t(_lang, "badge.casus_belli"), maxi(cb_ab, cb_ba)], EvoUiStyle.get_interaction_color("betrayal"), "conflict", false)
 		pills_flow.add_child(p)
 
-	var last_ev_label := EvoUiStyle.get_event_type_label(rel.last_event, _lang) if rel.last_event != "" else ""
-	var reason_txt := last_ev_label if last_ev_label != "" else ("%s ↔ %s" % [da.name, db.name])
-	var map_btn := Button.new()
-	map_btn.text = EvoI18n.t(_lang, "diplomacy.view_on_map")
-	EvoUiStyle.style_button(map_btn, "secondary")
-	map_btn.pressed.connect(_emit_focus_pair.bind(da.hex_id, db.hex_id, dominant_type, reason_txt))
-	top_row.add_child(map_btn)
 
-	# Row 2: Dual BipolarBar Opinions + Trades / Grievance / Favor Telemetry
+func _build_relation_bars_row(rel: EvoTypes.Relation, da: EvoTypes.Deme, db: EvoTypes.Deme) -> HBoxContainer:
 	var mid_row := HBoxContainer.new()
 	mid_row.add_theme_constant_override("separation", 16)
-	vb.add_child(mid_row)
 
 	var op_ab := rel.get_opinion_from(da.id)
 	var op_ba := rel.get_opinion_from(db.id)
 
 	var bar_ab := EvoUiWidgets.BipolarBar.new()
-	bar_ab.set_data(
-		op_ab,
-		"%s → %s" % [_short_name(da.name), _short_name(db.name)],
-		"%+.2f" % op_ab
-	)
+	bar_ab.set_data(op_ab, "%s → %s" % [_short_name(da.name), _short_name(db.name)], "%+.2f" % op_ab)
 	mid_row.add_child(bar_ab)
 
 	var bar_ba := EvoUiWidgets.BipolarBar.new()
-	bar_ba.set_data(
-		op_ba,
-		"%s → %s" % [_short_name(db.name), _short_name(da.name)],
-		"%+.2f" % op_ba
-	)
+	bar_ba.set_data(op_ba, "%s → %s" % [_short_name(db.name), _short_name(da.name)], "%+.2f" % op_ba)
 	mid_row.add_child(bar_ba)
 
 	var stats_box := VBoxContainer.new()
@@ -557,16 +509,7 @@ func _create_relation_card(item: Dictionary) -> Control:
 	elif f_max >= 0.25:
 		gf_lbl.add_theme_color_override("font_color", EvoUiStyle.STATUS_OK)
 	stats_box.add_child(gf_lbl)
-
-	# Row 3: Last event line
-	if last_ev_label != "":
-		var ev_lbl := Label.new()
-		ev_lbl.text = "%s: %s" % [EvoI18n.t(_lang, "diplomacy.col.last_event"), last_ev_label]
-		ev_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		EvoUiStyle.style_label(ev_lbl, "secondary")
-		vb.add_child(ev_lbl)
-
-	return card
+	return mid_row
 
 
 # ==============================================================================
@@ -582,10 +525,8 @@ func _collect_turn_interactions() -> Array[Dictionary]:
 
 	for ev in source_events:
 		entries.append(ev)
-		var sig := "%s|%s|%s" % [str(ev["type"]), str(ev["from_deme"]), str(ev["to_deme"])]
-		seen_pairs[sig] = true
+		seen_pairs["%s|%s|%s" % [str(ev["type"]), str(ev["from_deme"]), str(ev["to_deme"])]] = true
 
-	# Append persistent/active flows not already captured as a turn event (e.g. steady pact/exchange flows)
 	for fl in _world_state.active_flows:
 		var sig := "%s|%s|%s" % [fl.flow_type, fl.from_deme_id, fl.to_deme_id]
 		if seen_pairs.has(sig):
@@ -611,23 +552,13 @@ func _collect_turn_interactions() -> Array[Dictionary]:
 
 
 func _rebuild_interactions() -> void:
-	if _interactions_list_vbox == null:
-		return
-	for child in _interactions_list_vbox.get_children():
-		_interactions_list_vbox.remove_child(child)
-		child.queue_free()
-
+	_clear_vbox(_interactions_list_vbox)
 	var all_events := _collect_turn_interactions()
 	if all_events.is_empty():
-		_interactions_list_vbox.add_child(_make_empty_state(EvoI18n.t(_lang, "diplomacy.no_interactions")))
+		_interactions_list_vbox.add_child(EvoUiWidgets.make_empty_label(EvoI18n.t(_lang, "diplomacy.no_interactions")))
 		return
 
-	var grouped: Dictionary = {
-		"conflict": [],
-		"diplomacy": [],
-		"economy": [],
-		"ecology": []
-	}
+	var grouped: Dictionary = {"conflict": [], "diplomacy": [], "economy": [], "ecology": []}
 	for ev in all_events:
 		var cat := EvoUiStyle.get_interaction_category(str(ev["type"]))
 		if not grouped.has(cat):
@@ -682,7 +613,8 @@ func _create_interaction_card(ev: Dictionary) -> Control:
 	top_row.add_child(type_pill)
 
 	if actor_name != "":
-		top_row.add_child(_make_color_swatch(_resolve_deme_color(from_deme, str(ev.get("actor_color", "")))))
+		var actor_hex_col := str(ev["actor_color"]) if ev.has("actor_color") else ""
+		top_row.add_child(EvoUiWidgets.make_swatch(Vector2(10.0, 10.0), _resolve_deme_color(from_deme, actor_hex_col)))
 		var act_lbl := Label.new()
 		act_lbl.text = actor_name
 		EvoUiStyle.style_label(act_lbl, "body")
@@ -693,7 +625,7 @@ func _create_interaction_card(ev: Dictionary) -> Control:
 		arr_lbl.text = "→"
 		EvoUiStyle.style_label(arr_lbl, "muted")
 		top_row.add_child(arr_lbl)
-		top_row.add_child(_make_color_swatch(_resolve_deme_color(to_deme, "")))
+		top_row.add_child(EvoUiWidgets.make_swatch(Vector2(10.0, 10.0), _resolve_deme_color(to_deme, "")))
 		var tgt_lbl := Label.new()
 		tgt_lbl.text = target_name
 		EvoUiStyle.style_label(tgt_lbl, "body")
@@ -704,25 +636,23 @@ func _create_interaction_card(ev: Dictionary) -> Control:
 	EvoUiStyle.style_label(coords_lbl, "muted")
 	top_row.add_child(coords_lbl)
 
-	# Semantic metadata & numeric impact badges
 	if casualties > 0:
 		var cas_pill := EvoUiWidgets.StatusPill.new()
 		cas_pill.set_status("-%d" % casualties, EvoUiStyle.STATUS_DANGER, "", false)
 		top_row.add_child(cas_pill)
-	if magnitude >= 1.0 and not bool(ev.get("is_flow", false)):
+	if magnitude >= 1.0 and not (ev.has("is_flow") and bool(ev["is_flow"])):
 		var mag_pill := EvoUiWidgets.StatusPill.new()
 		mag_pill.set_status("+%d" % int(round(magnitude)), ev_color, "", false)
 		top_row.add_child(mag_pill)
 	if ev_type == "trade" and ev.has("mutual"):
 		var tr_pill := EvoUiWidgets.StatusPill.new()
-		var tr_key := "badge.mutual" if bool(ev["mutual"]) else "badge.unilateral"
-		tr_pill.set_status(EvoI18n.t(_lang, tr_key), EvoUiStyle.STATUS_WARN, "", false)
+		tr_pill.set_status(EvoI18n.t(_lang, "badge.mutual" if bool(ev["mutual"]) else "badge.unilateral"), EvoUiStyle.STATUS_WARN, "", false)
 		top_row.add_child(tr_pill)
-	if ev_type == "aid" and bool(ev.get("is_rescue", false)):
+	if ev_type == "aid" and ev.has("is_rescue") and bool(ev["is_rescue"]):
 		var rescue_pill := EvoUiWidgets.StatusPill.new()
 		rescue_pill.set_status(EvoI18n.t(_lang, "badge.famine_rescue"), EvoUiStyle.STATUS_OK, "", false)
 		top_row.add_child(rescue_pill)
-	if ev_type == "proposal_rejected" and bool(ev.get("casus_belli", false)):
+	if ev_type == "proposal_rejected" and ev.has("casus_belli") and bool(ev["casus_belli"]):
 		var cb_pill := EvoUiWidgets.StatusPill.new()
 		cb_pill.set_status(EvoI18n.t(_lang, "badge.casus_belli"), EvoUiStyle.get_interaction_color("betrayal"), "", false)
 		top_row.add_child(cb_pill)
@@ -763,17 +693,11 @@ func _create_interaction_card(ev: Dictionary) -> Control:
 # Tab 3 — Faction Standings
 # ==============================================================================
 
-func _rebuild_standings() -> void:
-	if _standings_vbox == null:
-		return
-	for child in _standings_vbox.get_children():
-		_standings_vbox.remove_child(child)
-		child.queue_free()
-
-	if _world_state == null:
+func _rebuild_standings(stats: Dictionary) -> void:
+	_clear_vbox(_standings_vbox)
+	if _world_state == null or stats.is_empty():
 		return
 
-	var stats := EvoTypes.compute_world_stats(_world_state)
 	var by_slot: Dictionary = stats["by_slot"]
 	var active_slots: Array[String] = []
 	for sl in SLOT_ORDER:
@@ -782,7 +706,29 @@ func _rebuild_standings() -> void:
 	if active_slots.is_empty():
 		active_slots = ["A", "B"]
 
-	# Per-slot relation & ethos aggregation
+	var agg := _aggregate_slot_standings(active_slots)
+	_standings_vbox.add_child(_build_standings_header())
+
+	var ethos_cards_row := HBoxContainer.new()
+	ethos_cards_row.add_theme_constant_override("separation", 10)
+
+	for sl in active_slots:
+		var sd: Dictionary = by_slot[sl] if by_slot.has(sl) else (stats["a"] if sl == "A" else stats["b"])
+		var meta := _resolve_slot_meta(sl, sd)
+		var acc: Dictionary = agg["ethos"][sl]
+		var w := maxf(1.0, float(acc["weight"]))
+		var em := float(acc["martial"]) / w
+		var ec := float(acc["mercantile"]) / w
+		var eo := float(acc["communal"]) / w
+
+		_standings_vbox.add_child(_build_standings_row(sl, sd, meta, agg, em, ec, eo))
+		ethos_cards_row.add_child(_build_ethos_card(meta, em, ec, eo))
+
+	_standings_vbox.add_child(EvoUiWidgets.make_section_header(EvoI18n.t(_lang, "ui.ethos")))
+	_standings_vbox.add_child(ethos_cards_row)
+
+
+func _aggregate_slot_standings(active_slots: Array[String]) -> Dictionary:
 	var slot_pacts: Dictionary = {}
 	var slot_feuds: Dictionary = {}
 	var slot_vassals: Dictionary = {}
@@ -812,8 +758,7 @@ func _rebuild_standings() -> void:
 		if cur_lead == null or d.population > cur_lead.population:
 			slot_lead_deme[sl] = d
 
-	for pk in _world_state.relations.keys():
-		var rel: EvoTypes.Relation = _world_state.relations[pk]
+	for rel: EvoTypes.Relation in _world_state.relations.values():
 		if not _world_state.demes.has(rel.id_a) or not _world_state.demes.has(rel.id_b):
 			continue
 		var da: EvoTypes.Deme = _world_state.demes[rel.id_a]
@@ -837,29 +782,24 @@ func _rebuild_standings() -> void:
 			if slot_vassals.has(overlord_slot):
 				slot_vassals[overlord_slot] = int(slot_vassals[overlord_slot]) + 1
 
-	# Table Header Row
+	return {
+		"pacts": slot_pacts,
+		"feuds": slot_feuds,
+		"vassals": slot_vassals,
+		"ethos": slot_ethos,
+		"lead": slot_lead_deme
+	}
+
+
+func _build_standings_header() -> PanelContainer:
 	var header_panel := PanelContainer.new()
 	header_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_elevated_panel(10, 7, EvoUiStyle.RADIUS_SM))
-	_standings_vbox.add_child(header_panel)
 
 	var h_row := HBoxContainer.new()
 	h_row.add_theme_constant_override("separation", 5)
 	header_panel.add_child(h_row)
 
-	var col_defs: Array[Dictionary] = [
-		{"key": "diplomacy.col.faction", "w": 160.0, "align": HORIZONTAL_ALIGNMENT_LEFT, "expand": true},
-		{"key": "diplomacy.col.settlements", "w": 108.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.population", "w": 94.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.reserves", "w": 74.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.food", "w": 70.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.salubrity", "w": 86.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.rural", "w": 70.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.pacts", "w": 58.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.feuds", "w": 74.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.vassals", "w": 74.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.ethos", "w": 112.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false}
-	]
-	for cd in col_defs:
+	for cd in STANDINGS_COLUMNS:
 		var hl := Label.new()
 		hl.text = EvoI18n.t(_lang, str(cd["key"])).to_upper()
 		hl.custom_minimum_size = Vector2(float(cd["w"]), 0.0)
@@ -870,116 +810,115 @@ func _rebuild_standings() -> void:
 			hl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		EvoUiStyle.style_label(hl, "section")
 		h_row.add_child(hl)
+	return header_panel
 
-	# Faction Rows
-	var ethos_cards_row := HBoxContainer.new()
-	ethos_cards_row.add_theme_constant_override("separation", 10)
 
-	for sl in active_slots:
-		var sd: Dictionary = by_slot[sl] if by_slot.has(sl) else (stats["a"] if sl == "A" else stats["b"])
-		var meta := _resolve_slot_meta(sl, sd)
-		var f_col: Color = meta["color"]
-		var acc: Dictionary = slot_ethos[sl]
-		var w := maxf(1.0, float(acc["weight"]))
-		var em := float(acc["martial"]) / w
-		var ec := float(acc["mercantile"]) / w
-		var eo := float(acc["communal"]) / w
-		var dom_ethos := _dominant_ethos_info(em, ec, eo)
+func _build_standings_row(
+	sl: String,
+	sd: Dictionary,
+	meta: Dictionary,
+	agg: Dictionary,
+	em: float,
+	ec: float,
+	eo: float
+) -> PanelContainer:
+	var f_col: Color = meta["color"]
+	var row_card := PanelContainer.new()
+	row_card.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(10, 8, EvoUiStyle.RADIUS_MD, f_col))
 
-		var row_card := PanelContainer.new()
-		row_card.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(10, 8, EvoUiStyle.RADIUS_MD, f_col))
-		_standings_vbox.add_child(row_card)
+	var r_box := HBoxContainer.new()
+	r_box.add_theme_constant_override("separation", 5)
+	row_card.add_child(r_box)
 
-		var r_box := HBoxContainer.new()
-		r_box.add_theme_constant_override("separation", 5)
-		row_card.add_child(r_box)
+	var lead_deme: EvoTypes.Deme = agg["lead"][sl]
+	var f_btn := Button.new()
+	f_btn.text = "%s [%s] %s" % [str(meta["icon"]), sl, str(meta["name"])]
+	f_btn.custom_minimum_size = Vector2(160.0, 0.0)
+	f_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	f_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	f_btn.clip_text = true
+	f_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	EvoUiStyle.style_button(f_btn, "ghost")
+	f_btn.add_theme_color_override("font_color", EvoUiStyle.TEXT_PRIMARY)
+	if lead_deme != null:
+		f_btn.pressed.connect(_emit_select_deme.bind(lead_deme.id, lead_deme.hex_id))
+	else:
+		f_btn.disabled = true
+	r_box.add_child(f_btn)
 
-		# Col 1: Faction identity (clickable if living settlement exists)
-		var lead_deme: EvoTypes.Deme = slot_lead_deme[sl]
-		var f_btn := Button.new()
-		f_btn.text = "%s [%s] %s" % [str(meta["icon"]), sl, str(meta["name"])]
-		f_btn.custom_minimum_size = Vector2(160.0, 0.0)
-		f_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		f_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		f_btn.clip_text = true
-		f_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		EvoUiStyle.style_button(f_btn, "ghost")
-		f_btn.add_theme_color_override("font_color", EvoUiStyle.TEXT_PRIMARY)
-		if lead_deme != null:
-			f_btn.pressed.connect(_emit_select_deme.bind(lead_deme.id, lead_deme.hex_id))
-		else:
-			f_btn.disabled = true
-		r_box.add_child(f_btn)
+	var pop := int(sd["population"])
+	var pop_delta := int(sd["pop_delta"])
+	var pop_str := "%d (%+d)" % [pop, pop_delta] if pop_delta != 0 else ("%d" % pop)
+	var pop_col := EvoUiStyle.STATUS_OK if pop_delta > 0 else (EvoUiStyle.STATUS_DANGER if pop_delta < 0 else EvoUiStyle.TEXT_PRIMARY)
 
-		var villages := int(sd["villages"])
-		var pop := int(sd["population"])
-		var pop_delta := int(sd["pop_delta"])
-		var pop_str := "%d (%+d)" % [pop, pop_delta] if pop_delta != 0 else ("%d" % pop)
-		var pop_col := EvoUiStyle.STATUS_OK if pop_delta > 0 else (EvoUiStyle.STATUS_DANGER if pop_delta < 0 else EvoUiStyle.TEXT_PRIMARY)
+	var food_ratio := float(sd["food_ratio"])
+	var sal_ratio := float(sd["salubrity_avg"])
+	var pacts_n := int(agg["pacts"][sl])
+	var feuds_n := int(agg["feuds"][sl])
+	var vassals_n := int(agg["vassals"][sl])
 
-		var food_pct := int(round(float(sd["food_ratio"]) * 100.0))
-		var food_col := EvoUiStyle.STATUS_OK if food_pct >= 95 else (EvoUiStyle.STATUS_WARN if food_pct >= 70 else EvoUiStyle.STATUS_DANGER)
+	r_box.add_child(_make_table_cell("%d" % int(sd["villages"]), 108.0, EvoUiStyle.TEXT_PRIMARY))
+	r_box.add_child(_make_table_cell(pop_str, 94.0, pop_col))
+	r_box.add_child(_make_table_cell("%.0f" % float(sd["reserves"]), 74.0, EvoUiStyle.TEXT_PRIMARY))
+	r_box.add_child(_make_table_cell("%d%%" % int(round(food_ratio * 100.0)), 70.0, EvoHudInspectorFormatters.food_ratio_color(food_ratio)))
+	r_box.add_child(_make_table_cell("%d%%" % int(round(sal_ratio * 100.0)), 86.0, EvoHudInspectorFormatters.salubrity_color(sal_ratio)))
+	r_box.add_child(_make_table_cell("%d" % int(sd["rural_hexes"]), 70.0, EvoUiStyle.TEXT_SECONDARY))
+	r_box.add_child(_make_table_cell("%d" % pacts_n, 58.0, EvoUiStyle.STATUS_OK if pacts_n > 0 else EvoUiStyle.TEXT_MUTED))
+	r_box.add_child(_make_table_cell("%d" % feuds_n, 74.0, EvoUiStyle.STATUS_DANGER if feuds_n > 0 else EvoUiStyle.TEXT_MUTED))
+	r_box.add_child(_make_table_cell("%d" % vassals_n, 74.0, EvoUiStyle.STATUS_CULTURE if vassals_n > 0 else EvoUiStyle.TEXT_MUTED))
 
-		var sal_pct := int(round(float(sd["salubrity_avg"]) * 100.0))
-		var sal_col := EvoUiStyle.STATUS_OK if sal_pct >= 75 else (EvoUiStyle.STATUS_WARN if sal_pct >= 45 else EvoUiStyle.STATUS_DANGER)
+	var dom_ethos := _dominant_ethos_info(em, ec, eo)
+	var ethos_wrap := CenterContainer.new()
+	ethos_wrap.custom_minimum_size = Vector2(112.0, 0.0)
+	var ethos_pill := EvoUiWidgets.StatusPill.new()
+	ethos_pill.set_status(str(dom_ethos["label"]), dom_ethos["color"] as Color, "", true)
+	ethos_wrap.add_child(ethos_pill)
+	r_box.add_child(ethos_wrap)
+	return row_card
 
-		var pacts_n := int(slot_pacts[sl])
-		var feuds_n := int(slot_feuds[sl])
-		var vassals_n := int(slot_vassals[sl])
 
-		r_box.add_child(_make_table_cell("%d" % villages, 108.0, EvoUiStyle.TEXT_PRIMARY))
-		r_box.add_child(_make_table_cell(pop_str, 94.0, pop_col))
-		r_box.add_child(_make_table_cell("%.0f" % float(sd["reserves"]), 74.0, EvoUiStyle.TEXT_PRIMARY))
-		r_box.add_child(_make_table_cell("%d%%" % food_pct, 70.0, food_col))
-		r_box.add_child(_make_table_cell("%d%%" % sal_pct, 86.0, sal_col))
-		r_box.add_child(_make_table_cell("%d" % int(sd["rural_hexes"]), 70.0, EvoUiStyle.TEXT_SECONDARY))
-		r_box.add_child(_make_table_cell("%d" % pacts_n, 58.0, EvoUiStyle.STATUS_OK if pacts_n > 0 else EvoUiStyle.TEXT_MUTED))
-		r_box.add_child(_make_table_cell("%d" % feuds_n, 74.0, EvoUiStyle.STATUS_DANGER if feuds_n > 0 else EvoUiStyle.TEXT_MUTED))
-		r_box.add_child(_make_table_cell("%d" % vassals_n, 74.0, EvoUiStyle.STATUS_CULTURE if vassals_n > 0 else EvoUiStyle.TEXT_MUTED))
+func _build_ethos_card(meta: Dictionary, em: float, ec: float, eo: float) -> PanelContainer:
+	var ec_card := PanelContainer.new()
+	ec_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ec_card.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(10, 8, EvoUiStyle.RADIUS_MD, meta["color"] as Color))
 
-		var ethos_wrap := CenterContainer.new()
-		ethos_wrap.custom_minimum_size = Vector2(112.0, 0.0)
-		var ethos_pill := EvoUiWidgets.StatusPill.new()
-		ethos_pill.set_status(str(dom_ethos["label"]), dom_ethos["color"] as Color, "", true)
-		ethos_wrap.add_child(ethos_pill)
-		r_box.add_child(ethos_wrap)
+	var ec_vb := VBoxContainer.new()
+	ec_vb.add_theme_constant_override("separation", 6)
+	ec_card.add_child(ec_vb)
 
-		# Comparative Ethos Profile Card below table
-		var ec_card := PanelContainer.new()
-		ec_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ec_card.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(10, 8, EvoUiStyle.RADIUS_MD, f_col))
-		ethos_cards_row.add_child(ec_card)
+	var ec_title := Label.new()
+	ec_title.text = "%s %s" % [str(meta["icon"]), str(meta["name"])]
+	ec_title.clip_text = true
+	ec_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	EvoUiStyle.style_label(ec_title, "title")
+	ec_vb.add_child(ec_title)
 
-		var ec_vb := VBoxContainer.new()
-		ec_vb.add_theme_constant_override("separation", 6)
-		ec_card.add_child(ec_vb)
+	var c_mar := EvoHudInspectorFormatters.ethos_bar_colors("martial")
+	var b_mar := EvoUiWidgets.BipolarBar.new()
+	b_mar.set_data(em, EvoI18n.t(_lang, "ui.ethos_martial"), "%+.2f" % em, c_mar[0], c_mar[1])
+	ec_vb.add_child(b_mar)
 
-		var ec_title := Label.new()
-		ec_title.text = "%s %s" % [str(meta["icon"]), str(meta["name"])]
-		ec_title.clip_text = true
-		ec_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		EvoUiStyle.style_label(ec_title, "title")
-		ec_vb.add_child(ec_title)
+	var c_mer := EvoHudInspectorFormatters.ethos_bar_colors("mercantile")
+	var b_mer := EvoUiWidgets.BipolarBar.new()
+	b_mer.set_data(ec, EvoI18n.t(_lang, "ui.ethos_mercantile"), "%+.2f" % ec, c_mer[0], c_mer[1])
+	ec_vb.add_child(b_mer)
 
-		var b_mar := EvoUiWidgets.BipolarBar.new()
-		b_mar.set_data(em, EvoI18n.t(_lang, "ui.ethos_martial"), "%+.2f" % em, EvoUiStyle.STATUS_DANGER, EvoUiStyle.STATUS_INFO)
-		ec_vb.add_child(b_mar)
-
-		var b_mer := EvoUiWidgets.BipolarBar.new()
-		b_mer.set_data(ec, EvoI18n.t(_lang, "ui.ethos_mercantile"), "%+.2f" % ec, EvoUiStyle.STATUS_WARN, EvoUiStyle.TEXT_MUTED)
-		ec_vb.add_child(b_mer)
-
-		var b_com := EvoUiWidgets.BipolarBar.new()
-		b_com.set_data(eo, EvoI18n.t(_lang, "ui.ethos_communal"), "%+.2f" % eo, EvoUiStyle.get_interaction_color("pact"), EvoUiStyle.STATUS_DANGER)
-		ec_vb.add_child(b_com)
-
-	_standings_vbox.add_child(EvoUiWidgets.make_section_header(EvoI18n.t(_lang, "ui.ethos")))
-	_standings_vbox.add_child(ethos_cards_row)
+	var c_com := EvoHudInspectorFormatters.ethos_bar_colors("communal")
+	var b_com := EvoUiWidgets.BipolarBar.new()
+	b_com.set_data(eo, EvoI18n.t(_lang, "ui.ethos_communal"), "%+.2f" % eo, c_com[0], c_com[1])
+	ec_vb.add_child(b_com)
+	return ec_card
 
 
 # ==============================================================================
 # Shared Small UI & Domain Helpers
 # ==============================================================================
+
+func _clear_vbox(vb: VBoxContainer) -> void:
+	for child in vb.get_children():
+		vb.remove_child(child)
+		child.queue_free()
+
 
 func _make_table_cell(text_val: String, min_w: float, col: Color) -> Label:
 	var lbl := Label.new()
@@ -997,9 +936,7 @@ func _make_deme_chip_button(d: EvoTypes.Deme) -> Control:
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
 	hb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-
-	var sw := _make_color_swatch(col)
-	hb.add_child(sw)
+	hb.add_child(EvoUiWidgets.make_swatch(Vector2(10.0, 10.0), col))
 
 	var btn := Button.new()
 	btn.text = "%s (%s)" % [d.name, d.hex_id]
@@ -1012,24 +949,6 @@ func _make_deme_chip_button(d: EvoTypes.Deme) -> Control:
 	return hb
 
 
-func _make_color_swatch(col: Color) -> ColorRect:
-	var sw := ColorRect.new()
-	sw.custom_minimum_size = Vector2(10.0, 10.0)
-	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sw.color = col
-	return sw
-
-
-func _make_empty_state(msg: String) -> Label:
-	var lbl := Label.new()
-	lbl.text = msg
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.custom_minimum_size = Vector2(0.0, 96.0)
-	EvoUiStyle.style_label(lbl, "secondary")
-	return lbl
-
-
 func _resolve_deme_slot(d: EvoTypes.Deme) -> String:
 	if d.faction_slot != "":
 		return d.faction_slot
@@ -1037,7 +956,7 @@ func _resolve_deme_slot(d: EvoTypes.Deme) -> String:
 
 
 func _resolve_slot_meta(slot: String, side_dict: Dictionary) -> Dictionary:
-	var sid := str(side_dict.get("strategy_id", ""))
+	var sid := str(side_dict["strategy_id"]) if side_dict.has("strategy_id") else ""
 	if sid == "" and _world_state != null:
 		sid = _world_state.strategy_a_id if slot == "A" else (_world_state.strategy_b_id if slot == "B" else "")
 	var col: Color = EvoUiStyle.FACTION_SLOT_COLORS[slot] if EvoUiStyle.FACTION_SLOT_COLORS.has(slot) else EvoUiStyle.ACCENT_BRASS
@@ -1118,10 +1037,8 @@ func _section_color(sec_id: String) -> Color:
 func _on_tab_changed(tab_idx: int) -> void:
 	_active_tab = tab_idx
 	_sync_tab_visibility()
-
-
-func _on_matrix_filter_pressed(filter_id: String) -> void:
-	set_matrix_filter(filter_id)
+	if visible and _dirty_tabs[_active_tab]:
+		_ensure_active_tab_built()
 
 
 func _emit_focus_pair(from_hex: String, to_hex: String, event_type: String, reason: String) -> void:
@@ -1132,8 +1049,3 @@ func _emit_focus_pair(from_hex: String, to_hex: String, event_type: String, reas
 func _emit_select_deme(deme_id: String, hex_id: String) -> void:
 	select_deme_requested.emit(deme_id, hex_id)
 	close_modal()
-
-
-func _on_backdrop_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		close_modal()

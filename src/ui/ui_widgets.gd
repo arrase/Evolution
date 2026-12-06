@@ -158,6 +158,7 @@ class KpiCard extends PanelContainer:
 	var subtitle_label: Label
 	var delta_pill: StatusPill
 	var meter_bar: ProgressBar
+	var _last_meter_col_hex: String = ""
 
 	func _init() -> void:
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -216,23 +217,35 @@ class KpiCard extends PanelContainer:
 		p_meter_color: Color = EvoUiStyle.ACCENT_BRASS,
 		p_subtitle: String = ""
 	) -> void:
-		title_label.text = p_title.to_upper()
-		value_label.text = p_value
+		var up_title := p_title.to_upper()
+		if title_label.text != up_title:
+			title_label.text = up_title
+		if value_label.text != p_value:
+			value_label.text = p_value
 		if p_delta != "":
-			delta_pill.visible = true
+			if not delta_pill.visible:
+				delta_pill.visible = true
 			delta_pill.set_status(p_delta, p_delta_color, "", false)
-		else:
+		elif delta_pill.visible:
 			delta_pill.visible = false
 		if p_subtitle != "":
-			subtitle_label.visible = true
-			subtitle_label.text = p_subtitle
-		else:
+			if not subtitle_label.visible:
+				subtitle_label.visible = true
+			if subtitle_label.text != p_subtitle:
+				subtitle_label.text = p_subtitle
+		elif subtitle_label.visible:
 			subtitle_label.visible = false
 		if p_meter_pct >= 0.0:
-			meter_bar.visible = true
-			meter_bar.value = clampf(p_meter_pct, 0.0, 100.0)
-			EvoUiStyle.style_progress_bar(meter_bar, p_meter_color)
-		else:
+			if not meter_bar.visible:
+				meter_bar.visible = true
+			var clamped_pct := clampf(p_meter_pct, 0.0, 100.0)
+			if not is_equal_approx(meter_bar.value, clamped_pct):
+				meter_bar.value = clamped_pct
+			var col_hex := p_meter_color.to_html()
+			if _last_meter_col_hex != col_hex:
+				_last_meter_col_hex = col_hex
+				EvoUiStyle.style_progress_bar(meter_bar, p_meter_color)
+		elif meter_bar.visible:
 			meter_bar.visible = false
 
 
@@ -472,6 +485,150 @@ class VectorGlyph extends Control:
 					c + Vector2(r * 0.38, r * 0.40),
 					c + Vector2(r * 0.78, r * 0.58)
 				]), col, w * 0.9, true)
+			"chevron_down":
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.64, -r * 0.30),
+					c + Vector2(0.0, r * 0.42),
+					c + Vector2(r * 0.64, -r * 0.30)
+				]), col, w, true)
+			"chevron_up":
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.64, r * 0.30),
+					c + Vector2(0.0, -r * 0.42),
+					c + Vector2(r * 0.64, r * 0.30)
+				]), col, w, true)
+			"tool_inspect":
+				# Magnifying glass
+				var lens_c := c + Vector2(-r * 0.20, -r * 0.20)
+				draw_arc(lens_c, r * 0.56, 0.0, TAU, 20, col, w, true)
+				draw_arc(lens_c, r * 0.32, PI * 1.15, PI * 1.65, 8, col, w * 0.7, true)
+				draw_line(lens_c + Vector2(r * 0.40, r * 0.40), c + Vector2(r * 0.86, r * 0.86), col, w * 1.25, true)
+			"tool_tropical":
+				# Lush multi-crown jungle canopy + trunk
+				draw_line(c + Vector2(0.0, r * 0.18), c + Vector2(0.0, r * 0.86), col, w * 1.15, true)
+				draw_line(c + Vector2(-r * 0.30, r * 0.86), c + Vector2(r * 0.30, r * 0.86), col, w * 0.85, true)
+				draw_arc(c + Vector2(0.0, -r * 0.30), r * 0.44, PI * 0.95, TAU + 0.15, 16, col, w, true)
+				draw_arc(c + Vector2(-r * 0.44, r * 0.02), r * 0.34, PI * 0.45, PI * 1.75, 12, col, w, true)
+				draw_arc(c + Vector2(r * 0.44, r * 0.02), r * 0.34, -PI * 0.75, PI * 0.55, 12, col, w, true)
+				draw_line(c + Vector2(-r * 0.48, r * 0.34), c + Vector2(r * 0.48, r * 0.34), col, w * 0.85, true)
+			"tool_savanna":
+				# Flat-top acacia tree
+				draw_line(c + Vector2(0.0, r * 0.84), c + Vector2(0.0, -r * 0.08), col, w * 1.1, true)
+				draw_line(c + Vector2(0.0, r * 0.12), c + Vector2(-r * 0.38, -r * 0.24), col, w * 0.85, true)
+				draw_line(c + Vector2(0.0, r * 0.06), c + Vector2(r * 0.38, -r * 0.24), col, w * 0.85, true)
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.86, -r * 0.24),
+					c + Vector2(-r * 0.58, -r * 0.62),
+					c + Vector2(r * 0.58, -r * 0.62),
+					c + Vector2(r * 0.86, -r * 0.24),
+					c + Vector2(-r * 0.86, -r * 0.24)
+				]), col, w, true)
+				draw_line(c + Vector2(-r * 0.42, r * 0.84), c + Vector2(r * 0.42, r * 0.84), col, w * 0.85, true)
+			"tool_arid":
+				# Saguaro cactus on desert ground
+				draw_line(c + Vector2(0.0, -r * 0.78), c + Vector2(0.0, r * 0.82), col, w * 1.2, true)
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.56, -r * 0.30),
+					c + Vector2(-r * 0.56, r * 0.14),
+					c + Vector2(0.0, r * 0.14)
+				]), col, w, true)
+				draw_polyline(PackedVector2Array([
+					c + Vector2(r * 0.56, -r * 0.46),
+					c + Vector2(r * 0.56, -r * 0.04),
+					c + Vector2(0.0, -r * 0.04)
+				]), col, w, true)
+				draw_line(c + Vector2(-r * 0.64, r * 0.82), c + Vector2(r * 0.64, r * 0.82), col, w * 0.85, true)
+			"tool_tundra":
+				# Layered conifer pine
+				draw_polyline(PackedVector2Array([
+					c + Vector2(0.0, -r * 0.86),
+					c + Vector2(-r * 0.52, -r * 0.10),
+					c + Vector2(r * 0.52, -r * 0.10),
+					c + Vector2(0.0, -r * 0.86)
+				]), col, w, true)
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.26, -r * 0.10),
+					c + Vector2(-r * 0.74, r * 0.52),
+					c + Vector2(r * 0.74, r * 0.52),
+					c + Vector2(r * 0.26, -r * 0.10)
+				]), col, w, true)
+				draw_line(c + Vector2(0.0, r * 0.52), c + Vector2(0.0, r * 0.88), col, w * 1.2, true)
+			"tool_sealevel":
+				# Double ocean waves + vertical level indicator
+				for wy in [-0.14, 0.40]:
+					var pts := PackedVector2Array()
+					for i in range(9):
+						var t := float(i) / 8.0
+						var wx := lerpf(-r * 0.84, r * 0.84, t)
+						var amp := sin(t * TAU) * r * 0.18
+						pts.append(c + Vector2(wx, r * wy + amp))
+					draw_polyline(pts, col, w, true)
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.28, -r * 0.54),
+					c + Vector2(0.0, -r * 0.84),
+					c + Vector2(r * 0.28, -r * 0.54)
+				]), col, w * 0.9, true)
+			"tool_raise":
+				# Mountain ridge + bold upward lift arrow
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.86, r * 0.78),
+					c + Vector2(-r * 0.30, r * 0.08),
+					c + Vector2(r * 0.06, r * 0.42),
+					c + Vector2(r * 0.42, r * 0.16),
+					c + Vector2(r * 0.86, r * 0.78)
+				]), col, w, true)
+				draw_line(c + Vector2(0.0, -r * 0.10), c + Vector2(0.0, -r * 0.82), col, w * 1.1, true)
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.34, -r * 0.48),
+					c + Vector2(0.0, -r * 0.84),
+					c + Vector2(r * 0.34, -r * 0.48)
+				]), col, w * 1.1, true)
+			"tool_lower":
+				# Valley basin + bold downward carve arrow
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.86, r * 0.16),
+					c + Vector2(-r * 0.36, r * 0.78),
+					c + Vector2(r * 0.36, r * 0.78),
+					c + Vector2(r * 0.86, r * 0.16)
+				]), col, w, true)
+				draw_line(c + Vector2(0.0, -r * 0.82), c + Vector2(0.0, r * 0.24), col, w * 1.1, true)
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.34, -r * 0.10),
+					c + Vector2(0.0, r * 0.28),
+					c + Vector2(r * 0.34, -r * 0.10)
+				]), col, w * 1.1, true)
+			"tool_enrich":
+				# Sprout + fertile '+' badge
+				draw_line(c + Vector2(-r * 0.16, r * 0.84), c + Vector2(-r * 0.16, -r * 0.18), col, w, true)
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.16, r * 0.22),
+					c + Vector2(-r * 0.72, -r * 0.04),
+					c + Vector2(-r * 0.56, -r * 0.48),
+					c + Vector2(-r * 0.16, -r * 0.16)
+				]), col, w * 0.95, true)
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.16, r * 0.02),
+					c + Vector2(r * 0.26, -r * 0.26),
+					c + Vector2(r * 0.14, -r * 0.62),
+					c + Vector2(-r * 0.16, -r * 0.22)
+				]), col, w * 0.95, true)
+				var pc := c + Vector2(r * 0.56, r * 0.48)
+				draw_line(pc + Vector2(-r * 0.26, 0.0), pc + Vector2(r * 0.26, 0.0), col, w * 1.1, true)
+				draw_line(pc + Vector2(0.0, -r * 0.26), pc + Vector2(0.0, r * 0.26), col, w * 1.1, true)
+			"tool_deplete":
+				# Cracked barren earth + '-' badge
+				draw_line(c + Vector2(-r * 0.84, r * 0.06), c + Vector2(r * 0.84, r * 0.06), col, w, true)
+				draw_polyline(PackedVector2Array([
+					c + Vector2(-r * 0.38, r * 0.06),
+					c + Vector2(-r * 0.12, r * 0.44),
+					c + Vector2(-r * 0.32, r * 0.82)
+				]), col, w * 0.95, true)
+				draw_polyline(PackedVector2Array([
+					c + Vector2(r * 0.22, r * 0.06),
+					c + Vector2(r * 0.04, r * 0.50),
+					c + Vector2(r * 0.34, r * 0.82)
+				]), col, w * 0.95, true)
+				draw_line(c + Vector2(-r * 0.36, -r * 0.48), c + Vector2(r * 0.36, -r * 0.48), col, w * 1.25, true)
 			_:
 				draw_circle(c, r * 0.45, col)
 
@@ -510,7 +667,9 @@ class SparkChart extends Control:
 	func _gui_input(event: InputEvent) -> void:
 		if not (event is InputEventMouseMotion) or series.is_empty():
 			return
-		var count := (series[0]["values"] as PackedFloat32Array).size()
+		var count := 0
+		for s in series:
+			count = maxi(count, (s["values"] as PackedFloat32Array).size())
 		if count <= 0:
 			return
 		var plot := _plot_rect()
@@ -579,19 +738,24 @@ class SparkChart extends Control:
 				continue
 			var col: Color = s["color"]
 			var pts := PackedVector2Array()
+			var has_nonzero := false
 			for i in range(vals.size()):
 				var xf := float(i) / float(maxi(1, count - 1)) if count > 1 else 0.5
 				var px := plot.position.x + plot.size.x * xf
-				var py := plot.position.y + plot.size.y * (1.0 - clampf(vals[i] / max_val, 0.0, 1.0))
+				var v := vals[i]
+				if v > 0.0:
+					has_nonzero = true
+				var py := plot.position.y + plot.size.y * (1.0 - clampf(v / max_val, 0.0, 1.0))
 				pts.append(Vector2(px, py))
 
 			if pts.size() >= 2:
-				var poly := PackedVector2Array()
-				poly.append(Vector2(pts[0].x, plot.end.y))
-				for pt in pts:
-					poly.append(pt)
-				poly.append(Vector2(pts[pts.size() - 1].x, plot.end.y))
-				draw_colored_polygon(poly, Color(col.r, col.g, col.b, 0.13))
+				if has_nonzero:
+					var poly := PackedVector2Array()
+					poly.append(Vector2(pts[0].x, plot.end.y))
+					for pt in pts:
+						poly.append(pt)
+					poly.append(Vector2(pts[pts.size() - 1].x, plot.end.y))
+					draw_colored_polygon(poly, Color(col.r, col.g, col.b, 0.13))
 				draw_polyline(pts, col, 2.2, true)
 			draw_circle(pts[pts.size() - 1], 3.4, col)
 
@@ -787,3 +951,262 @@ static func _glyph_color_for_variant(variant: String) -> Color:
 		"ghost":
 			return EvoUiStyle.TEXT_SECONDARY
 	return EvoUiStyle.TEXT_PRIMARY
+
+
+static func build_modal_shell(
+	owner: Control,
+	glyph_name: String,
+	min_size: Vector2,
+	max_size: Vector2,
+	on_close: Callable,
+	root_separation: int = 10
+) -> Dictionary:
+	var backdrop := ColorRect.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = EvoUiStyle.BG_BACKDROP
+	backdrop.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			on_close.call()
+	)
+	owner.add_child(backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	owner.add_child(center)
+
+	var shell := PanelContainer.new()
+	shell.add_theme_stylebox_override("panel", EvoUiStyle.make_modal_panel(16))
+	center.add_child(shell)
+	fit_modal_shell(owner, shell, min_size, max_size)
+
+	var root_vbox := VBoxContainer.new()
+	root_vbox.add_theme_constant_override("separation", root_separation)
+	shell.add_child(root_vbox)
+
+	var header_hbox := HBoxContainer.new()
+	header_hbox.add_theme_constant_override("separation", 10)
+	root_vbox.add_child(header_hbox)
+
+	header_hbox.add_child(VectorGlyph.new(glyph_name, EvoUiStyle.ACCENT_GOLD_BRIGHT, 20.0))
+
+	var title_label := Label.new()
+	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	EvoUiStyle.style_label(title_label, "display")
+	header_hbox.add_child(title_label)
+
+	var header_extras := HBoxContainer.new()
+	header_extras.add_theme_constant_override("separation", 8)
+	header_hbox.add_child(header_extras)
+
+	var close_btn := Button.new()
+	close_btn.text = "×"
+	close_btn.custom_minimum_size = Vector2(32, 30)
+	EvoUiStyle.style_button(close_btn, "ghost")
+	close_btn.pressed.connect(on_close)
+	header_hbox.add_child(close_btn)
+
+	return {
+		"shell": shell,
+		"root_vbox": root_vbox,
+		"header_hbox": header_hbox,
+		"header_extras": header_extras,
+		"title_label": title_label,
+		"close_btn": close_btn
+	}
+
+
+static func fit_modal_shell(owner: Control, shell: PanelContainer, min_size: Vector2, max_size: Vector2) -> void:
+	var vp := owner.get_viewport_rect().size if owner.is_inside_tree() else Vector2(1600.0, 960.0)
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		vp = Vector2(1600.0, 960.0)
+	shell.custom_minimum_size = Vector2(
+		clampf(vp.x - 48.0, min_size.x, max_size.x),
+		clampf(vp.y - 48.0, min_size.y, max_size.y)
+	)
+
+
+static func make_chip_button(
+	variant: String = "secondary",
+	min_h: float = 30.0,
+	pad_h: int = 7,
+	pad_v: int = 4,
+	separation: int = 4
+) -> Dictionary:
+	var wrap := PanelContainer.new()
+	wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(0.0, min_h)
+	EvoUiStyle.style_button(btn, variant)
+	wrap.add_child(btn)
+
+	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_theme_constant_override("margin_left", pad_h)
+	margin.add_theme_constant_override("margin_right", pad_h)
+	margin.add_theme_constant_override("margin_top", pad_v)
+	margin.add_theme_constant_override("margin_bottom", pad_v)
+	wrap.add_child(margin)
+
+	var hbox := HBoxContainer.new()
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	hbox.add_theme_constant_override("separation", separation)
+	margin.add_child(hbox)
+
+	return {"wrap": wrap, "btn": btn, "hbox": hbox}
+
+
+static func make_swatch(size_px: Vector2, col: Color) -> ColorRect:
+	var sw := ColorRect.new()
+	sw.custom_minimum_size = size_px
+	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sw.color = col
+	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return sw
+
+
+static func make_empty_label(msg: String, min_h: float = 96.0) -> Label:
+	var lbl := Label.new()
+	lbl.text = msg
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.custom_minimum_size = Vector2(0.0, min_h)
+	EvoUiStyle.style_label(lbl, "secondary")
+	return lbl
+
+
+static func make_kv_row(
+	key_str: String = "",
+	val_str: String = "",
+	val_col: Color = EvoUiStyle.TEXT_PRIMARY,
+	val_style: String = "mono"
+) -> Dictionary:
+	var hbox := HBoxContainer.new()
+	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hbox.add_theme_constant_override("separation", 6)
+
+	var k_lbl := Label.new()
+	k_lbl.text = key_str
+	EvoUiStyle.style_label(k_lbl, "secondary")
+	hbox.add_child(k_lbl)
+
+	var v_lbl := Label.new()
+	v_lbl.text = val_str
+	v_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v_lbl.clip_text = true
+	v_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	EvoUiStyle.style_label(v_lbl, val_style)
+	if val_style == "mono":
+		v_lbl.add_theme_color_override("font_color", val_col)
+	hbox.add_child(v_lbl)
+	return {"row": hbox, "key": k_lbl, "val": v_lbl}
+
+
+static func set_children_mouse_ignore(root: Control) -> void:
+	for child in root.get_children():
+		if child is Control:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+			set_children_mouse_ignore(child as Control)
+
+
+static func style_tab_pill(btn: Button, is_active: bool, pad_h: int = 5, pad_v: int = 4) -> void:
+	var bg := Color(EvoUiStyle.ACCENT_BRASS, 0.22) if is_active else Color(0.0, 0.0, 0.0, 0.0)
+	var border := EvoUiStyle.ACCENT_BRASS if is_active else EvoUiStyle.BORDER_SUBTLE
+	var norm := EvoUiStyle.make_button_style(bg, border, 1, pad_h, pad_v)
+	var hov := EvoUiStyle.make_button_style(
+		Color(EvoUiStyle.ACCENT_BRASS, 0.28) if is_active else EvoUiStyle.BG_ELEVATED,
+		EvoUiStyle.ACCENT_GOLD_BRIGHT if is_active else EvoUiStyle.BORDER_STRONG,
+		1, pad_h, pad_v
+	)
+	btn.add_theme_stylebox_override("normal", norm)
+	btn.add_theme_stylebox_override("hover", hov)
+	btn.add_theme_stylebox_override("pressed", norm)
+	btn.add_theme_stylebox_override("focus", hov)
+	btn.add_theme_font_override("font", EvoUiStyle.get_ui_semibold_font() if is_active else EvoUiStyle.get_ui_font())
+	btn.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_XS)
+	btn.add_theme_color_override("font_color", EvoUiStyle.ACCENT_GOLD_BRIGHT if is_active else EvoUiStyle.TEXT_SECONDARY)
+	btn.add_theme_color_override("font_hover_color", EvoUiStyle.TEXT_PRIMARY)
+	btn.add_theme_color_override("font_pressed_color", EvoUiStyle.ACCENT_GOLD_BRIGHT)
+
+
+static func make_inspector_card(parent: Control, sep: int = 6, accent: Color = Color.TRANSPARENT) -> Dictionary:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(10, 8, EvoUiStyle.RADIUS_MD, accent))
+	parent.add_child(card)
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", sep)
+	card.add_child(vb)
+	return {"card": card, "vbox": vb}
+
+
+static func make_kv_pill_row(parent: VBoxContainer) -> Dictionary:
+	var hb := HBoxContainer.new()
+	hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_theme_constant_override("separation", 6)
+	parent.add_child(hb)
+
+	var kl := Label.new()
+	kl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	EvoUiStyle.style_label(kl, "secondary")
+	kl.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_XS)
+	hb.add_child(kl)
+
+	var pill := StatusPill.new()
+	hb.add_child(pill)
+	return {"row": hb, "key": kl, "pill": pill}
+
+
+static func make_meter_bar(parent: VBoxContainer, bar_h: float = 7.0) -> Dictionary:
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 3)
+	parent.add_child(vb)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	vb.add_child(hb)
+
+	var l_lbl := Label.new()
+	l_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l_lbl.clip_text = true
+	l_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	EvoUiStyle.style_label(l_lbl, "secondary")
+	l_lbl.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_XS)
+	hb.add_child(l_lbl)
+
+	var r_lbl := Label.new()
+	EvoUiStyle.style_label(r_lbl, "mono")
+	r_lbl.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_XS)
+	hb.add_child(r_lbl)
+
+	var bar := ProgressBar.new()
+	bar.min_value = 0.0
+	bar.max_value = 100.0
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0.0, bar_h)
+	EvoUiStyle.style_progress_bar(bar, EvoUiStyle.ACCENT_BRASS)
+	vb.add_child(bar)
+	return {"box": vb, "label": l_lbl, "value": r_lbl, "bar": bar, "col_hex": EvoUiStyle.ACCENT_BRASS.to_html()}
+
+
+static func update_meter_bar(w: Dictionary, label_s: String, val_s: String, pct: float, col: Color) -> void:
+	var l_lbl := w["label"] as Label
+	if l_lbl.text != label_s:
+		l_lbl.text = label_s
+	var r_lbl := w["value"] as Label
+	if r_lbl.text != val_s:
+		r_lbl.text = val_s
+	var bar := w["bar"] as ProgressBar
+	var clamped := clampf(pct, 0.0, 100.0)
+	if not is_equal_approx(bar.value, clamped):
+		bar.value = clamped
+	var col_hex := col.to_html()
+	if str(w["col_hex"]) != col_hex:
+		w["col_hex"] = col_hex
+		EvoUiStyle.style_progress_bar(bar, col)

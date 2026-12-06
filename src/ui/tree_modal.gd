@@ -5,6 +5,8 @@ signal lineage_highlight_requested(lineage_id: String)
 signal jump_to_hex_requested(hex_id: String, deme_id: String)
 
 const ZOOM_PRESETS: Array[float] = [0.75, 1.0, 1.25]
+const SHELL_MIN_SIZE: Vector2 = Vector2(680.0, 440.0)
+const SHELL_MAX_SIZE: Vector2 = Vector2(1080.0, 680.0)
 
 var _world_state: EvoTypes.WorldState = null
 var _lang: String = "es"
@@ -39,21 +41,47 @@ class TreeCanvas extends Control:
 	const CARD_FILL: Color = Color("#131B26")
 	const CARD_FILL_SELECTED: Color = Color("#1B2636")
 
+	static var _dot_tile_cache: Dictionary = {}
+
 	var world_state: EvoTypes.WorldState = null
 	var lang: String = "es"
 	var selected_id: String = ""
 	var zoom: float = 1.0
 	var pan_offset: Vector2 = Vector2.ZERO
-	var node_rects: Dictionary = {} # lineage_id -> Rect2 (graph space)
-	var children_map: Dictionary = {} # parent_id -> Array[String]
-	var living_counts: Dictionary = {} # lineage_id -> int
-	var diff_traits_map: Dictionary = {} # lineage_id -> Array[String] (display names)
+	var node_rects: Dictionary = {}
+	var children_map: Dictionary = {}
+	var living_counts: Dictionary = {}
+	var diff_traits_map: Dictionary = {}
 
 	var _is_panning: bool = false
 	var _drag_start_pos: Vector2 = Vector2.ZERO
 	var _drag_moved: bool = false
 	var _pending_fit: bool = false
 	var _card_style_cache: Dictionary = {}
+
+	static func clear_cache() -> void:
+		_dot_tile_cache.clear()
+
+	static func _get_dot_tile(step_px: int, dot_r: float) -> ImageTexture:
+		var r_q := int(round(dot_r * 10.0))
+		var key := "%d:%d" % [step_px, r_q]
+		if _dot_tile_cache.has(key):
+			return _dot_tile_cache[key] as ImageTexture
+		var img := Image.create(step_px, step_px, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0.0, 0.0, 0.0, 0.0))
+		var center := Vector2(float(step_px) * 0.5, float(step_px) * 0.5)
+		var rad := float(r_q) * 0.1
+		var min_i := maxi(0, int(floor(center.x - rad - 1.5)))
+		var max_i := mini(step_px - 1, int(ceil(center.x + rad + 1.5)))
+		for py in range(min_i, max_i + 1):
+			for px in range(min_i, max_i + 1):
+				var dist := Vector2(float(px) + 0.5, float(py) + 0.5).distance_to(center)
+				var alpha := clampf(rad + 0.5 - dist, 0.0, 1.0)
+				if alpha > 0.0:
+					img.set_pixel(px, py, Color(DOT_COLOR.r, DOT_COLOR.g, DOT_COLOR.b, DOT_COLOR.a * alpha))
+		var tex := ImageTexture.create_from_image(img)
+		_dot_tile_cache[key] = tex
+		return tex
 
 	func _init() -> void:
 		clip_contents = true
@@ -100,9 +128,8 @@ class TreeCanvas extends Control:
 			(children_map[p_id] as Array).sort_custom(_sort_lineage_ids)
 
 		var leaf_counter: Array[int] = [0]
-		var max_depth: Array[int] = [0]
 		for r_id in roots:
-			_place_subtree(r_id, 0, leaf_counter, max_depth)
+			_place_subtree(r_id, 0, leaf_counter)
 
 		queue_redraw()
 
@@ -158,9 +185,7 @@ class TreeCanvas extends Control:
 			return na.founded_generation < nb.founded_generation
 		return a < b
 
-	func _place_subtree(lineage_id: String, depth: int, leaf_counter: Array[int], max_depth: Array[int]) -> float:
-		if depth > max_depth[0]:
-			max_depth[0] = depth
+	func _place_subtree(lineage_id: String, depth: int, leaf_counter: Array[int]) -> float:
 		var x := PAD_X + float(depth) * (NODE_W + COL_GAP)
 		var kids: Array = children_map[lineage_id] if children_map.has(lineage_id) else []
 		if kids.is_empty():
@@ -172,7 +197,7 @@ class TreeCanvas extends Control:
 
 		var child_ys: Array[float] = []
 		for k_id in kids:
-			child_ys.append(_place_subtree(str(k_id), depth + 1, leaf_counter, max_depth))
+			child_ys.append(_place_subtree(str(k_id), depth + 1, leaf_counter))
 		var mid_y := (child_ys[0] + child_ys[child_ys.size() - 1]) * 0.5
 		node_rects[lineage_id] = Rect2(Vector2(x, mid_y), Vector2(NODE_W, NODE_H))
 		return mid_y
@@ -246,21 +271,21 @@ class TreeCanvas extends Control:
 		return box
 
 	func _draw() -> void:
-		# 1. Dark cartographic dot-grid backdrop
+		# 1. Dark cartographic dot-grid backdrop via 1 tiled ImageTexture quad
 		draw_rect(Rect2(Vector2.ZERO, size), BG_CANVAS, true)
 		var step := 24.0 * zoom
 		while step < 14.0:
 			step *= 2.0
-		var ox := fposmod(pan_offset.x, step)
-		var oy := fposmod(pan_offset.y, step)
+		var step_px := maxi(14, int(round(step)))
+		var step_f := float(step_px)
 		var dot_r := clampf(1.3 * zoom, 0.9, 2.0)
-		var y := oy
-		while y < size.y:
-			var x := ox
-			while x < size.x:
-				draw_circle(Vector2(x, y), dot_r, DOT_COLOR)
-				x += step
-			y += step
+		var ox := fposmod(pan_offset.x, step_f)
+		var oy := fposmod(pan_offset.y, step_f)
+		draw_texture_rect(
+			_get_dot_tile(step_px, dot_r),
+			Rect2(ox - step_f, oy - step_f, size.x + step_f * 2.0, size.y + step_f * 2.0),
+			true
+		)
 
 		var ui_font := EvoUiStyle.get_ui_font()
 		var semi_font := EvoUiStyle.get_ui_semibold_font()
@@ -290,147 +315,162 @@ class TreeCanvas extends Control:
 		var sub_sz := clampi(int(round(11.0 * zoom)), 7, 18)
 		var pill_sz := clampi(int(round(10.0 * zoom)), 7, 16)
 		var corner_r := clampi(int(round(10.0 * zoom)), 4, 14)
+		var cull_rect := Rect2(Vector2(-32.0, -32.0), size + Vector2(64.0, 64.0))
 
 		for l_id in node_rects.keys():
 			var w_rect: Rect2 = node_rects[l_id]
-			var s_pos := _w2s(w_rect.position)
-			var s_size := w_rect.size * zoom
-			var rect := Rect2(s_pos, s_size)
-			if not Rect2(Vector2(-32.0, -32.0), size + Vector2(64.0, 64.0)).intersects(rect):
+			var rect := Rect2(_w2s(w_rect.position), w_rect.size * zoom)
+			if not cull_rect.intersects(rect):
 				continue
+			_draw_lineage_card(str(l_id), rect, semi_font, mono_font, title_sz, sub_sz, pill_sz, corner_r)
 
-			var node: EvoTypes.LineageNode = world_state.lineage_tree[l_id]
-			var is_sel: bool = (str(l_id) == selected_id)
-			var lin_color := Color.from_string(node.color, Color("#E07A5F"))
-			var div_color := EvoTreeModal.divergence_color(node.divergence_reason)
-			var border_col := EvoUiStyle.ACCENT_GOLD_BRIGHT if is_sel else lin_color.lerp(EvoUiStyle.BORDER_STRONG, 0.25)
+	func _draw_lineage_card(
+		l_id: String,
+		rect: Rect2,
+		semi_font: Font,
+		mono_font: Font,
+		title_sz: int,
+		sub_sz: int,
+		pill_sz: int,
+		corner_r: int
+	) -> void:
+		var node: EvoTypes.LineageNode = world_state.lineage_tree[l_id]
+		var is_sel := (l_id == selected_id)
+		var lin_color := Color.from_string(node.color, Color("#E07A5F"))
+		var div_color := EvoTreeModal.divergence_color(node.divergence_reason)
+		var border_col := EvoUiStyle.ACCENT_GOLD_BRIGHT if is_sel else lin_color.lerp(EvoUiStyle.BORDER_STRONG, 0.25)
 
-			var box := _get_card_box(is_sel, border_col, corner_r)
-			box.draw(get_canvas_item(), rect)
+		_get_card_box(is_sel, border_col, corner_r).draw(get_canvas_item(), rect)
 
-			# Left lineage accent stripe
-			var stripe_w := maxf(3.0, 4.5 * zoom)
-			draw_rect(
-				Rect2(rect.position + Vector2(2.0, 8.0 * zoom), Vector2(stripe_w, maxf(4.0, rect.size.y - 16.0 * zoom))),
-				lin_color,
-				true
-			)
+		var stripe_w := maxf(3.0, 4.5 * zoom)
+		draw_rect(
+			Rect2(rect.position + Vector2(2.0, 8.0 * zoom), Vector2(stripe_w, maxf(4.0, rect.size.y - 16.0 * zoom))),
+			lin_color,
+			true
+		)
 
-			# Emblem dot
-			var emblem_c := rect.position + Vector2(20.0 * zoom, 22.0 * zoom)
-			draw_circle(emblem_c, 6.5 * zoom, Color(lin_color, 0.28))
-			draw_circle(emblem_c, 4.2 * zoom, lin_color)
+		var emblem_c := rect.position + Vector2(20.0 * zoom, 22.0 * zoom)
+		draw_circle(emblem_c, 6.5 * zoom, Color(lin_color, 0.28))
+		draw_circle(emblem_c, 4.2 * zoom, lin_color)
 
-			# Full lineage name (NO 20-char truncation — wraps cleanly up to 2 lines!)
-			var gen_w := 44.0 * zoom
-			var title_x := rect.position.x + 32.0 * zoom
-			var title_max_w := maxf(24.0, rect.size.x - 42.0 * zoom - gen_w)
-			draw_multiline_string(
+		var gen_w := 44.0 * zoom
+		var title_x := rect.position.x + 32.0 * zoom
+		var title_max_w := maxf(24.0, rect.size.x - 42.0 * zoom - gen_w)
+		draw_multiline_string(
+			semi_font,
+			Vector2(title_x, rect.position.y + 22.0 * zoom),
+			node.name,
+			HORIZONTAL_ALIGNMENT_LEFT,
+			title_max_w,
+			title_sz,
+			2,
+			EvoUiStyle.TEXT_PRIMARY
+		)
+
+		draw_string(
+			mono_font,
+			Vector2(rect.end.x - gen_w - 8.0 * zoom, rect.position.y + 22.0 * zoom),
+			"G%d" % node.founded_generation,
+			HORIZONTAL_ALIGNMENT_RIGHT,
+			gen_w,
+			sub_sz,
+			EvoUiStyle.ACCENT_GOLD_BRIGHT
+		)
+
+		var reason_str := EvoUiStyle.get_divergence_reason_label(node.divergence_reason, lang)
+		var row2_y := rect.position.y + 62.0 * zoom
+		draw_string(
+			semi_font,
+			Vector2(rect.position.x + 14.0 * zoom, row2_y),
+			reason_str,
+			HORIZONTAL_ALIGNMENT_LEFT,
+			rect.size.x * 0.54,
+			sub_sz,
+			div_color.lightened(0.20)
+		)
+
+		var alive_cnt: int = int(living_counts.get(l_id, 0))
+		var status_str := ""
+		var status_col := EvoUiStyle.STATUS_OK
+		if alive_cnt > 0:
+			status_str = EvoUiStyle.tr_text(lang, "● %d vivas" % alive_cnt, "● %d alive" % alive_cnt)
+		else:
+			var ext_g := node.extinct_generation if node.extinct_generation >= 0 else world_state.generation
+			status_str = EvoUiStyle.tr_text(lang, "✕ Ext. G%d" % ext_g, "✕ Ext. G%d" % ext_g)
+			status_col = EvoUiStyle.STATUS_DANGER
+		draw_string(
+			mono_font,
+			Vector2(rect.end.x - 108.0 * zoom, row2_y),
+			status_str,
+			HORIZONTAL_ALIGNMENT_RIGHT,
+			98.0 * zoom,
+			sub_sz,
+			status_col
+		)
+
+		var row3_y := rect.position.y + 84.0 * zoom
+		var total_traits := EvoTreeModal.all_node_trait_ids(node).size()
+		var footer_str := EvoUiStyle.tr_text(
+			lang,
+			"Hex (%s) · %d rasgos" % [node.founder_hex_id, total_traits],
+			"Hex (%s) · %d traits" % [node.founder_hex_id, total_traits]
+		)
+		draw_string(
+			mono_font,
+			Vector2(rect.position.x + 14.0 * zoom, row3_y),
+			footer_str,
+			HORIZONTAL_ALIGNMENT_LEFT,
+			rect.size.x - 24.0 * zoom,
+			sub_sz,
+			EvoUiStyle.TEXT_MUTED
+		)
+
+		var diffs: Array = diff_traits_map[l_id] if diff_traits_map.has(l_id) else []
+		if not diffs.is_empty():
+			_draw_diff_badges(diffs, rect, div_color, semi_font, pill_sz)
+
+	func _draw_diff_badges(
+		diffs: Array,
+		rect: Rect2,
+		div_color: Color,
+		semi_font: Font,
+		pill_sz: int
+	) -> void:
+		var px := rect.position.x + 14.0 * zoom
+		var py := rect.position.y + 96.0 * zoom
+		var pill_h := 19.0 * zoom
+		var max_x := rect.end.x - 10.0 * zoom
+		var shown_badges := 0
+		for d_idx in range(diffs.size()):
+			var remaining := diffs.size() - d_idx
+			var is_overflow := (shown_badges >= 2 and remaining > 1)
+			var raw_t := str(diffs[d_idx])
+			var label_t := ("+%d" % remaining) if is_overflow else ("+" + (raw_t if raw_t.length() <= 16 else (raw_t.substr(0, 15) + "…")))
+			var text_w := semi_font.get_string_size(label_t, HORIZONTAL_ALIGNMENT_LEFT, -1, pill_sz).x
+			var bw := minf(text_w + 12.0 * zoom, max_x - px)
+			if not is_overflow and bw < 26.0 * zoom:
+				is_overflow = true
+				label_t = "+%d" % remaining
+				text_w = semi_font.get_string_size(label_t, HORIZONTAL_ALIGNMENT_LEFT, -1, pill_sz).x
+				bw = minf(text_w + 12.0 * zoom, max_x - px)
+			if bw < 20.0 * zoom:
+				break
+			var brect := Rect2(px, py, bw, pill_h)
+			draw_rect(brect, Color(div_color.r, div_color.g, div_color.b, 0.22), true)
+			draw_rect(brect, Color(div_color.r, div_color.g, div_color.b, 0.72), false, 1.0, true)
+			draw_string(
 				semi_font,
-				Vector2(title_x, rect.position.y + 22.0 * zoom),
-				node.name,
+				Vector2(px + 6.0 * zoom, py + pill_h - 5.0 * zoom),
+				label_t,
 				HORIZONTAL_ALIGNMENT_LEFT,
-				title_max_w,
-				title_sz,
-				2,
-				EvoUiStyle.TEXT_PRIMARY
+				bw - 10.0 * zoom,
+				pill_sz,
+				div_color.lightened(0.32)
 			)
-
-			# Founded Generation badge top-right
-			draw_string(
-				mono_font,
-				Vector2(rect.end.x - gen_w - 8.0 * zoom, rect.position.y + 22.0 * zoom),
-				"G%d" % node.founded_generation,
-				HORIZONTAL_ALIGNMENT_RIGHT,
-				gen_w,
-				sub_sz,
-				EvoUiStyle.ACCENT_GOLD_BRIGHT
-			)
-
-			# Divergence reason + Living/Extinct status
-			var reason_str := EvoUiStyle.get_divergence_reason_label(node.divergence_reason, lang)
-			var row2_y := rect.position.y + 62.0 * zoom
-			draw_string(
-				semi_font,
-				Vector2(rect.position.x + 14.0 * zoom, row2_y),
-				reason_str,
-				HORIZONTAL_ALIGNMENT_LEFT,
-				rect.size.x * 0.54,
-				sub_sz,
-				div_color.lightened(0.20)
-			)
-
-			var alive_cnt: int = int(living_counts.get(l_id, 0))
-			var status_str := ""
-			var status_col := EvoUiStyle.STATUS_OK
-			if alive_cnt > 0:
-				status_str = EvoUiStyle.tr_text(lang, "● %d vivas" % alive_cnt, "● %d alive" % alive_cnt)
-			else:
-				var ext_g := node.extinct_generation if node.extinct_generation >= 0 else world_state.generation
-				status_str = EvoUiStyle.tr_text(lang, "✕ Ext. G%d" % ext_g, "✕ Ext. G%d" % ext_g)
-				status_col = EvoUiStyle.STATUS_DANGER
-			draw_string(
-				mono_font,
-				Vector2(rect.end.x - 108.0 * zoom, row2_y),
-				status_str,
-				HORIZONTAL_ALIGNMENT_RIGHT,
-				98.0 * zoom,
-				sub_sz,
-				status_col
-			)
-
-			# Founder hex + total traits
-			var row3_y := rect.position.y + 84.0 * zoom
-			var total_traits := EvoTreeModal.all_node_trait_ids(node).size()
-			var footer_str := EvoUiStyle.tr_text(
-				lang,
-				"Hex (%s) · %d rasgos" % [node.founder_hex_id, total_traits],
-				"Hex (%s) · %d traits" % [node.founder_hex_id, total_traits]
-			)
-			draw_string(
-				mono_font,
-				Vector2(rect.position.x + 14.0 * zoom, row3_y),
-				footer_str,
-				HORIZONTAL_ALIGNMENT_LEFT,
-				rect.size.x - 24.0 * zoom,
-				sub_sz,
-				EvoUiStyle.TEXT_MUTED
-			)
-
-			# Parent -> Child trait diff badges (+Trait)
-			var diffs: Array = diff_traits_map[l_id] if diff_traits_map.has(l_id) else []
-			if not diffs.is_empty():
-				var px := rect.position.x + 14.0 * zoom
-				var py := rect.position.y + 96.0 * zoom
-				var pill_h := 19.0 * zoom
-				var max_x := rect.end.x - 10.0 * zoom
-				var shown_badges := 0
-				for d_idx in range(diffs.size()):
-					var raw_t := str(diffs[d_idx])
-					var label_t := "+" + (raw_t if raw_t.length() <= 16 else (raw_t.substr(0, 15) + "…"))
-					var remaining := diffs.size() - d_idx
-					if shown_badges >= 2 and remaining > 1:
-						label_t = "+%d" % remaining
-					var text_w := semi_font.get_string_size(label_t, HORIZONTAL_ALIGNMENT_LEFT, -1, pill_sz).x
-					var bw := minf(text_w + 12.0 * zoom, max_x - px)
-					if bw < 26.0 * zoom:
-						break
-					var brect := Rect2(px, py, bw, pill_h)
-					draw_rect(brect, Color(div_color.r, div_color.g, div_color.b, 0.22), true)
-					draw_rect(brect, Color(div_color.r, div_color.g, div_color.b, 0.72), false, 1.0, true)
-					draw_string(
-						semi_font,
-						Vector2(px + 6.0 * zoom, py + pill_h - 5.0 * zoom),
-						label_t,
-						HORIZONTAL_ALIGNMENT_LEFT,
-						bw - 10.0 * zoom,
-						pill_sz,
-						div_color.lightened(0.32)
-					)
-					px += bw + 6.0 * zoom
-					shown_badges += 1
-					if shown_badges >= 2 and remaining > 1:
-						break
+			px += bw + 6.0 * zoom
+			shown_badges += 1
+			if is_overflow:
+				break
 
 	func _draw_branch_curve(start: Vector2, finish: Vector2, line_col: Color) -> void:
 		var pts := PackedVector2Array()
@@ -449,6 +489,10 @@ class TreeCanvas extends Control:
 		var pin_r := clampf(3.8 * zoom, 2.2, 5.5)
 		draw_circle(start, pin_r, line_col.lightened(0.25))
 		draw_circle(finish, pin_r, line_col)
+
+
+static func clear_cache() -> void:
+	TreeCanvas.clear_cache()
 
 
 static func divergence_color(reason: String) -> Color:
@@ -498,63 +542,22 @@ func _ready() -> void:
 	_build_ui()
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if visible and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		close_modal()
-		get_viewport().set_input_as_handled()
-
-
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and _shell != null:
-		_fit_shell_to_viewport()
-
-
-func _fit_shell_to_viewport() -> void:
-	var vp := get_viewport_rect().size if is_inside_tree() else Vector2(1600.0, 960.0)
-	if vp.x <= 0.0 or vp.y <= 0.0:
-		vp = Vector2(1600.0, 960.0)
-	_shell.custom_minimum_size = Vector2(
-		clampf(vp.x - 48.0, 680.0, 1080.0),
-		clampf(vp.y - 48.0, 440.0, 680.0)
-	)
+		EvoUiWidgets.fit_modal_shell(self, _shell, SHELL_MIN_SIZE, SHELL_MAX_SIZE)
 
 
 func _build_ui() -> void:
-	var backdrop := ColorRect.new()
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = EvoUiStyle.BG_BACKDROP
-	backdrop.gui_input.connect(_on_backdrop_input)
-	add_child(backdrop)
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-
-	_shell = PanelContainer.new()
-	_shell.add_theme_stylebox_override("panel", EvoUiStyle.make_modal_panel(16))
-	center.add_child(_shell)
-	_fit_shell_to_viewport()
-
-	var main_vbox := VBoxContainer.new()
-	main_vbox.add_theme_constant_override("separation", 12)
-	_shell.add_child(main_vbox)
-
-	# Header + Zoom Toolbar
-	var header_hbox := HBoxContainer.new()
-	header_hbox.add_theme_constant_override("separation", 8)
-	main_vbox.add_child(header_hbox)
-
-	header_hbox.add_child(EvoUiWidgets.VectorGlyph.new("tree", EvoUiStyle.ACCENT_GOLD_BRIGHT, 20.0))
-
-	_title_label = Label.new()
-	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	EvoUiStyle.style_label(_title_label, "display")
-	header_hbox.add_child(_title_label)
+	var parts := EvoUiWidgets.build_modal_shell(self, "tree", SHELL_MIN_SIZE, SHELL_MAX_SIZE, close_modal, 12)
+	_shell = parts["shell"]
+	_title_label = parts["title_label"]
+	_close_btn = parts["close_btn"]
+	var main_vbox: VBoxContainer = parts["root_vbox"]
+	var header_extras: HBoxContainer = parts["header_extras"]
 
 	var zoom_bar := PanelContainer.new()
 	zoom_bar.add_theme_stylebox_override("panel", EvoUiStyle.make_elevated_panel(6, 4, EvoUiStyle.RADIUS_MD))
-	header_hbox.add_child(zoom_bar)
+	header_extras.add_child(zoom_bar)
 
 	var zoom_hbox := HBoxContainer.new()
 	zoom_hbox.add_theme_constant_override("separation", 4)
@@ -563,13 +566,13 @@ func _build_ui() -> void:
 	for zp in ZOOM_PRESETS:
 		var zbtn := Button.new()
 		zbtn.text = "%d%%" % int(round(zp * 100.0))
-		zbtn.pressed.connect(_on_zoom_preset_pressed.bind(zp))
+		zbtn.pressed.connect(set_zoom.bind(zp))
 		EvoUiStyle.style_button(zbtn, "secondary")
 		zoom_hbox.add_child(zbtn)
 		_zoom_buttons[zp] = zbtn
 
 	_fit_btn = Button.new()
-	_fit_btn.pressed.connect(_on_fit_pressed)
+	_fit_btn.pressed.connect(fit_tree)
 	EvoUiStyle.style_button(_fit_btn, "secondary")
 	zoom_hbox.add_child(_fit_btn)
 
@@ -579,13 +582,6 @@ func _build_ui() -> void:
 	EvoUiStyle.style_label(_zoom_readout_lbl, "mono")
 	_zoom_readout_lbl.add_theme_color_override("font_color", EvoUiStyle.ACCENT_GOLD_BRIGHT)
 	zoom_hbox.add_child(_zoom_readout_lbl)
-
-	_close_btn = Button.new()
-	_close_btn.text = "×"
-	_close_btn.custom_minimum_size = Vector2(32, 30)
-	EvoUiStyle.style_button(_close_btn, "ghost")
-	_close_btn.pressed.connect(close_modal)
-	header_hbox.add_child(_close_btn)
 
 	# Body Split: Dark Dot-Grid Canvas (left) + Obsidian Detail Panel (right)
 	var body_hbox := HBoxContainer.new()
@@ -601,7 +597,7 @@ func _build_ui() -> void:
 
 	_canvas = TreeCanvas.new()
 	_canvas.node_clicked.connect(_on_node_clicked)
-	_canvas.zoom_changed.connect(_on_canvas_zoom_changed)
+	_canvas.zoom_changed.connect(_sync_zoom_toolbar)
 	canvas_frame.add_child(_canvas)
 
 	var side_panel := PanelContainer.new()
@@ -654,17 +650,18 @@ func open_modal(world_state: EvoTypes.WorldState, lang: String = "es", initial_l
 		if _world_state != null and not _world_state.lineage_tree.is_empty():
 			_selected_lineage_id = str(_world_state.lineage_tree.keys()[0])
 	visible = true
-	_fit_shell_to_viewport()
+	EvoUiWidgets.fit_modal_shell(self, _shell, SHELL_MIN_SIZE, SHELL_MAX_SIZE)
 	_update_labels()
 	_refresh_view()
 	_canvas._pending_fit = true
 	if _canvas.size.x >= 200.0 and _canvas.size.y >= 150.0:
 		_canvas.fit_to_view()
-	call_deferred("_fit_after_layout")
+	else:
+		call_deferred("_fit_after_layout")
 
 
 func _fit_after_layout() -> void:
-	if not visible or _canvas == null:
+	if not visible:
 		return
 	_canvas.fit_to_view()
 
@@ -687,13 +684,11 @@ func close_modal() -> void:
 
 
 func set_zoom(target_zoom: float) -> void:
-	if _canvas != null:
-		_canvas.set_zoom_centered(target_zoom)
+	_canvas.set_zoom_centered(target_zoom)
 
 
 func fit_tree() -> void:
-	if _canvas != null:
-		_canvas.fit_to_view()
+	_canvas.fit_to_view()
 
 
 func _update_labels() -> void:
@@ -711,16 +706,13 @@ func _update_labels() -> void:
 
 
 func _sync_zoom_toolbar(z: float) -> void:
-	if _zoom_readout_lbl != null:
-		_zoom_readout_lbl.text = "%d%%" % int(round(z * 100.0))
+	_zoom_readout_lbl.text = "%d%%" % int(round(z * 100.0))
 	for zp in ZOOM_PRESETS:
 		var btn: Button = _zoom_buttons[zp]
 		EvoUiStyle.style_button(btn, "active" if absf(z - zp) < 0.03 else "secondary")
 
 
 func _refresh_view() -> void:
-	if _canvas == null:
-		return
 	_canvas.rebuild_layout(_world_state, _lang, _selected_lineage_id)
 	_rebuild_detail_panel()
 
@@ -748,16 +740,11 @@ func _rebuild_detail_panel() -> void:
 	var lin_color := Color.from_string(node.color, Color("#E07A5F"))
 	var div_color := divergence_color(node.divergence_reason)
 
-	# Lineage Title Header
 	var header_hbox := HBoxContainer.new()
 	header_hbox.add_theme_constant_override("separation", 8)
 	_detail_vbox.add_child(header_hbox)
 
-	var swatch := ColorRect.new()
-	swatch.custom_minimum_size = Vector2(14.0, 22.0)
-	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	swatch.color = lin_color
-	header_hbox.add_child(swatch)
+	header_hbox.add_child(EvoUiWidgets.make_swatch(Vector2(14.0, 22.0), lin_color))
 
 	var name_lbl := Label.new()
 	name_lbl.text = node.name
@@ -776,13 +763,13 @@ func _rebuild_detail_panel() -> void:
 		if d.lineage_id == node.id and d.population > 0:
 			living_demes.append(d)
 
-	_add_kv_row(
+	_detail_vbox.add_child(EvoUiWidgets.make_kv_row(
 		EvoUiStyle.tr_text(_lang, "Fundación", "Founded"),
 		"G%d · (%s)" % [node.founded_generation, node.founder_hex_id]
-	)
+	)["row"])
 	if node.parent_id != "" and _world_state.lineage_tree.has(node.parent_id):
 		var p_node: EvoTypes.LineageNode = _world_state.lineage_tree[node.parent_id]
-		_add_kv_row(EvoUiStyle.tr_text(_lang, "Ancestro", "Parent"), p_node.name)
+		_detail_vbox.add_child(EvoUiWidgets.make_kv_row(EvoUiStyle.tr_text(_lang, "Ancestro", "Parent"), p_node.name)["row"])
 
 	var status_text := ""
 	var status_col := EvoUiStyle.STATUS_OK
@@ -792,9 +779,8 @@ func _rebuild_detail_panel() -> void:
 		var ext_g := node.extinct_generation if node.extinct_generation >= 0 else _world_state.generation
 		status_text = EvoUiStyle.tr_text(_lang, "Extinto en G%d" % ext_g, "Extinct at G%d" % ext_g)
 		status_col = EvoUiStyle.STATUS_DANGER
-	_add_kv_row(EvoUiStyle.tr_text(_lang, "Estado", "Status"), status_text, status_col)
+	_detail_vbox.add_child(EvoUiWidgets.make_kv_row(EvoUiStyle.tr_text(_lang, "Estado", "Status"), status_text, status_col)["row"])
 
-	# Parent -> Child Trait Diff Badges
 	var diff_ids := compute_new_trait_ids(_world_state, node)
 	if not diff_ids.is_empty():
 		_detail_vbox.add_child(EvoUiWidgets.make_section_header(
@@ -805,14 +791,11 @@ func _rebuild_detail_panel() -> void:
 		diff_flow.add_theme_constant_override("v_separation", 6)
 		_detail_vbox.add_child(diff_flow)
 		for tid in diff_ids:
-			var t_label := tid
-			if _world_state.traits_catalog.has(tid):
-				t_label = EvoI18n.trait_name(_lang, _world_state.traits_catalog[tid])
+			var t_label := EvoI18n.trait_name(_lang, _world_state.traits_catalog[tid]) if _world_state.traits_catalog.has(tid) else tid
 			var pill := EvoUiWidgets.StatusPill.new()
 			pill.set_status("+" + t_label, div_color, "", false)
 			diff_flow.add_child(pill)
 
-	# Acquired traits pills
 	var all_tids := all_node_trait_ids(node)
 	_detail_vbox.add_child(EvoUiWidgets.make_section_header(
 		EvoUiStyle.tr_text(_lang, "Rasgos (%d)" % all_tids.size(), "Traits (%d)" % all_tids.size())
@@ -843,7 +826,6 @@ func _rebuild_detail_panel() -> void:
 			t_pill.tooltip_text = tip
 			traits_flow.add_child(t_pill)
 
-	# Active settlements — clickable jump pills (direct Button children of _detail_vbox)
 	if not living_demes.is_empty():
 		_detail_vbox.add_child(EvoUiWidgets.make_section_header(
 			EvoUiStyle.tr_text(_lang, "Asentamientos Activos", "Active Settlements")
@@ -865,42 +847,11 @@ func _rebuild_detail_panel() -> void:
 			_detail_vbox.add_child(btn)
 
 
-func _add_kv_row(key_str: String, val_str: String, val_col: Color = EvoUiStyle.TEXT_PRIMARY) -> void:
-	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 6)
-	_detail_vbox.add_child(hbox)
-
-	var k_lbl := Label.new()
-	k_lbl.text = key_str
-	EvoUiStyle.style_label(k_lbl, "secondary")
-	hbox.add_child(k_lbl)
-
-	var v_lbl := Label.new()
-	v_lbl.text = val_str
-	v_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	v_lbl.clip_text = true
-	v_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	EvoUiStyle.style_label(v_lbl, "mono")
-	v_lbl.add_theme_color_override("font_color", val_col)
-	hbox.add_child(v_lbl)
-
-
-func _on_zoom_preset_pressed(target_zoom: float) -> void:
-	set_zoom(target_zoom)
-
-
-func _on_fit_pressed() -> void:
-	fit_tree()
-
-
-func _on_canvas_zoom_changed(new_zoom: float) -> void:
-	_sync_zoom_toolbar(new_zoom)
-
-
 func _on_node_clicked(lineage_id: String) -> void:
 	_selected_lineage_id = lineage_id
-	_refresh_view()
+	_canvas.selected_id = lineage_id
+	_canvas.queue_redraw()
+	_rebuild_detail_panel()
 
 
 func _on_highlight_pressed() -> void:
@@ -917,8 +868,3 @@ func _on_clear_highlight_pressed() -> void:
 func _on_village_jump_pressed(hex_id: String, deme_id: String) -> void:
 	jump_to_hex_requested.emit(hex_id, deme_id)
 	close_modal()
-
-
-func _on_backdrop_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		close_modal()

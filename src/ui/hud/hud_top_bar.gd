@@ -39,6 +39,7 @@ var _lang: String = "es"
 var _last_state: EvoTypes.WorldState = null
 var _suppress_strategy_signal: bool = false
 var _last_preset_key: String = ""
+var _last_pressure_col_hex: String = ""
 
 var _center_slot: HBoxContainer
 var _matchup_chip_btn: Button
@@ -72,7 +73,13 @@ var _pressure_pill: PanelContainer
 var _pressure_lbl: Label
 var _pressure_bar: ProgressBar
 
-var _modal_nav: Dictionary = {} # key -> {"btn": Button, "lbl": Label}
+var _modal_nav: Dictionary = {} # key -> {"btn": Button, "lbl": Label, "glyph": VectorGlyph}
+
+
+func _exit_tree() -> void:
+	if _matchup_popover != null and _matchup_popover.get_parent() == null:
+		_matchup_popover.free()
+		_matchup_popover = null
 
 
 func setup(stats_strip: EvoHudStatsStrip, lang: String = "es") -> void:
@@ -116,7 +123,7 @@ func get_matchup_popover() -> PanelContainer:
 
 
 func set_matchup_open(open: bool) -> void:
-	if _matchup_popover == null or _matchup_popover.visible == open:
+	if _matchup_popover.visible == open:
 		return
 	_matchup_popover.visible = open
 	EvoUiStyle.style_button(_matchup_chip_btn, "active" if open else "secondary")
@@ -127,18 +134,14 @@ func is_matchup_open() -> bool:
 
 
 func set_settings_active(active: bool) -> void:
-	if settings_button != null:
-		EvoUiWidgets.set_icon_button_variant(settings_button, "active" if active else "ghost")
+	EvoUiWidgets.set_icon_button_variant(settings_button, "active" if active else "ghost")
 
 
 func set_settings_tooltip(tip: String) -> void:
-	if settings_button != null:
-		settings_button.tooltip_text = tip
+	settings_button.tooltip_text = tip
 
 
 func set_thinking_progress(done: int, total: int, active: bool) -> void:
-	if _thinking_pill == null:
-		return
 	if active and total > 0:
 		_thinking_pill.visible = true
 		_thinking_lbl.text = "🧠 %d/%d" % [done, total]
@@ -149,6 +152,8 @@ func set_thinking_progress(done: int, total: int, active: bool) -> void:
 
 func set_language(lang: String) -> void:
 	_lang = lang
+	if preset_option == null:
+		return
 	_rebuild_preset_items()
 	_update_static_texts()
 	if _last_state != null:
@@ -169,29 +174,33 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 		_update_matchup_model_labels(state)
 
 	var year_num := int(state.generation / 2) + 1
-	_gen_label.text = EvoUiStyle.tr_text(
-		lang,
-		"A%d · G%d" % [year_num, state.generation],
-		"Y%d · G%d" % [year_num, state.generation]
-	)
+	var gen_txt := EvoUiStyle.tr_text(lang, "A%d · G%d" % [year_num, state.generation], "Y%d · G%d" % [year_num, state.generation])
+	if _gen_label.text != gen_txt:
+		_gen_label.text = gen_txt
 	var sea_pct := int(round(state.sea_level * 100.0))
-	_sea_label.text = "%d%%" % sea_pct
+	var sea_txt := "%d%%" % sea_pct
+	if _sea_label.text != sea_txt:
+		_sea_label.text = sea_txt
 
 	var w_visual := _weather_visual(state.weather_phase)
 	var w_col: Color = w_visual["color"] as Color
 	_weather_glyph.set_glyph(str(w_visual["glyph"]), w_col, 14.0)
 
 	var is_special_weather := state.weather_phase != "normal"
-	_weather_phase_lbl.visible = is_special_weather
-	_weather_phase_sep.visible = is_special_weather
+	if _weather_phase_lbl.visible != is_special_weather:
+		_weather_phase_lbl.visible = is_special_weather
+		_weather_phase_sep.visible = is_special_weather
 	if is_special_weather:
 		var short_w := EvoI18n.t(lang, "weather.short." + state.weather_phase)
-		_weather_phase_lbl.text = "%s %dt" % [short_w, maxi(1, state.weather_turns_left)]
-		_weather_phase_lbl.add_theme_color_override("font_color", w_col.lightened(0.28))
+		var next_w_txt := "%s %dt" % [short_w, maxi(1, state.weather_turns_left)]
+		if _weather_phase_lbl.text != next_w_txt:
+			_weather_phase_lbl.text = next_w_txt
 	if _last_weather_pill_key != state.weather_phase:
 		_last_weather_pill_key = state.weather_phase
 		var pill_box := EvoUiStyle.make_card_panel(6, 3, EvoUiStyle.RADIUS_MD, w_col) if is_special_weather else EvoUiStyle.make_card_panel(6, 3, EvoUiStyle.RADIUS_MD)
 		_weather_pill.add_theme_stylebox_override("panel", pill_box)
+		if is_special_weather:
+			_weather_phase_lbl.add_theme_color_override("font_color", w_col.lightened(0.28))
 
 	var season_lbl := EvoI18n.t(lang, "top.season." + state.season)
 	var cur_w := EvoI18n.t(lang, "weather." + state.weather_phase)
@@ -206,30 +215,33 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 		sea_pct
 	]
 
+	var p_col := EvoUiStyle.ACCENT_GOLD_BRIGHT
 	if state.unlimited_pressure_mode:
-		_pressure_lbl.text = "⚡ ∞"
+		if _pressure_lbl.text != "⚡ ∞":
+			_pressure_lbl.text = "⚡ ∞"
 		_pressure_bar.value = 100.0
-		EvoUiStyle.style_progress_bar(_pressure_bar, EvoUiStyle.ACCENT_GOLD_BRIGHT)
-		_pressure_pill.tooltip_text = "%s: %s" % [
-			EvoI18n.t(lang, "top.pressure_points"),
-			EvoI18n.t(lang, "top.unlimited")
-		]
+		_pressure_pill.tooltip_text = "%s: %s" % [EvoI18n.t(lang, "top.pressure_points"), EvoI18n.t(lang, "top.unlimited")]
 	else:
-		_pressure_lbl.text = "⚡ %d" % state.selective_pressure_points
+		var p_txt := "⚡ %d" % state.selective_pressure_points
+		if _pressure_lbl.text != p_txt:
+			_pressure_lbl.text = p_txt
 		_pressure_bar.value = clampf(float(state.selective_pressure_points), 0.0, 100.0)
-		var p_col := EvoUiStyle.STATUS_OK if state.selective_pressure_points >= 40 else EvoUiStyle.ACCENT_BRASS
-		EvoUiStyle.style_progress_bar(_pressure_bar, p_col)
+		p_col = EvoUiStyle.STATUS_OK if state.selective_pressure_points >= 40 else EvoUiStyle.ACCENT_BRASS
 		_pressure_pill.tooltip_text = "%s: %d (+%d/g)" % [
 			EvoI18n.t(lang, "top.pressure_points"),
 			state.selective_pressure_points,
 			state.selective_pressure_regen_per_turn
 		]
+	var p_col_hex := p_col.to_html()
+	if _last_pressure_col_hex != p_col_hex:
+		_last_pressure_col_hex = p_col_hex
+		EvoUiStyle.style_progress_bar(_pressure_bar, p_col)
 
 
 func refresh_strategies(state: EvoTypes.WorldState, lang: String) -> void:
 	_last_state = state
 	_lang = lang
-	if strategy_a_option == null or strategy_b_option == null:
+	if strategy_a_option == null:
 		return
 
 	var is_four_realms := state != null and state.preset_id == "preset-four-realms"
@@ -263,8 +275,7 @@ func refresh_strategies(state: EvoTypes.WorldState, lang: String) -> void:
 		if not ordered_ids.has(s_str):
 			extra_ids.append(s_str)
 	extra_ids.sort()
-	for extra_id in extra_ids:
-		ordered_ids.append(extra_id)
+	ordered_ids.append_array(extra_ids)
 
 	_suppress_strategy_signal = true
 	strategy_a_option.clear()
@@ -320,33 +331,14 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 	preset_option.fit_to_longest_item = false
 	preset_option.clip_text = true
 	preset_option.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	EvoUiStyle.style_option_button(preset_option)
 	preset_option.item_selected.connect(_on_preset_item_selected)
 	left_hb.add_child(preset_option)
 
-	var chip_wrap := PanelContainer.new()
-	chip_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	chip_wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	left_hb.add_child(chip_wrap)
-
-	_matchup_chip_btn = Button.new()
-	_matchup_chip_btn.custom_minimum_size = Vector2(0, 30)
-	EvoUiStyle.style_button(_matchup_chip_btn, "secondary")
+	var chip := EvoUiWidgets.make_chip_button("secondary", 30.0, 7, 4, 4)
+	left_hb.add_child(chip["wrap"])
+	_matchup_chip_btn = chip["btn"]
 	_matchup_chip_btn.pressed.connect(_on_matchup_chip_pressed)
-	chip_wrap.add_child(_matchup_chip_btn)
-
-	var chip_margin := MarginContainer.new()
-	chip_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chip_margin.add_theme_constant_override("margin_left", 7)
-	chip_margin.add_theme_constant_override("margin_right", 7)
-	chip_margin.add_theme_constant_override("margin_top", 4)
-	chip_margin.add_theme_constant_override("margin_bottom", 4)
-	chip_wrap.add_child(chip_margin)
-
-	var chip_stack := HBoxContainer.new()
-	chip_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chip_stack.alignment = BoxContainer.ALIGNMENT_CENTER
-	chip_margin.add_child(chip_stack)
+	var chip_stack: HBoxContainer = chip["hbox"]
 
 	_chip_duel_box = HBoxContainer.new()
 	_chip_duel_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -354,14 +346,10 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 	_chip_duel_box.add_theme_constant_override("separation", 4)
 	chip_stack.add_child(_chip_duel_box)
 
-	_chip_dot_a = _make_swatch(7, EvoUiStyle.FACTION_SLOT_COLORS["A"])
+	_chip_dot_a = EvoUiWidgets.make_swatch(Vector2(7, 7), EvoUiStyle.FACTION_SLOT_COLORS["A"])
 	_chip_duel_box.add_child(_chip_dot_a)
 
-	_chip_lbl_a = Label.new()
-	EvoUiStyle.style_label(_chip_lbl_a, "secondary")
-	_chip_lbl_a.add_theme_font_override("font", EvoUiStyle.get_ui_semibold_font())
-	_chip_lbl_a.add_theme_color_override("font_color", EvoUiStyle.TEXT_PRIMARY)
-	_chip_lbl_a.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chip_lbl_a = _make_chip_label(EvoUiStyle.TEXT_PRIMARY)
 	_chip_duel_box.add_child(_chip_lbl_a)
 
 	_chip_vs_lbl = Label.new()
@@ -370,14 +358,10 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 	_chip_vs_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_chip_duel_box.add_child(_chip_vs_lbl)
 
-	_chip_dot_b = _make_swatch(7, EvoUiStyle.FACTION_SLOT_COLORS["B"])
+	_chip_dot_b = EvoUiWidgets.make_swatch(Vector2(7, 7), EvoUiStyle.FACTION_SLOT_COLORS["B"])
 	_chip_duel_box.add_child(_chip_dot_b)
 
-	_chip_lbl_b = Label.new()
-	EvoUiStyle.style_label(_chip_lbl_b, "secondary")
-	_chip_lbl_b.add_theme_font_override("font", EvoUiStyle.get_ui_semibold_font())
-	_chip_lbl_b.add_theme_color_override("font_color", EvoUiStyle.TEXT_PRIMARY)
-	_chip_lbl_b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chip_lbl_b = _make_chip_label(EvoUiStyle.TEXT_PRIMARY)
 	_chip_duel_box.add_child(_chip_lbl_b)
 
 	var caret_lbl := Label.new()
@@ -394,14 +378,19 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 	chip_stack.add_child(_chip_four_box)
 
 	for sl in EvoHudStatsStrip.SLOT_ORDER:
-		_chip_four_box.add_child(_make_swatch(5, EvoUiStyle.FACTION_SLOT_COLORS[sl] as Color))
+		_chip_four_box.add_child(EvoUiWidgets.make_swatch(Vector2(5, 5), EvoUiStyle.FACTION_SLOT_COLORS[sl] as Color))
 
-	_chip_four_lbl = Label.new()
-	EvoUiStyle.style_label(_chip_four_lbl, "secondary")
-	_chip_four_lbl.add_theme_font_override("font", EvoUiStyle.get_ui_semibold_font())
-	_chip_four_lbl.add_theme_color_override("font_color", EvoUiStyle.ACCENT_GOLD_BRIGHT)
-	_chip_four_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chip_four_lbl = _make_chip_label(EvoUiStyle.ACCENT_GOLD_BRIGHT)
 	_chip_four_box.add_child(_chip_four_lbl)
+
+
+func _make_chip_label(col: Color) -> Label:
+	var lbl := Label.new()
+	EvoUiStyle.style_label(lbl, "secondary")
+	lbl.add_theme_font_override("font", EvoUiStyle.get_ui_semibold_font())
+	lbl.add_theme_color_override("font_color", col)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return lbl
 
 
 func _build_right_cluster(parent: HBoxContainer) -> void:
@@ -461,7 +450,7 @@ func _build_right_cluster(parent: HBoxContainer) -> void:
 	_sea_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	w_hb.add_child(_sea_label)
 
-	# Live AI Thinking Pill (visible only while Ollama deliberates)
+	# Live AI Thinking Pill
 	_thinking_pill = PanelContainer.new()
 	_thinking_pill.visible = false
 	_thinking_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -474,7 +463,7 @@ func _build_right_cluster(parent: HBoxContainer) -> void:
 	_thinking_lbl.add_theme_color_override("font_color", EvoUiStyle.ACCENT_GOLD_BRIGHT)
 	_thinking_pill.add_child(_thinking_lbl)
 
-	# Selective Pressure / Mana Pill
+	# Selective Pressure Pill
 	_pressure_pill = PanelContainer.new()
 	_pressure_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_pressure_pill.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(6, 3, EvoUiStyle.RADIUS_MD))
@@ -503,22 +492,20 @@ func _build_right_cluster(parent: HBoxContainer) -> void:
 	_pressure_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_pressure_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	EvoUiStyle.style_progress_bar(_pressure_bar, EvoUiStyle.ACCENT_BRASS)
+	_last_pressure_col_hex = EvoUiStyle.ACCENT_BRASS.to_html()
 	p_hb.add_child(_pressure_bar)
 
-	var div1 := VSeparator.new()
-	right_hb.add_child(div1)
+	right_hb.add_child(VSeparator.new())
 
-	# 4 Crisp Modal Shortcut Buttons
-	_modal_nav["journal"] = _add_nav_button(right_hb, "journal", func() -> void: notebook_requested.emit())
-	_modal_nav["tree"] = _add_nav_button(right_hb, "tree", func() -> void: tree_requested.emit())
-	_modal_nav["diplomacy"] = _add_nav_button(right_hb, "diplomacy", func() -> void: diplomacy_requested.emit())
-	_modal_nav["forge"] = _add_nav_button(right_hb, "forge", func() -> void: lab_requested.emit())
+	_modal_nav["journal"] = _add_nav_button(right_hb, "journal", notebook_requested.emit)
+	_modal_nav["tree"] = _add_nav_button(right_hb, "tree", tree_requested.emit)
+	_modal_nav["diplomacy"] = _add_nav_button(right_hb, "diplomacy", diplomacy_requested.emit)
+	_modal_nav["forge"] = _add_nav_button(right_hb, "forge", lab_requested.emit)
 
-	var div2 := VSeparator.new()
-	right_hb.add_child(div2)
+	right_hb.add_child(VSeparator.new())
 
 	settings_button = EvoUiWidgets.make_icon_button("gear", "", "ghost", 15.0, Vector2(28, 30))
-	settings_button.pressed.connect(func() -> void: settings_toggled.emit())
+	settings_button.pressed.connect(settings_toggled.emit)
 	right_hb.add_child(settings_button)
 
 
@@ -604,7 +591,7 @@ func _build_strategy_row(slot_tag: String, default_col: Color) -> Dictionary:
 	top.add_theme_constant_override("separation", 8)
 	row.add_child(top)
 
-	var sw := _make_swatch(12, default_col)
+	var sw := EvoUiWidgets.make_swatch(Vector2(12, 12), default_col)
 	top.add_child(sw)
 
 	var tag_lbl := Label.new()
@@ -620,7 +607,6 @@ func _build_strategy_row(slot_tag: String, default_col: Color) -> Dictionary:
 	opt.fit_to_longest_item = false
 	opt.clip_text = true
 	opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	EvoUiStyle.style_option_button(opt)
 	opt.item_selected.connect(_on_strategy_option_selected)
 	top.add_child(opt)
 
@@ -635,47 +621,19 @@ func _build_strategy_row(slot_tag: String, default_col: Color) -> Dictionary:
 
 
 func _add_nav_button(parent: HBoxContainer, glyph_name: String, cb: Callable) -> Dictionary:
-	var wrap := PanelContainer.new()
-	wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	parent.add_child(wrap)
-
-	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(0, 30)
-	EvoUiStyle.style_button(btn, "ghost")
+	var chip := EvoUiWidgets.make_chip_button("ghost", 30.0, 6, 4, 4)
+	parent.add_child(chip["wrap"])
+	var btn: Button = chip["btn"]
 	btn.pressed.connect(cb)
-	wrap.add_child(btn)
-
-	var margin := MarginContainer.new()
-	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 6)
-	margin.add_theme_constant_override("margin_right", 6)
-	margin.add_theme_constant_override("margin_top", 4)
-	margin.add_theme_constant_override("margin_bottom", 4)
-	wrap.add_child(margin)
-
-	var hb := HBoxContainer.new()
-	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	hb.add_theme_constant_override("separation", 4)
-	margin.add_child(hb)
-
+	var hb: HBoxContainer = chip["hbox"]
 	var glyph := EvoUiWidgets.VectorGlyph.new(glyph_name, EvoUiStyle.TEXT_SECONDARY, 13.0)
 	hb.add_child(glyph)
-
-	var lbl := Label.new()
-	EvoUiStyle.style_label(lbl, "secondary")
-	lbl.add_theme_font_override("font", EvoUiStyle.get_ui_semibold_font())
-	lbl.add_theme_color_override("font_color", EvoUiStyle.TEXT_PRIMARY)
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lbl := _make_chip_label(EvoUiStyle.TEXT_PRIMARY)
 	hb.add_child(lbl)
-
 	return {"btn": btn, "lbl": lbl, "glyph": glyph}
 
 
 func _rebuild_preset_items() -> void:
-	if preset_option == null:
-		return
 	var current_pid := _last_state.preset_id if _last_state != null else ""
 	var preset_key := "%s:%s" % [_lang, current_pid]
 	if _last_preset_key == preset_key and preset_option.item_count == PRESET_LIST.size():
@@ -696,8 +654,6 @@ func _rebuild_preset_items() -> void:
 
 
 func _update_static_texts() -> void:
-	if _modal_nav.is_empty():
-		return
 	(_modal_nav["journal"]["lbl"] as Label).text = EvoUiStyle.tr_text(_lang, "Diario", "Journal")
 	(_modal_nav["journal"]["btn"] as Button).tooltip_text = EvoI18n.t(_lang, "tool.chronicle")
 	(_modal_nav["tree"]["lbl"] as Label).text = EvoI18n.t(_lang, "tool.phylo_tree")
@@ -713,8 +669,12 @@ func _update_static_texts() -> void:
 func _update_matchup_model_labels(state: EvoTypes.WorldState) -> void:
 	var model_a := EvoUserSettings.get_active_model("A")
 	var model_b := EvoUserSettings.get_active_model("B")
-	_model_a_lbl.text = "%s: %s" % [EvoUiStyle.tr_text(_lang, "Modelo", "Model"), model_a]
-	_model_b_lbl.text = "%s: %s" % [EvoUiStyle.tr_text(_lang, "Modelo", "Model"), model_b]
+	var txt_a := "%s: %s" % [EvoUiStyle.tr_text(_lang, "Modelo", "Model"), model_a]
+	var txt_b := "%s: %s" % [EvoUiStyle.tr_text(_lang, "Modelo", "Model"), model_b]
+	if _model_a_lbl.text != txt_a:
+		_model_a_lbl.text = txt_a
+	if _model_b_lbl.text != txt_b:
+		_model_b_lbl.text = txt_b
 	if state.strategies_catalog.has(state.strategy_a_id):
 		strategy_a_option.tooltip_text = _build_strategy_tooltip(state, state.strategies_catalog[state.strategy_a_id], _lang, model_a)
 	if state.strategies_catalog.has(state.strategy_b_id):
@@ -722,8 +682,7 @@ func _update_matchup_model_labels(state: EvoTypes.WorldState) -> void:
 
 
 func _on_preset_item_selected(index: int) -> void:
-	var pid := str(preset_option.get_item_metadata(index))
-	preset_selected.emit(pid)
+	preset_selected.emit(str(preset_option.get_item_metadata(index)))
 
 
 func _on_matchup_chip_pressed() -> void:
@@ -733,22 +692,13 @@ func _on_matchup_chip_pressed() -> void:
 
 
 func _on_strategy_option_selected(_index: int) -> void:
-	if _suppress_strategy_signal or strategy_a_option == null or strategy_b_option == null:
+	if _suppress_strategy_signal:
 		return
 	var sel_a := maxi(0, strategy_a_option.selected)
 	var sel_b := maxi(0, strategy_b_option.selected)
 	var strat_a_id := str(strategy_a_option.get_item_metadata(sel_a)) if strategy_a_option.item_count > 0 else EvoCatalog.DEFAULT_STRATEGY_A_ID
 	var strat_b_id := str(strategy_b_option.get_item_metadata(sel_b)) if strategy_b_option.item_count > 0 else EvoCatalog.DEFAULT_STRATEGY_B_ID
 	matchup_changed.emit(strat_a_id, strat_b_id)
-
-
-static func _make_swatch(sz: int, col: Color) -> ColorRect:
-	var sw := ColorRect.new()
-	sw.custom_minimum_size = Vector2(sz, sz)
-	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sw.color = col
-	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return sw
 
 
 static func _weather_visual(phase: String) -> Dictionary:
