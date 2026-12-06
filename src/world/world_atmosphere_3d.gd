@@ -7,7 +7,6 @@ const CLIMATE_PRESETS: Dictionary = {
 	"normal_wet_warm": {
 		"sun_color": Color("#fff3df"),
 		"sun_energy": 1.22,
-		"sun_rot": SUN_ROT_DEG,
 		"fill_color": Color("#8fb4db"),
 		"fill_energy": 0.28,
 		"sky_top": Color("#173f69"),
@@ -21,7 +20,6 @@ const CLIMATE_PRESETS: Dictionary = {
 	"normal_dry_cold": {
 		"sun_color": Color("#f2f6ff"),
 		"sun_energy": 1.18,
-		"sun_rot": SUN_ROT_DEG,
 		"fill_color": Color("#8bb0d8"),
 		"fill_energy": 0.26,
 		"sky_top": Color("#193e66"),
@@ -35,7 +33,6 @@ const CLIMATE_PRESETS: Dictionary = {
 	"wet_bloom": {
 		"sun_color": Color("#e6f0fc"),
 		"sun_energy": 1.12,
-		"sun_rot": SUN_ROT_DEG,
 		"fill_color": Color("#87add6"),
 		"fill_energy": 0.30,
 		"sky_top": Color("#1a3f63"),
@@ -49,7 +46,6 @@ const CLIMATE_PRESETS: Dictionary = {
 	"drought": {
 		"sun_color": Color("#ffe7bd"),
 		"sun_energy": 1.36,
-		"sun_rot": SUN_ROT_DEG,
 		"fill_color": Color("#9cb8d4"),
 		"fill_energy": 0.24,
 		"sky_top": Color("#1a436e"),
@@ -63,7 +59,6 @@ const CLIMATE_PRESETS: Dictionary = {
 	"frost": {
 		"sun_color": Color("#ebf3ff"),
 		"sun_energy": 1.16,
-		"sun_rot": SUN_ROT_DEG,
 		"fill_color": Color("#8eb2da"),
 		"fill_energy": 0.32,
 		"sky_top": Color("#1e456b"),
@@ -315,7 +310,6 @@ func apply_climate(season: String, weather_phase: String, immediate: bool = fals
 	if immediate or not is_inside_tree():
 		sun_light.light_color = preset["sun_color"]
 		sun_light.light_energy = float(preset["sun_energy"])
-		sun_light.rotation_degrees = preset["sun_rot"]
 		fill_light.light_color = preset["fill_color"]
 		fill_light.light_energy = float(preset["fill_energy"])
 		sky_material.sky_top_color = preset["sky_top"]

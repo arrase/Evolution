@@ -2,12 +2,8 @@ class_name EvoSettlements3D
 extends Node3D
 
 const FLAG_SHADER: Shader = preload("res://src/world/shaders/flag_wave_3d.gdshader")
-const WALL_RADIUS: float = 0.82
-const PLAZA_TOP_Y: float = 0.036
+const PLAZA_TOP_Y: float = EvoSettlementBuilder.PLAZA_TOP_Y
 const MAX_HEARTH_LIGHTS: int = 8
-
-static var _hex_halo_mesh: ArrayMesh = null
-static var _circle_ring_mesh: ArrayMesh = null
 
 var _wind_strength: float = 0.45
 var _anim_time: float = 0.0
@@ -15,6 +11,7 @@ var _anim_time: float = 0.0
 var _static_mat: StandardMaterial3D
 var _plaza_mat: StandardMaterial3D
 var _villager_mat: StandardMaterial3D
+var _banner_mat: ShaderMaterial
 var _emissive_mat: StandardMaterial3D
 var _ring_mat: StandardMaterial3D
 var _smoke_mat: StandardMaterial3D
@@ -22,6 +19,7 @@ var _miasma_mat: StandardMaterial3D
 
 var _static_batch: MeshInstance3D
 var _plaza_mm: MultiMeshInstance3D
+var _banner_mm: MultiMeshInstance3D
 var _villager_mm: MultiMeshInstance3D
 var _ember_mm: MultiMeshInstance3D
 var _halo_mm: MultiMeshInstance3D
@@ -30,35 +28,37 @@ var _siege_smoke_mm: MultiMeshInstance3D
 var _miasma_ring_mm: MultiMeshInstance3D
 var _miasma_orb_mm: MultiMeshInstance3D
 
-var _banners_root: Node3D
 var _lights_root: Node3D
-
-var _banner_mats: Array[ShaderMaterial] = []
 var _anchors: Dictionary = {} # deme_id -> Vector3
 
 # Animated runtime pools
-# _villagers: {center, rx, rz, phase, speed, scale, color, patrol_to, is_line_patrol}
 var _villagers: Array[Dictionary] = []
-# _embers: {pos, scale, color, phase, flicker}
 var _embers: Array[Dictionary] = []
-# _hearth_lights: {light: OmniLight3D, base_energy: float, phase: float}
 var _hearth_lights: Array[Dictionary] = []
-# _halos: {pos, color, phase, scale}
 var _halos: Array[Dictionary] = []
-# _crisis_rings: {pos, color, phase, pulse_speed}
 var _crisis_rings: Array[Dictionary] = []
-# _siege_smoke: {base, phase, drift, height, radius, is_spark}
 var _siege_smoke: Array[Dictionary] = []
-# _miasma_rings: {center, phase, base_y, radius}
 var _miasma_rings: Array[Dictionary] = []
-# _miasma_orbs: {center, phase, orbit_r, base_y, radius}
 var _miasma_orbs: Array[Dictionary] = []
 
 
+static func clear_cache() -> void:
+	EvoMeshPrimitives.clear_cache()
+
+
+static func resolve_cultural_style(deme: EvoTypes.Deme) -> String:
+	return EvoSettlementBuilder.resolve_cultural_style(deme)
+
+
 func _init() -> void:
-	_static_mat = EvoWorldMeshKit.make_vertex_color_material(0.80, 0.04, false)
-	_plaza_mat = EvoWorldMeshKit.make_vertex_color_material(0.84, 0.0, false)
-	_villager_mat = EvoWorldMeshKit.make_vertex_color_material(0.76, 0.0, false)
+	_static_mat = EvoMeshPrimitives.make_vertex_color_material(0.80, 0.04, false)
+	_plaza_mat = EvoMeshPrimitives.make_vertex_color_material(0.84, 0.0, false)
+	_villager_mat = EvoMeshPrimitives.make_vertex_color_material(0.76, 0.0, false)
+
+	_banner_mat = ShaderMaterial.new()
+	_banner_mat.shader = FLAG_SHADER
+	_banner_mat.set_shader_parameter("use_instance_colors", true)
+	_banner_mat.set_shader_parameter("wind_strength", _wind_strength)
 
 	_emissive_mat = StandardMaterial3D.new()
 	_emissive_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -99,51 +99,41 @@ func _setup_nodes() -> void:
 	_static_batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	add_child(_static_batch)
 
-	_plaza_mm = _make_mm("SettlementPlazas", EvoWorldMeshKit.get_plaza_disk_mesh(), _plaza_mat, true, true)
-	_villager_mm = _make_mm("SettlementVillagers", EvoWorldMeshKit.get_villager_mesh(), _villager_mat, true, true)
-	_ember_mm = _make_mm("SettlementEmbers", EvoWorldMeshKit.get_orb_mesh(), _emissive_mat, true, false)
-	_halo_mm = _make_mm("SettlementSelectionHalos", _get_hex_halo_mesh(), _ring_mat, true, false)
-	_crisis_ring_mm = _make_mm("SettlementCrisisRings", _get_circle_ring_mesh(), _ring_mat, true, false)
-	_siege_smoke_mm = _make_mm("SettlementSiegeSmoke", EvoWorldMeshKit.get_orb_mesh(), _smoke_mat, true, false)
-	_miasma_ring_mm = _make_mm("SettlementMiasmaRings", _get_circle_ring_mesh(), _miasma_mat, true, false)
-	_miasma_orb_mm = _make_mm("SettlementMiasmaOrbs", EvoWorldMeshKit.get_orb_mesh(), _miasma_mat, true, false)
+	var hex_halo_mesh := EvoMeshPrimitives.get_ring_mesh(0.86, 0.94, 0.036, 6, deg_to_rad(-30.0))
+	var circle_ring_mesh := EvoMeshPrimitives.get_ring_mesh(0.84, 0.93, 0.026, 24, 0.0)
+	var orb_mesh := EvoInteractionMeshes.get_orb_mesh()
 
-	_banners_root = Node3D.new()
-	_banners_root.name = "SettlementBanners"
-	add_child(_banners_root)
+	_plaza_mm = _add_mm("SettlementPlazas", EvoSettlementMeshes.get_plaza_disk_mesh(), _plaza_mat, true, true)
+	_banner_mm = _add_mm("SettlementBanners", EvoSettlementMeshes.get_banner_cloth_mesh(), _banner_mat, true, true, true)
+	_villager_mm = _add_mm("SettlementVillagers", EvoSettlementMeshes.get_villager_mesh(), _villager_mat, true, true)
+	_ember_mm = _add_mm("SettlementEmbers", orb_mesh, _emissive_mat, true, false)
+	_halo_mm = _add_mm("SettlementSelectionHalos", hex_halo_mesh, _ring_mat, true, false)
+	_crisis_ring_mm = _add_mm("SettlementCrisisRings", circle_ring_mesh, _ring_mat, true, false)
+	_siege_smoke_mm = _add_mm("SettlementSiegeSmoke", orb_mesh, _smoke_mat, true, false)
+	_miasma_ring_mm = _add_mm("SettlementMiasmaRings", circle_ring_mesh, _miasma_mat, true, false)
+	_miasma_orb_mm = _add_mm("SettlementMiasmaOrbs", orb_mesh, _miasma_mat, true, false)
 
 	_lights_root = Node3D.new()
 	_lights_root.name = "SettlementHearthLights"
 	add_child(_lights_root)
 
 
-func _make_mm(
+func _add_mm(
 	node_name: String,
 	mesh: ArrayMesh,
 	mat: Material,
 	use_colors: bool,
-	casts_shadow: bool
+	casts_shadow: bool,
+	use_custom_data: bool = false
 ) -> MultiMeshInstance3D:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = use_colors
-	mm.mesh = mesh
-	mm.instance_count = 0
-
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = node_name
-	mmi.multimesh = mm
-	mmi.material_override = mat
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.visible = false
+	var mmi := EvoMeshPrimitives.make_multimesh_node(node_name, mesh, mat, use_colors, casts_shadow, use_custom_data)
 	add_child(mmi)
 	return mmi
 
 
 func set_wind_strength(w: float) -> void:
 	_wind_strength = clampf(w, 0.0, 1.5)
-	for mat: ShaderMaterial in _banner_mats:
-		mat.set_shader_parameter("wind_strength", _wind_strength)
+	_banner_mat.set_shader_parameter("wind_strength", _wind_strength)
 
 
 func get_settlement_anchor_3d(deme_id: String) -> Vector3:
@@ -152,12 +142,39 @@ func get_settlement_anchor_3d(deme_id: String) -> Vector3:
 	return Vector3.ZERO
 
 
+func update_highlights(
+	state: EvoTypes.WorldState,
+	_selected_deme_id: String = "",
+	highlighted_lineage_id: String = ""
+) -> void:
+	_halos.clear()
+	if highlighted_lineage_id != "":
+		for deme: EvoTypes.Deme in state.demes.values():
+			if deme.population <= 0 or deme.lineage_id != highlighted_lineage_id:
+				continue
+			for hid: String in EvoWorldCoords.resolve_urban_hexes(state, deme):
+				var cell: EvoTypes.HexCell = state.cells[hid]
+				var center := EvoWorldCoords.cell_world_pos(cell, state.sea_level)
+				_halos.append({
+					"pos": center + Vector3(0.0, 0.038, 0.0),
+					"color": Color(0.95, 0.78, 0.32, 0.76),
+					"phase": float(cell.q) * 0.4,
+					"scale": 0.99
+				})
+
+	_allocate_dynamic_mm(_halo_mm, _halos.size())
+	var mm := _halo_mm.multimesh
+	for i in range(_halos.size()):
+		mm.set_instance_color(i, _halos[i]["color"] as Color)
+	_update_halo_transforms()
+
+
 func rebuild(
 	state: EvoTypes.WorldState,
 	selected_deme_id: String = "",
 	highlighted_lineage_id: String = ""
 ) -> void:
-	_clear_dynamic_children()
+	_clear_hearth_lights()
 	_anchors.clear()
 	_villagers.clear()
 	_embers.clear()
@@ -168,29 +185,30 @@ func rebuild(
 	_miasma_rings.clear()
 	_miasma_orbs.clear()
 
-	var static_st := SurfaceTool.new()
-	static_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var static_st := EvoMeshPrimitives.begin()
 	var has_static_geo := false
 
 	var plaza_xforms: Array[Transform3D] = []
 	var plaza_colors: Array[Color] = []
+	var banners: Array[Dictionary] = []
 	var light_candidates: Array[Dictionary] = []
 	var rural_by_owner := _collect_rural_hexes_by_owner(state)
+	var rng := RandomNumberGenerator.new()
 
 	for deme: EvoTypes.Deme in state.demes.values():
 		if deme.population <= 0:
 			continue
 
-		var urban_hexes := _resolve_urban_hexes(state, deme)
+		var urban_hexes := EvoWorldCoords.resolve_urban_hexes(state, deme)
 		if urban_hexes.is_empty():
 			continue
 
 		var tier := deme.get_village_tier()
-		var style := resolve_cultural_style(deme)
-		var faction_col := Color.from_string(deme.color, Color("#E07A5F"))
+		var style := EvoSettlementBuilder.resolve_cultural_style(deme)
+		var faction_col := EvoWorldCoords.resolve_deme_color(state, deme)
 		var is_merged := deme.merged_count > 0 or urban_hexes.size() > 1 or deme.secondary_color != ""
 		var secondary_col := Color.from_string(deme.secondary_color, EvoUiStyle.ACCENT_GOLD_BRIGHT) if deme.secondary_color != "" else EvoUiStyle.ACCENT_GOLD_BRIGHT
-		var is_starving := _is_deme_starving(deme)
+		var is_starving := deme.get_vital_status() == "starving"
 		var is_selected := deme.id == selected_deme_id
 		var is_lineage_hl := highlighted_lineage_id != "" and deme.lineage_id == highlighted_lineage_id
 		var capital_id := deme.hex_id if urban_hexes.has(deme.hex_id) else urban_hexes[0]
@@ -199,15 +217,14 @@ func rebuild(
 			var cell: EvoTypes.HexCell = state.cells[hid]
 			var center := EvoWorldCoords.cell_world_pos(cell, state.sea_level)
 			var is_capital := hid == capital_id
-			var rng := RandomNumberGenerator.new()
-			rng.seed = absi((cell.q * 73856093) ^ (cell.r * 19349663) ^ deme.id.hash())
+			rng.seed = EvoWorldCoords.hex_hash(cell.q, cell.r, deme.id.hash())
 
 			if is_capital:
 				var anchor_h := 0.72 if tier == 1 else (0.78 if tier == 2 else (0.94 if tier == 3 else 1.12))
 				_anchors[deme.id] = center + Vector3(0.0, anchor_h, 0.0)
 
 			var effective_tier := tier if is_capital else clampi(tier - 1, 2, 3)
-			has_static_geo = _build_urban_hex_architecture(
+			has_static_geo = EvoSettlementBuilder.build_urban_hex_architecture(
 				center,
 				effective_tier,
 				style,
@@ -221,10 +238,12 @@ func rebuild(
 				static_st,
 				plaza_xforms,
 				plaza_colors,
+				banners,
+				_embers,
 				light_candidates
 			) or has_static_geo
 
-			_spawn_villagers_for_hex(state, deme, cell, center, effective_tier, faction_col, is_capital, rural_by_owner, rng)
+			_spawn_villagers_for_hex(state, deme, center, effective_tier, faction_col, is_capital, rural_by_owner, rng)
 
 			if is_lineage_hl:
 				_halos.append({
@@ -249,7 +268,7 @@ func rebuild(
 					"pulse_speed": 2.4
 				})
 
-		has_static_geo = _build_deme_walls(state, deme, urban_hexes, static_st) or has_static_geo
+		has_static_geo = EvoSettlementBuilder.build_deme_walls(state, deme, urban_hexes, static_st) or has_static_geo
 
 	if has_static_geo:
 		_static_batch.mesh = static_st.commit()
@@ -258,7 +277,8 @@ func rebuild(
 		_static_batch.mesh = null
 		_static_batch.visible = false
 
-	_apply_static_mm(_plaza_mm, plaza_xforms, plaza_colors)
+	EvoMeshPrimitives.apply_multimesh_transforms(_plaza_mm, plaza_xforms, plaza_colors)
+	_apply_banners_mm(banners)
 	_allocate_dynamic_mm(_villager_mm, _villagers.size())
 	_allocate_dynamic_mm(_ember_mm, _embers.size())
 	_allocate_dynamic_mm(_halo_mm, _halos.size())
@@ -267,186 +287,18 @@ func rebuild(
 	_allocate_dynamic_mm(_miasma_ring_mm, _miasma_rings.size())
 	_allocate_dynamic_mm(_miasma_orb_mm, _miasma_orbs.size())
 
+	_write_static_dynamic_mm_attrs()
 	_spawn_capped_hearth_lights(light_candidates)
 	_update_dynamic_effects()
 
 
 func _process(delta: float) -> void:
+	if _villagers.is_empty() and _embers.is_empty() and _hearth_lights.is_empty() \
+			and _halos.is_empty() and _crisis_rings.is_empty() and _siege_smoke.is_empty() \
+			and _miasma_rings.is_empty() and _miasma_orbs.is_empty():
+		return
 	_anim_time += delta
 	_update_dynamic_effects()
-
-
-func _clear_dynamic_children() -> void:
-	_banner_mats.clear()
-	for child in _banners_root.get_children():
-		_banners_root.remove_child(child)
-		child.free()
-	for child in _lights_root.get_children():
-		_lights_root.remove_child(child)
-		child.free()
-
-
-func _build_urban_hex_architecture(
-	center: Vector3,
-	tier: int,
-	style: String,
-	faction_col: Color,
-	secondary_col: Color,
-	is_merged: bool,
-	is_starving: bool,
-	is_capital: bool,
-	is_selected: bool,
-	rng: RandomNumberGenerator,
-	static_st: SurfaceTool,
-	plaza_xforms: Array[Transform3D],
-	plaza_colors: Array[Color],
-	light_candidates: Array[Dictionary]
-) -> bool:
-	var plaza_y := center.y
-	if tier >= 2:
-		var plaza_scale := 0.86 if tier == 2 else (1.02 if tier == 3 else 1.14)
-		plaza_xforms.append(Transform3D(Basis.from_scale(Vector3(plaza_scale, 1.0, plaza_scale)), center))
-		var stone_tint := Color.WHITE.lerp(faction_col, 0.22)
-		if is_merged:
-			stone_tint = stone_tint.lerp(EvoUiStyle.ACCENT_GOLD_BRIGHT, 0.14)
-		plaza_colors.append(stone_tint)
-		plaza_y = center.y + PLAZA_TOP_Y
-
-	var base := Vector3(center.x, plaza_y, center.z)
-	var tent_mesh := EvoWorldMeshKit.get_tent_mesh()
-	var cottage_mesh := EvoWorldMeshKit.get_cottage_mesh()
-	var granary_mesh := EvoWorldMeshKit.get_granary_mesh()
-	var campfire_mesh := EvoWorldMeshKit.get_campfire_mesh()
-	var landmark_mesh := _get_style_landmark_mesh(style)
-
-	match tier:
-		1:
-			# Tier I Camp: conical tents ringed around a glowing 3D campfire
-			static_st.append_from(campfire_mesh, 0, _xform(base, rng.randf() * TAU, 1.15))
-			_register_hearth(base + Vector3(0.0, 0.085, 0.0), is_starving, is_selected, 1, rng, light_candidates)
-			var tent_count := 4
-			var start_ang := rng.randf_range(0.15, 0.65)
-			for i in range(tent_count):
-				var ang := start_ang + TAU * float(i) / float(tent_count)
-				var rad := rng.randf_range(0.32, 0.37)
-				var t_pos := base + Vector3(cos(ang) * rad, 0.0, sin(ang) * rad)
-				var face_center := atan2(-cos(ang), -sin(ang))
-				static_st.append_from(tent_mesh, 0, _xform(t_pos, face_center, rng.randf_range(0.96, 1.08)))
-
-		2:
-			# Tier II Village: tinted stone plaza + cottages + granary + central campfire
-			static_st.append_from(campfire_mesh, 0, _xform(base + Vector3(0.0, 0.0, 0.05), rng.randf() * TAU, 1.05))
-			_register_hearth(base + Vector3(0.0, 0.08, 0.05), is_starving, is_selected, 2, rng, light_candidates)
-			var slots := [
-				Vector3(-0.34, 0.0, -0.14),
-				Vector3(0.34, 0.0, -0.12),
-				Vector3(-0.26, 0.0, 0.28)
-			]
-			for s_off: Vector3 in slots:
-				var yaw := atan2(-s_off.x, -s_off.z) + rng.randf_range(-0.18, 0.18)
-				static_st.append_from(cottage_mesh, 0, _xform(base + s_off, yaw, rng.randf_range(0.95, 1.06)))
-			static_st.append_from(granary_mesh, 0, _xform(base + Vector3(0.28, 0.0, 0.24), rng.randf_range(-0.4, 0.4), 0.98))
-
-		3:
-			# Tier III Town: central cultural landmark + cottages + granary + style accent
-			var lm_scale := 1.18 if (style == "trade" or style == "expansion") else 1.08
-			var lm_yaw := 0.36 if style == "trade" else rng.randf_range(-0.16, 0.16)
-			static_st.append_from(landmark_mesh, 0, _xform(base + Vector3(0.0, 0.0, -0.05), lm_yaw, lm_scale))
-			var c_slots := [
-				Vector3(-0.40, 0.0, -0.08),
-				Vector3(0.40, 0.0, -0.06),
-				Vector3(-0.30, 0.0, 0.34)
-			]
-			for s_off: Vector3 in c_slots:
-				var yaw := atan2(-s_off.x, -s_off.z) + rng.randf_range(-0.14, 0.14)
-				static_st.append_from(cottage_mesh, 0, _xform(base + s_off, yaw, rng.randf_range(0.94, 1.04)))
-			static_st.append_from(granary_mesh, 0, _xform(base + Vector3(0.32, 0.0, 0.30), rng.randf_range(-0.3, 0.3), 1.02))
-			_append_style_flanker(style, base + Vector3(0.0, 0.0, 0.40), static_st, is_starving, rng)
-			if not is_starving and is_capital:
-				light_candidates.append({
-					"pos": base + Vector3(0.0, 0.36, 0.06),
-					"priority": (10 if is_selected else 2),
-					"energy": 0.38,
-					"phase": rng.randf() * TAU
-				})
-
-		_:
-			# Tier IV Metropolis: grand centerpiece + dense 6-building ring + warm emissive lanterns
-			var grand_scale := 1.32 if (style == "trade" or style == "expansion") else 1.24
-			static_st.append_from(landmark_mesh, 0, _xform(base + Vector3(0.0, 0.0, -0.04), rng.randf_range(-0.10, 0.10), grand_scale))
-			var ring_buildings := [
-				{"mesh": cottage_mesh, "off": Vector3(0.47, 0.0, 0.0), "sc": 0.98},
-				{"mesh": granary_mesh, "off": Vector3(0.24, 0.0, 0.41), "sc": 0.98},
-				{"mesh": _get_tier4_secondary_mesh(style), "off": Vector3(-0.24, 0.0, 0.41), "sc": 0.90},
-				{"mesh": cottage_mesh, "off": Vector3(-0.47, 0.0, 0.0), "sc": 0.98},
-				{"mesh": cottage_mesh, "off": Vector3(-0.24, 0.0, -0.41), "sc": 0.96},
-				{"mesh": cottage_mesh, "off": Vector3(0.24, 0.0, -0.41), "sc": 0.96}
-			]
-			for item: Dictionary in ring_buildings:
-				var off: Vector3 = item["off"]
-				var yaw := atan2(-off.x, -off.z) + rng.randf_range(-0.12, 0.12)
-				static_st.append_from(item["mesh"] as ArrayMesh, 0, _xform(base + off, yaw, float(item["sc"])))
-
-			var lantern_mesh := EvoWorldMeshKit.get_road_lantern_mesh()
-			var lantern_slots := [
-				Vector3(-0.22, 0.0, 0.22),
-				Vector3(0.22, 0.0, 0.22),
-				Vector3(0.0, 0.0, 0.44)
-			]
-			for l_off: Vector3 in lantern_slots:
-				var l_yaw := atan2(-l_off.x, -l_off.z)
-				var l_xform := _xform(base + l_off, l_yaw, 1.0)
-				static_st.append_from(lantern_mesh, 0, l_xform)
-				var glow_pos := l_xform * Vector3(0.052, 0.168, 0.0)
-				_embers.append({
-					"pos": glow_pos,
-					"scale": 0.36,
-					"color": Color(0.55, 0.58, 0.65, 1.0) if is_starving else Color(1.75, 1.30, 0.45, 1.0),
-					"phase": rng.randf() * TAU,
-					"flicker": 0.0 if is_starving else 0.14
-				})
-
-			if not is_starving:
-				light_candidates.append({
-					"pos": base + Vector3(0.0, 0.42, 0.05),
-					"priority": (12 if is_selected else 5),
-					"energy": 0.48,
-					"phase": rng.randf() * TAU
-				})
-
-	# Tall faction flagpole + waving cloth banner positioned cleanly clear of buildings
-	var pole_scale := 1.0 if tier <= 2 else (1.14 if tier == 3 else 1.26)
-	var pole_off := Vector3(0.0, 0.0, -0.22) if tier == 1 else (Vector3(0.0, 0.0, -0.34) if tier == 2 else Vector3(0.0, 0.0, -0.44))
-	var pole_pos := base + pole_off
-	static_st.append_from(EvoWorldMeshKit.get_flagpole_mesh(), 0, _xform(pole_pos, 0.0, pole_scale))
-	_spawn_banner(pole_pos + Vector3(0.0, 0.465 * pole_scale, 0.0), pole_scale, faction_col, secondary_col, is_merged)
-	return true
-
-
-func _append_style_flanker(
-	style: String,
-	pos: Vector3,
-	static_st: SurfaceTool,
-	is_starving: bool,
-	rng: RandomNumberGenerator
-) -> void:
-	match style:
-		"war":
-			static_st.append_from(EvoWorldMeshKit.get_watchtower_mesh(), 0, _xform(pos, 0.0, 0.86))
-		"trade":
-			static_st.append_from(EvoWorldMeshKit.get_caravan_cart_mesh(), 0, _xform(pos, 0.45, 1.05))
-		"expansion":
-			static_st.append_from(EvoWorldMeshKit.get_tent_mesh(), 0, _xform(pos, 0.25, 0.90))
-		"cooperation", "innovation":
-			var l_xform := _xform(pos, 0.0, 1.0)
-			static_st.append_from(EvoWorldMeshKit.get_road_lantern_mesh(), 0, l_xform)
-			_embers.append({
-				"pos": l_xform * Vector3(0.052, 0.168, 0.0),
-				"scale": 0.34,
-				"color": Color(0.55, 0.58, 0.65, 1.0) if is_starving else Color(1.65, 1.22, 0.42, 1.0),
-				"phase": rng.randf() * TAU,
-				"flicker": 0.0 if is_starving else 0.12
-			})
 
 
 func _register_hearth(
@@ -457,178 +309,55 @@ func _register_hearth(
 	rng: RandomNumberGenerator,
 	light_candidates: Array[Dictionary]
 ) -> void:
-	if is_starving:
-		_embers.append({
-			"pos": flame_pos,
-			"scale": 0.46,
-			"color": Color(0.38, 0.42, 0.48, 1.0),
-			"phase": rng.randf() * TAU,
-			"flicker": 0.0
-		})
+	EvoSettlementBuilder.register_hearth(flame_pos, is_starving, is_selected, tier, rng, _embers, light_candidates)
+
+
+func _clear_hearth_lights() -> void:
+	for child in _lights_root.get_children():
+		_lights_root.remove_child(child)
+		child.free()
+
+
+func _apply_banners_mm(banners: Array[Dictionary]) -> void:
+	var mm := _banner_mm.multimesh
+	if banners.is_empty():
+		mm.instance_count = 0
+		_banner_mm.visible = false
 		return
-	_embers.append({
-		"pos": flame_pos,
-		"scale": 0.48,
-		"color": Color(1.55, 0.86, 0.24, 1.0),
-		"phase": rng.randf() * TAU,
-		"flicker": 0.24
-	})
-	light_candidates.append({
-		"pos": flame_pos + Vector3(0.0, 0.16, 0.0),
-		"priority": (11 if is_selected else (6 if tier == 1 else 4)),
-		"energy": 0.22 if tier == 1 else 0.18,
-		"phase": rng.randf() * TAU
-	})
+	mm.instance_count = banners.size()
+	for i in range(banners.size()):
+		var b: Dictionary = banners[i]
+		mm.set_instance_transform(i, b["xform"] as Transform3D)
+		mm.set_instance_color(i, b["primary_lin"] as Color)
+		mm.set_instance_custom_data(i, b["custom"] as Color)
+	_banner_mm.visible = true
 
 
-func _spawn_banner(
-	mount_pos: Vector3,
-	scale_val: float,
-	primary_col: Color,
-	secondary_col: Color,
-	is_split: bool
-) -> void:
-	var mat := ShaderMaterial.new()
-	mat.shader = FLAG_SHADER
-	mat.set_shader_parameter("flag_color", primary_col)
-	mat.set_shader_parameter("secondary_color", secondary_col)
-	mat.set_shader_parameter("split_flag", 1.0 if is_split else 0.0)
-	mat.set_shader_parameter("wind_strength", _wind_strength)
-	_banner_mats.append(mat)
+func _write_static_dynamic_mm_attrs() -> void:
+	var v_mm := _villager_mm.multimesh
+	for i in range(_villagers.size()):
+		v_mm.set_instance_color(i, _villagers[i]["color"] as Color)
 
-	var mi := MeshInstance3D.new()
-	mi.mesh = EvoWorldMeshKit.get_banner_cloth_mesh()
-	mi.material_override = mat
-	mi.transform = Transform3D(Basis(Vector3.UP, -0.32).scaled(Vector3.ONE * scale_val), mount_pos)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	_banners_root.add_child(mi)
+	var h_mm := _halo_mm.multimesh
+	for i in range(_halos.size()):
+		h_mm.set_instance_color(i, _halos[i]["color"] as Color)
 
+	var e_mm := _ember_mm.multimesh
+	for i in range(_embers.size()):
+		var e: Dictionary = _embers[i]
+		var sc := float(e["scale"])
+		e_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * sc), e["pos"] as Vector3))
+		e_mm.set_instance_color(i, e["color"] as Color)
 
-func _build_deme_walls(
-	state: EvoTypes.WorldState,
-	deme: EvoTypes.Deme,
-	urban_hexes: Array[String],
-	static_st: SurfaceTool
-) -> bool:
-	var wall_tier := deme.defense_tier
-	if wall_tier <= 0 and urban_hexes.size() > 1:
-		wall_tier = 2
-	if wall_tier <= 0:
-		return false
-	wall_tier = clampi(wall_tier, 1, 3)
-
-	var urban_set: Dictionary = {}
-	for hid: String in urban_hexes:
-		urban_set[hid] = true
-
-	var vert_sum: Dictionary = {}
-	var vert_min_y: Dictionary = {}
-	var vert_count: Dictionary = {}
-	var hex_corner_keys: Dictionary = {}
-
-	for hid: String in urban_hexes:
-		var cell: EvoTypes.HexCell = state.cells[hid]
-		var center := EvoWorldCoords.cell_world_pos(cell, state.sea_level)
-		var true_corners := EvoWorldCoords.hex_corners_xz(center, EvoWorldCoords.HEX_RADIUS)
-		var inset_corners := EvoWorldCoords.hex_corners_xz(center, WALL_RADIUS)
-		var keys: Array[String] = []
-		keys.resize(6)
-		for v in range(6):
-			var tc := true_corners[v]
-			var k := "%d_%d" % [roundi(tc.x * 20.0), roundi(tc.z * 20.0)]
-			keys[v] = k
-			if not vert_count.has(k):
-				vert_sum[k] = inset_corners[v]
-				vert_min_y[k] = center.y
-				vert_count[k] = 1
-			else:
-				vert_sum[k] = (vert_sum[k] as Vector3) + inset_corners[v]
-				vert_min_y[k] = minf(float(vert_min_y[k]), center.y)
-				vert_count[k] = int(vert_count[k]) + 1
-		hex_corner_keys[hid] = keys
-
-	var vert_pos: Dictionary = {}
-	for k: String in vert_count.keys():
-		var avg := (vert_sum[k] as Vector3) / float(vert_count[k])
-		vert_pos[k] = Vector3(avg.x, float(vert_min_y[k]), avg.z)
-
-	var seg_mesh := EvoWorldMeshKit.get_wall_segment_mesh(wall_tier)
-	var gate_mesh := EvoWorldMeshKit.get_wall_gate_mesh(wall_tier)
-	var tower_mesh := EvoWorldMeshKit.get_wall_tower_mesh(wall_tier)
-	var exterior_verts: Dictionary = {}
-	var emitted := false
-	var capital_id := deme.hex_id if urban_set.has(deme.hex_id) else urban_hexes[0]
-
-	for hid: String in urban_hexes:
-		var cell: EvoTypes.HexCell = state.cells[hid]
-		var keys: Array = hex_corner_keys[hid]
-		var exterior_edges: Array[int] = []
-		var gate_edges: Dictionary = {}
-
-		for e in range(6):
-			var nb_id := EvoWorldCoords.neighbor_id(cell, EvoWorldCoords.EDGE_TO_DIR[e])
-			if urban_set.has(nb_id):
-				continue
-			exterior_edges.append(e)
-			if state.cells.has(nb_id):
-				var nb: EvoTypes.HexCell = state.cells[nb_id]
-				if not EvoWorldCoords.is_water_cell(nb, state.sea_level):
-					if not nb.deme_ids.is_empty() or nb.land_use == "crops" or nb.land_use == "pasture":
-						if gate_edges.size() < 2:
-							gate_edges[e] = true
-
-		if gate_edges.is_empty() and not exterior_edges.is_empty() and hid == capital_id:
-			var best_e := exterior_edges[0]
-			var best_score := -INF
-			for e: int in exterior_edges:
-				var out_n := EvoWorldCoords.hex_edge_normal_xz(e)
-				var nb_id := EvoWorldCoords.neighbor_id(cell, EvoWorldCoords.EDGE_TO_DIR[e])
-				var water_pen := -10.0 if (state.cells.has(nb_id) and EvoWorldCoords.is_water_cell(state.cells[nb_id], state.sea_level)) else 0.0
-				var score := out_n.z + water_pen
-				if score > best_score:
-					best_score = score
-					best_e = e
-			gate_edges[best_e] = true
-
-		for e: int in exterior_edges:
-			var k0: String = keys[e]
-			var k1: String = keys[(e + 1) % 6]
-			var p0: Vector3 = vert_pos[k0]
-			var p1: Vector3 = vert_pos[k1]
-			exterior_verts[k0] = p0
-			exterior_verts[k1] = p1
-
-			var span_xz := Vector3(p1.x - p0.x, 0.0, p1.z - p0.z)
-			var edge_len := span_xz.length()
-			if edge_len < 0.05:
-				continue
-			var x_axis := span_xz / edge_len
-			var z_axis := x_axis.cross(Vector3.UP).normalized()
-			var out_n := EvoWorldCoords.hex_edge_normal_xz(e)
-			if z_axis.dot(out_n) < 0.0:
-				x_axis = -x_axis
-				z_axis = -z_axis
-			var mid := (p0 + p1) * 0.5
-			var base_y := minf(p0.y, p1.y) - 0.024
-			var xform := Transform3D(Basis(x_axis * edge_len, Vector3.UP, z_axis), Vector3(mid.x, base_y, mid.z))
-			static_st.append_from(gate_mesh if gate_edges.has(e) else seg_mesh, 0, xform)
-			emitted = true
-
-	if wall_tier >= 2:
-		for vp: Vector3 in exterior_verts.values():
-			static_st.append_from(tower_mesh, 0, Transform3D(Basis.IDENTITY, Vector3(vp.x, vp.y - 0.024, vp.z)))
-	else:
-		var post_basis := Basis.from_scale(Vector3(0.72, 0.88, 0.72))
-		for vp: Vector3 in exterior_verts.values():
-			static_st.append_from(tower_mesh, 0, Transform3D(post_basis, Vector3(vp.x, vp.y - 0.02, vp.z)))
-
-	return emitted
+	var mo_mm := _miasma_orb_mm.multimesh
+	var orb_col := Color(0.44, 0.68, 0.22, 0.24)
+	for i in range(_miasma_orbs.size()):
+		mo_mm.set_instance_color(i, orb_col)
 
 
 func _spawn_villagers_for_hex(
 	state: EvoTypes.WorldState,
 	deme: EvoTypes.Deme,
-	cell: EvoTypes.HexCell,
 	center: Vector3,
 	tier: int,
 	faction_col: Color,
@@ -636,7 +365,6 @@ func _spawn_villagers_for_hex(
 	rural_by_owner: Dictionary,
 	rng: RandomNumberGenerator
 ) -> void:
-	var tunic := faction_col
 	var base_y := center.y + (PLAZA_TOP_Y if tier >= 2 else 0.0)
 	var orbit_center := Vector3(center.x, base_y, center.z)
 	var inner_count := clampi(tier + 1, 2, 5) if is_capital else 2
@@ -650,7 +378,7 @@ func _spawn_villagers_for_hex(
 			"phase": TAU * float(i) / float(inner_count) + rng.randf_range(-0.3, 0.3),
 			"speed": rng.randf_range(0.65, 1.05) * (1.0 if i % 2 == 0 else -1.0),
 			"scale": rng.randf_range(0.92, 1.06),
-			"color": tunic,
+			"color": faction_col,
 			"is_line_patrol": false
 		})
 
@@ -728,38 +456,8 @@ func _add_siege_visuals(
 			"is_spark": is_spark
 		})
 
-	if not is_capital:
-		return
-
-	# Place 2 besieging catapults on exterior edge(s), aimed directly toward the settlement center
-	var aim_dir := Vector3(-0.75, 0.0, 0.65).normalized()
-	if deme.besieged_by_id != "" and state.demes.has(deme.besieged_by_id):
-		var attacker: EvoTypes.Deme = state.demes[deme.besieged_by_id]
-		if state.cells.has(attacker.hex_id):
-			var att_pos := EvoWorldCoords.cell_world_pos(state.cells[attacker.hex_id], state.sea_level)
-			var delta_xz := Vector3(att_pos.x - center.x, 0.0, att_pos.z - center.z)
-			if delta_xz.length_squared() > 0.01:
-				aim_dir = delta_xz.normalized()
-
-	var best_edge := 0
-	var best_dot := -INF
-	for e in range(6):
-		var n := EvoWorldCoords.hex_edge_normal_xz(e)
-		var d := n.dot(aim_dir)
-		if d > best_dot:
-			best_dot = d
-			best_edge = e
-
-	var catapult_mesh := EvoWorldMeshKit.get_catapult_mesh()
-	for offset_e: int in [0, 1]:
-		var e_idx := (best_edge + offset_e) % 6
-		var mid := EvoWorldCoords.hex_edge_midpoint(center, e_idx, 0.94)
-		var nb_id := EvoWorldCoords.neighbor_id(cell, EvoWorldCoords.EDGE_TO_DIR[e_idx])
-		if state.cells.has(nb_id) and not EvoWorldCoords.is_water_cell(state.cells[nb_id], state.sea_level):
-			mid.y = EvoWorldCoords.cell_surface_y(state.cells[nb_id], state.sea_level)
-		var to_center := Vector3(center.x - mid.x, 0.0, center.z - mid.z).normalized()
-		var cat_basis := Basis.looking_at(to_center, Vector3.UP).scaled(Vector3.ONE * 1.18)
-		static_st.append_from(catapult_mesh, 0, Transform3D(cat_basis, mid))
+	if is_capital:
+		EvoSettlementBuilder.append_siege_catapults(state, deme, cell, center, static_st)
 
 
 func _add_epidemic_visuals(center: Vector3, rng: RandomNumberGenerator) -> void:
@@ -804,8 +502,19 @@ func _spawn_capped_hearth_lights(candidates: Array[Dictionary]) -> void:
 		})
 
 
+func _update_halo_transforms() -> void:
+	if _halos.is_empty():
+		return
+	var mm := _halo_mm.multimesh
+	for i in range(_halos.size()):
+		var h: Dictionary = _halos[i]
+		var breathe := 1.0 + 0.018 * sin(_anim_time * 3.2 + float(h["phase"]))
+		var sc := float(h["scale"]) * breathe
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(sc, 1.0, sc)), h["pos"] as Vector3))
+
+
 func _update_dynamic_effects() -> void:
-	# 1. Orbiting & patrolling 3D villagers
+	# 1. Orbiting & patrolling 3D villagers (static faction colors written once in rebuild)
 	if not _villagers.is_empty():
 		var mm := _villager_mm.multimesh
 		for i in range(_villagers.size()):
@@ -828,41 +537,33 @@ func _update_dynamic_effects() -> void:
 				pos = c + Vector3(cos(ang) * rx, 0.0, sin(ang) * rz)
 				var sgn := 1.0 if float(v["speed"]) >= 0.0 else -1.0
 				dir_xz = Vector3(-sin(ang) * rx * sgn, 0.0, cos(ang) * rz * sgn)
-			var bob := absf(sin(_anim_time * 7.8 + float(i) * 1.3)) * 0.022
-			pos.y += bob
+			pos.y += absf(sin(_anim_time * 7.8 + float(i) * 1.3)) * 0.022
 			var facing := Basis.looking_at(dir_xz.normalized(), Vector3.UP) if dir_xz.length_squared() > 1e-6 else Basis.IDENTITY
 			facing = facing.scaled(Vector3.ONE * float(v["scale"]))
 			mm.set_instance_transform(i, Transform3D(facing, pos))
-			mm.set_instance_color(i, v["color"] as Color)
 
-	# 2. Flickering campfire flames & Tier IV emissive lantern orbs
+	# 2. Flickering campfire flames & Tier IV emissive lantern orbs (skip static snuffed embers)
 	if not _embers.is_empty():
 		var mm := _ember_mm.multimesh
 		for i in range(_embers.size()):
 			var e: Dictionary = _embers[i]
 			var flick := float(e["flicker"])
+			if flick == 0.0:
+				continue
 			var pulse := 1.0 + flick * (0.65 * sin(_anim_time * 9.5 + float(e["phase"])) + 0.35 * sin(_anim_time * 16.3 + float(e["phase"]) * 1.9))
 			var sc := float(e["scale"]) * pulse
 			mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(sc, sc * (1.0 + flick * 0.6), sc)), e["pos"] as Vector3))
 			var base_col: Color = e["color"]
 			mm.set_instance_color(i, Color(base_col.r * pulse, base_col.g * pulse, base_col.b * pulse, 1.0))
 
-	# 3. Capped hearth OmniLight3Ds (gentle warm pulse confined to plaza)
+	# 3. Capped hearth OmniLight3Ds
 	for h: Dictionary in _hearth_lights:
 		var light: OmniLight3D = h["light"]
-		var phase := float(h["phase"])
-		var flick := 1.0 + 0.04 * sin(_anim_time * 3.0 + phase)
+		var flick := 1.0 + 0.04 * sin(_anim_time * 3.0 + float(h["phase"]))
 		light.light_energy = float(h["base_energy"]) * flick
 
 	# 4. Selection / lineage halos
-	if not _halos.is_empty():
-		var mm := _halo_mm.multimesh
-		for i in range(_halos.size()):
-			var h: Dictionary = _halos[i]
-			var breathe := 1.0 + 0.018 * sin(_anim_time * 3.2 + float(h["phase"]))
-			var sc := float(h["scale"]) * breathe
-			mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(sc, 1.0, sc)), h["pos"] as Vector3))
-			mm.set_instance_color(i, h["color"] as Color)
+	_update_halo_transforms()
 
 	# 5. Pulsing crimson siege & amber famine rings
 	if not _crisis_rings.is_empty():
@@ -878,21 +579,22 @@ func _update_dynamic_effects() -> void:
 	# 6. Rising siege smoke plumes & embers
 	if not _siege_smoke.is_empty():
 		var mm := _siege_smoke_mm.multimesh
+		var wind := 0.16 + _wind_strength * 0.22
 		for i in range(_siege_smoke.size()):
 			var s: Dictionary = _siege_smoke[i]
-			var speed := 0.58 if bool(s["is_spark"]) else 0.32
+			var is_spark := bool(s["is_spark"])
+			var speed := 0.58 if is_spark else 0.32
 			var life := fposmod(_anim_time * speed + float(s["phase"]), 1.0)
 			var base_pos: Vector3 = s["base"]
 			var drift: Vector2 = s["drift"]
-			var wind := 0.16 + _wind_strength * 0.22
 			var pos := base_pos + Vector3(
 				drift.x * life + wind * life * 0.85,
 				life * float(s["height"]),
 				drift.y * life + wind * life * 0.50
 			)
-			var rad := float(s["radius"]) * (lerpf(1.1, 0.3, life) if bool(s["is_spark"]) else lerpf(0.55, 1.85, life))
+			var rad := float(s["radius"]) * (lerpf(1.1, 0.3, life) if is_spark else lerpf(0.55, 1.85, life))
 			mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * rad), pos))
-			if bool(s["is_spark"]):
+			if is_spark:
 				mm.set_instance_color(i, Color(2.5, 0.62, 0.12, sin(life * PI) * 0.95))
 			else:
 				var shade := lerpf(0.09, 0.24, life)
@@ -921,92 +623,11 @@ func _update_dynamic_effects() -> void:
 			var pos := Vector3(c.x + cos(ang) * r, c.y + float(mo["base_y"]) + bob, c.z + sin(ang) * r)
 			var sc := float(mo["radius"]) * (0.88 + 0.18 * sin(_anim_time * 3.1 + float(mo["phase"])))
 			mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(sc, sc * 0.75, sc)), pos))
-			mm.set_instance_color(i, Color(0.44, 0.68, 0.22, 0.24))
-
-
-func _apply_static_mm(
-	mmi: MultiMeshInstance3D,
-	xforms: Array[Transform3D],
-	colors: Array[Color]
-) -> void:
-	var mm := mmi.multimesh
-	mm.instance_count = xforms.size()
-	for i in range(xforms.size()):
-		mm.set_instance_transform(i, xforms[i])
-		mm.set_instance_color(i, colors[i])
-	mmi.visible = not xforms.is_empty()
 
 
 func _allocate_dynamic_mm(mmi: MultiMeshInstance3D, count: int) -> void:
 	mmi.multimesh.instance_count = count
 	mmi.visible = count > 0
-
-
-static func resolve_cultural_style(deme: EvoTypes.Deme) -> String:
-	match deme.strategy_id:
-		"strat-war":
-			return "war"
-		"strat-trade":
-			return "trade"
-		"strat-cooperation":
-			return "cooperation"
-		"strat-expansion":
-			return "expansion"
-		"strat-innovation":
-			return "innovation"
-	var martial := float(deme.ethos["martial"])
-	var mercantile := float(deme.ethos["mercantile"])
-	var communal := float(deme.ethos["communal"])
-	if martial >= mercantile and martial >= communal and martial > 0.15:
-		return "war"
-	if mercantile >= communal and mercantile > 0.15:
-		return "trade"
-	if deme.innovation_counter >= 0.45 or deme.cultural_trait_ids.size() >= 3:
-		return "innovation"
-	if deme.urban_hex_ids.size() > 1 or str(deme.chosen_action["type"]) == "settle":
-		return "expansion"
-	return "cooperation"
-
-
-static func _get_style_landmark_mesh(style: String) -> ArrayMesh:
-	match style:
-		"war":
-			return EvoWorldMeshKit.get_citadel_keep_mesh()
-		"trade":
-			return EvoWorldMeshKit.get_market_pavilion_mesh()
-		"cooperation":
-			return EvoWorldMeshKit.get_sanctuary_arch_mesh()
-		"expansion":
-			return EvoWorldMeshKit.get_longhouse_mesh()
-		"innovation":
-			return EvoWorldMeshKit.get_observatory_dome_mesh()
-	return EvoWorldMeshKit.get_sanctuary_arch_mesh()
-
-
-static func _get_tier4_secondary_mesh(style: String) -> ArrayMesh:
-	match style:
-		"war", "innovation":
-			return EvoWorldMeshKit.get_watchtower_mesh()
-		"trade":
-			return EvoWorldMeshKit.get_granary_mesh()
-		"expansion":
-			return EvoWorldMeshKit.get_watchtower_mesh()
-	return EvoWorldMeshKit.get_granary_mesh()
-
-
-static func _is_deme_starving(deme: EvoTypes.Deme) -> bool:
-	if deme.last_food_need > 0.0 and deme.last_food_intake < deme.last_food_need * 0.85:
-		return true
-	return deme.get_vital_status() == "starving"
-
-
-static func _resolve_urban_hexes(state: EvoTypes.WorldState, deme: EvoTypes.Deme) -> Array[String]:
-	var source: Array[String] = deme.urban_hex_ids if not deme.urban_hex_ids.is_empty() else [deme.hex_id]
-	var out: Array[String] = []
-	for hid: String in source:
-		if state.cells.has(hid) and not EvoWorldCoords.is_water_cell(state.cells[hid], state.sea_level) and not out.has(hid):
-			out.append(hid)
-	return out
 
 
 static func _collect_rural_hexes_by_owner(state: EvoTypes.WorldState) -> Dictionary:
@@ -1017,52 +638,3 @@ static func _collect_rural_hexes_by_owner(state: EvoTypes.WorldState) -> Diction
 				result[cell.owner_deme_id] = []
 			(result[cell.owner_deme_id] as Array).append(cell.id)
 	return result
-
-
-static func _xform(pos: Vector3, yaw: float, sc: float) -> Transform3D:
-	return Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), pos)
-
-
-static func _get_hex_halo_mesh() -> ArrayMesh:
-	if _hex_halo_mesh == null:
-		_hex_halo_mesh = _build_ring_mesh(0.86, 0.94, 0.036, 6, deg_to_rad(-30.0))
-	return _hex_halo_mesh
-
-
-static func _get_circle_ring_mesh() -> ArrayMesh:
-	if _circle_ring_mesh == null:
-		_circle_ring_mesh = _build_ring_mesh(0.84, 0.93, 0.026, 24, 0.0)
-	return _circle_ring_mesh
-
-
-static func _build_ring_mesh(
-	inner_r: float,
-	outer_r: float,
-	height: float,
-	segs: int,
-	angle_offset: float
-) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var white := Color.WHITE
-	for i in range(segs):
-		var a0 := angle_offset + TAU * float(i) / float(segs)
-		var a1 := angle_offset + TAU * float((i + 1) % segs) / float(segs)
-		var in0 := Vector3(cos(a0) * inner_r, height, sin(a0) * inner_r)
-		var in1 := Vector3(cos(a1) * inner_r, height, sin(a1) * inner_r)
-		var out0 := Vector3(cos(a0) * outer_r, 0.0, sin(a0) * outer_r)
-		var out1 := Vector3(cos(a1) * outer_r, 0.0, sin(a1) * outer_r)
-		st.set_color(white)
-		st.add_vertex(in0)
-		st.set_color(white)
-		st.add_vertex(out0)
-		st.set_color(white)
-		st.add_vertex(out1)
-		st.set_color(white)
-		st.add_vertex(in0)
-		st.set_color(white)
-		st.add_vertex(out1)
-		st.set_color(white)
-		st.add_vertex(in1)
-	st.generate_normals()
-	return st.commit()

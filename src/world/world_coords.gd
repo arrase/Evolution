@@ -9,7 +9,6 @@ const SEA_FLOOR_Y: float = -0.85
 
 # Edge index e (corner e -> corner (e+1)%6) maps to HexMath.DIRECTIONS index (self-inverse).
 const EDGE_TO_DIR: Array[int] = [0, 5, 4, 3, 2, 1]
-const DIR_TO_EDGE: Array[int] = [0, 5, 4, 3, 2, 1]
 
 # 3 opposite-face axis normals for pointy-top hex prism slab picking.
 const SLAB_NORMALS_XZ: Array[Vector2] = [
@@ -58,11 +57,6 @@ static func xz_to_axial(x: float, z: float, hex_radius: float = HEX_RADIUS) -> V
 	elif dr > ds:
 		rr = -rq - rs
 	return Vector2i(rq, rr)
-
-
-static func world_2d_to_3d(pos_2d: Vector2, y: float = 0.0) -> Vector3:
-	var scale := HEX_RADIUS / HexMath.HEX_SIZE
-	return Vector3(pos_2d.x * scale, y, pos_2d.y * scale)
 
 
 static func is_water_cell(cell: EvoTypes.HexCell, sea_level: float) -> bool:
@@ -161,12 +155,20 @@ static func _right_perp_xz(p0: Vector3, p1: Vector3) -> Vector3:
 	return Vector3(-dz * inv_len, 0.0, dx * inv_len)
 
 
+# Order-invariant perpendicular axis so antisymmetric lane_offset(A, B) == -lane_offset(B, A)
+# separates opposing traffic onto opposite sides of the centerline in 3D world space.
+static func _canonical_perp_xz(p0: Vector3, p1: Vector3) -> Vector3:
+	if p1.x < p0.x - 1e-5 or (absf(p1.x - p0.x) <= 1e-5 and p1.z < p0.z):
+		return _right_perp_xz(p1, p0)
+	return _right_perp_xz(p0, p1)
+
+
 static func lane_offset(from_id: String, to_id: String, lane_index: int = 0, lane_spacing: float = 0.16) -> float:
 	var dir_sign := 1.0 if from_id < to_id else -1.0
 	if lane_index == 0:
 		return dir_sign * lane_spacing * 0.5
 	var side := 1.0 if (lane_index % 2 == 1) else -1.0
-	var tier := float((lane_index + 1) / 2)
+	var tier := 0.5 + float(lane_index) * 0.5
 	return dir_sign * side * tier * lane_spacing
 
 
@@ -178,7 +180,7 @@ static func sample_arc(
 	lateral_offset: float = 0.0
 ) -> Vector3:
 	var u := 1.0 - t
-	var perp := _right_perp_xz(p0, p1)
+	var perp := _canonical_perp_xz(p0, p1)
 	var mid_y := maxf(p0.y, p1.y) + apex_height
 	var ctrl := Vector3((p0.x + p1.x) * 0.5, mid_y, (p0.z + p1.z) * 0.5) + perp * (lateral_offset * 2.0)
 	return (u * u) * p0 + (2.0 * u * t) * ctrl + (t * t) * p1
@@ -192,7 +194,7 @@ static func sample_cubic_arc(
 	lateral_offset: float = 0.0
 ) -> Vector3:
 	var u := 1.0 - t
-	var perp := _right_perp_xz(p0, p1)
+	var perp := _canonical_perp_xz(p0, p1)
 	var peak_y := maxf(p0.y, p1.y) + apex_height
 	var c0 := p0.lerp(p1, 0.25)
 	c0.y = lerpf(p0.y, peak_y, 0.92)
@@ -212,7 +214,7 @@ static func sample_ground_path(
 	y_clearance: float = 0.04,
 	bridge_lift: float = 0.18
 ) -> Vector3:
-	var perp := _right_perp_xz(p0, p1)
+	var perp := _canonical_perp_xz(p0, p1)
 	var bell := sin(clampf(t, 0.0, 1.0) * PI)
 	var pos := p0.lerp(p1, t) + perp * (lateral_offset * bell)
 	var axial := xz_to_axial(pos.x, pos.z)
@@ -298,3 +300,86 @@ static func pick_hex_from_ray(
 			best_id = cell.id
 
 	return best_id
+
+
+# ============================================================================
+# SHARED WORLD HELPERS (Canonical SSOT for hash, transforms, deme/hex lookup)
+# ============================================================================
+
+static func hex_hash(q: int, r: int, salt: int = 0) -> int:
+	return absi((q * 73856093) ^ (r * 19349663) ^ (salt * 83492791))
+
+
+static func hash_float(seed_val: int, salt: int) -> float:
+	var h := absi((seed_val * 2654435761) ^ (salt * 1597334677)) % 10000
+	return float(h) / 10000.0
+
+
+static func yaw_scale_xform(pos: Vector3, yaw: float, sc: float) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), pos)
+
+
+static func resolve_deme_color(
+	state: EvoTypes.WorldState,
+	deme: EvoTypes.Deme,
+	fallback: Color = Color("#E07A5F")
+) -> Color:
+	if deme.color != "":
+		return Color.from_string(deme.color, fallback)
+	if state.strategies_catalog.has(deme.strategy_id):
+		var strat: EvoTypes.StrategyDef = state.strategies_catalog[deme.strategy_id]
+		return Color.from_string(strat.color, fallback)
+	return fallback
+
+
+static func resolve_deme_color_by_id(
+	state: EvoTypes.WorldState,
+	deme_id: String,
+	fallback: Color = Color("#d4a959")
+) -> Color:
+	if deme_id != "" and state.demes.has(deme_id):
+		return resolve_deme_color(state, state.demes[deme_id], fallback)
+	return fallback
+
+
+static func resolve_urban_hexes(state: EvoTypes.WorldState, deme: EvoTypes.Deme) -> Array[String]:
+	var source: Array[String] = deme.urban_hex_ids if not deme.urban_hex_ids.is_empty() else [deme.hex_id]
+	var out: Array[String] = []
+	for hid: String in source:
+		if state.cells.has(hid) and not is_water_cell(state.cells[hid], state.sea_level) and not out.has(hid):
+			out.append(hid)
+	return out
+
+
+static func collect_urban_hex_map(state: EvoTypes.WorldState) -> Dictionary:
+	var result: Dictionary = {}
+	for deme: EvoTypes.Deme in state.demes.values():
+		if deme.population <= 0:
+			continue
+		if deme.urban_hex_ids.is_empty():
+			result[deme.hex_id] = deme
+		else:
+			for hid: String in deme.urban_hex_ids:
+				result[hid] = deme
+	return result
+
+
+static func resolve_cell_owner(state: EvoTypes.WorldState, cell: EvoTypes.HexCell) -> Dictionary:
+	if not cell.deme_ids.is_empty() and state.demes.has(cell.deme_ids[0]):
+		return {"deme": state.demes[cell.deme_ids[0]], "is_urban": true}
+	if cell.owner_deme_id != "" and (cell.land_use == "crops" or cell.land_use == "pasture") and state.demes.has(cell.owner_deme_id):
+		return {"deme": state.demes[cell.owner_deme_id], "is_urban": false}
+	return {"deme": null, "is_urban": false}
+
+
+static func find_living_deme_on_hex(state: EvoTypes.WorldState, hex_id: String) -> String:
+	if state == null or not state.cells.has(hex_id):
+		return ""
+	var cell: EvoTypes.HexCell = state.cells[hex_id]
+	for did in cell.deme_ids:
+		if state.demes.has(did) and (state.demes[did] as EvoTypes.Deme).population > 0:
+			return did
+	for d: EvoTypes.Deme in state.demes.values():
+		if d.population > 0 and (d.hex_id == hex_id or d.urban_hex_ids.has(hex_id)):
+			return d.id
+	return ""
