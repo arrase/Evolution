@@ -1191,7 +1191,7 @@ func _create_arc_entry(
 	var pattern_mode := 3 if is_intention else _pattern_mode_for(ev_type)
 	var flow_speed := _flow_speed_for(ev_type, is_intention)
 	var energy := 1.45 if is_intention else _emission_energy_for(ev_type, ev)
-	var half_w := 0.068 if is_intention else _ribbon_half_width(ev_type, ev)
+	var half_w := 0.100 if is_intention else _ribbon_half_width(ev_type, ev)
 
 	var ribbon_mat := _make_arc_shader_mat(base_col, sec_col, pattern_mode, flow_speed, energy, arc_len)
 	var ribbon_mi := MeshInstance3D.new()
@@ -2137,47 +2137,47 @@ static func _arc_apex_height(ev_type: String, is_intention: bool) -> float:
 	if is_intention:
 		match _arc_band_name(ev_type):
 			"low":
-				return 0.92
+				return 1.14
 			"mid":
-				return 1.52
+				return 1.74
 			_:
-				return 2.02
+				return 2.24
 	match ev_type:
 		"epidemic_spread", "epidemic":
-			return 0.68
-		"trade", "exchange":
-			return 0.74
-		"aid", "cooperate":
-			return 0.82
-		"colonize", "settle", "migration", "migrate", "refugee_flight", "city_split":
 			return 0.90
+		"trade", "exchange":
+			return 0.96
+		"aid", "cooperate":
+			return 1.04
+		"colonize", "settle", "migration", "migrate", "refugee_flight", "city_split":
+			return 1.12
 		"raid", "pillage":
-			return 1.28
-		"raid_repelled", "trade_blocked":
-			return 1.34
-		"ally_support":
-			return 1.38
-		"war", "conquer", "revolt":
-			return 1.46
-		"war_repelled":
 			return 1.50
-		"siege":
+		"raid_repelled", "trade_blocked":
 			return 1.56
+		"ally_support":
+			return 1.60
+		"war", "conquer", "revolt":
+			return 1.68
+		"war_repelled":
+			return 1.72
+		"siege":
+			return 1.78
 		"betrayal", "betray":
-			return 1.64
+			return 1.86
 		"demand_tribute", "tribute", "pay_tribute", "vassal":
-			return 1.92
+			return 2.14
 		"proposal_rejected":
-			return 1.98
+			return 2.20
 		"envoy", "offer_pact", "break_pact":
-			return 2.08
-		"pact", "accept_pact":
-			return 2.18
-		"offer_union", "walled_union", "union", "merge", "absorption":
 			return 2.30
+		"pact", "accept_pact":
+			return 2.40
+		"offer_union", "walled_union", "union", "merge", "absorption":
+			return 2.52
 		"symbiosis", "allopatric_speciation", "cultural_schism":
-			return 2.55
-	return 1.85
+			return 2.77
+	return 2.07
 
 
 static func _pattern_mode_for(ev_type: String) -> int:
@@ -2264,16 +2264,16 @@ static func _emission_energy_for(ev_type: String, ev: Dictionary) -> float:
 static func _ribbon_half_width(ev_type: String, ev: Dictionary) -> float:
 	match ev_type:
 		"war", "conquer", "betrayal", "betray", "walled_union", "symbiosis":
-			return 0.135
+			return 0.195
 		"siege":
-			return 0.095
+			return 0.142
 		"raid", "pillage", "revolt", "pact", "war_repelled", "raid_repelled", "ally_support":
-			return 0.118
+			return 0.172
 		"aid":
-			return 0.125 if (ev.has("is_rescue") and bool(ev["is_rescue"])) else 0.100
+			return 0.182 if (ev.has("is_rescue") and bool(ev["is_rescue"])) else 0.148
 		"epidemic_spread", "epidemic":
-			return 0.145
-	return 0.102
+			return 0.205
+	return 0.148
 
 
 static func _event_beat(ev_type: String) -> int:

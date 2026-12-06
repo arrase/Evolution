@@ -108,6 +108,7 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 	var by_slot: Dictionary = stats["by_slot"]
 	var active_slots := _resolve_active_slots(by_slot)
 	var compact := active_slots.size() > 2
+	add_theme_constant_override("separation", 4 if compact else 6)
 
 	for sl in SLOT_ORDER:
 		var w: Dictionary = _slot_cards[sl]
@@ -119,10 +120,14 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 		var sd: Dictionary = by_slot[sl] if by_slot.has(sl) else (stats["a"] if sl == "A" else stats["b"])
 		var meta := _resolve_slot_meta(state, lang, sl, sd, compact)
 		var col: Color = meta["color"]
-		var col_hex := col.to_html()
-		if str(panel.get_meta("_accent_hex", "")) != col_hex:
-			panel.set_meta("_accent_hex", col_hex)
-			panel.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(8, 3, EvoUiStyle.RADIUS_MD, col))
+		var style_key := "%s:%d" % [col.to_html(), 1 if compact else 0]
+		if str(panel.get_meta("_accent_hex", "")) != style_key:
+			panel.set_meta("_accent_hex", style_key)
+			panel.add_theme_stylebox_override(
+				"panel",
+				EvoUiStyle.make_card_panel(6 if compact else 8, 2 if compact else 3, EvoUiStyle.RADIUS_MD, col)
+			)
+		(w["hbox"] as HBoxContainer).add_theme_constant_override("separation", 4 if compact else 5)
 
 		(w["swatch"] as ColorRect).color = col
 		(w["name_lbl"] as Label).text = str(meta["short_name"])
@@ -148,9 +153,12 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 		else:
 			delta_lbl.visible = false
 
-		(w["villages_lbl"] as Label).text = "· %d" % villages
+		var villages_lbl := w["villages_lbl"] as Label
+		villages_lbl.visible = not compact
+		villages_lbl.text = "· %d" % villages
 
 		var status_dot := w["status_dot"] as ColorRect
+		status_dot.visible = not compact
 		if infected > 0:
 			status_dot.color = EvoUiStyle.get_interaction_color("epidemic")
 		elif starving > 0 or food_pct < 75:
@@ -260,6 +268,7 @@ func _build_slot_pill(slot: String) -> Dictionary:
 
 	return {
 		"panel": panel,
+		"hbox": hb,
 		"swatch": sw,
 		"name_lbl": name_lbl,
 		"pop_lbl": pop_lbl,
@@ -283,15 +292,15 @@ func _build_diplomacy_pulse() -> void:
 
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 9)
-	margin.add_theme_constant_override("margin_right", 9)
+	margin.add_theme_constant_override("margin_left", 7)
+	margin.add_theme_constant_override("margin_right", 7)
 	margin.add_theme_constant_override("margin_top", 3)
 	margin.add_theme_constant_override("margin_bottom", 3)
 	wrap.add_child(margin)
 
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	hb.add_theme_constant_override("separation", 6)
+	hb.add_theme_constant_override("separation", 5)
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(hb)
 
@@ -303,7 +312,7 @@ func _build_diplomacy_pulse() -> void:
 func _add_pulse_counter(parent: HBoxContainer, glyph_name: String, col: Color) -> Label:
 	var pair := HBoxContainer.new()
 	pair.alignment = BoxContainer.ALIGNMENT_CENTER
-	pair.add_theme_constant_override("separation", 3)
+	pair.add_theme_constant_override("separation", 2)
 	pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(pair)
 
@@ -321,7 +330,7 @@ func _add_pulse_counter(parent: HBoxContainer, glyph_name: String, col: Color) -
 
 
 func _build_chart_toggle() -> void:
-	_chart_toggle_btn = EvoUiWidgets.make_icon_button("chart", "", "ghost", 15.0, Vector2(28, 28))
+	_chart_toggle_btn = EvoUiWidgets.make_icon_button("chart", "", "ghost", 15.0, Vector2(26, 28))
 	_chart_toggle_btn.pressed.connect(_on_chart_toggle_pressed)
 	add_child(_chart_toggle_btn)
 

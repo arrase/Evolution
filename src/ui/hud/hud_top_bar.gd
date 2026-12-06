@@ -87,11 +87,11 @@ func setup(stats_strip: EvoHudStatsStrip, lang: String = "es") -> void:
 	offset_top = 10
 	offset_bottom = 56
 	z_index = 20
-	add_theme_stylebox_override("panel", EvoUiStyle.make_glass_panel(10, 6, EvoUiStyle.RADIUS_LG))
+	add_theme_stylebox_override("panel", EvoUiStyle.make_glass_panel(8, 6, EvoUiStyle.RADIUS_LG))
 
 	var root_hb := HBoxContainer.new()
 	root_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	root_hb.add_theme_constant_override("separation", 10)
+	root_hb.add_theme_constant_override("separation", 6)
 	add_child(root_hb)
 
 	_build_left_cluster(root_hb)
@@ -294,11 +294,11 @@ func refresh_strategies(state: EvoTypes.WorldState, lang: String) -> void:
 func _build_left_cluster(parent: HBoxContainer) -> void:
 	var left_hb := HBoxContainer.new()
 	left_hb.alignment = BoxContainer.ALIGNMENT_BEGIN
-	left_hb.add_theme_constant_override("separation", 6)
+	left_hb.add_theme_constant_override("separation", 5)
 	parent.add_child(left_hb)
 
 	preset_option = OptionButton.new()
-	preset_option.custom_minimum_size = Vector2(182, 30)
+	preset_option.custom_minimum_size = Vector2(158, 30)
 	preset_option.fit_to_longest_item = false
 	preset_option.clip_text = true
 	preset_option.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -319,8 +319,8 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 
 	var chip_margin := MarginContainer.new()
 	chip_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chip_margin.add_theme_constant_override("margin_left", 9)
-	chip_margin.add_theme_constant_override("margin_right", 9)
+	chip_margin.add_theme_constant_override("margin_left", 7)
+	chip_margin.add_theme_constant_override("margin_right", 7)
 	chip_margin.add_theme_constant_override("margin_top", 4)
 	chip_margin.add_theme_constant_override("margin_bottom", 4)
 	chip_wrap.add_child(chip_margin)
@@ -333,10 +333,10 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 	_chip_duel_box = HBoxContainer.new()
 	_chip_duel_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_chip_duel_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_chip_duel_box.add_theme_constant_override("separation", 5)
+	_chip_duel_box.add_theme_constant_override("separation", 4)
 	chip_stack.add_child(_chip_duel_box)
 
-	_chip_dot_a = _make_swatch(8, Color("#10B981"))
+	_chip_dot_a = _make_swatch(7, Color("#10B981"))
 	_chip_duel_box.add_child(_chip_dot_a)
 
 	_chip_lbl_a = Label.new()
@@ -352,7 +352,7 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 	_chip_vs_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_chip_duel_box.add_child(_chip_vs_lbl)
 
-	_chip_dot_b = _make_swatch(8, Color("#EF4444"))
+	_chip_dot_b = _make_swatch(7, Color("#EF4444"))
 	_chip_duel_box.add_child(_chip_dot_b)
 
 	_chip_lbl_b = Label.new()
@@ -372,11 +372,11 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 	_chip_four_box.visible = false
 	_chip_four_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_chip_four_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_chip_four_box.add_theme_constant_override("separation", 4)
+	_chip_four_box.add_theme_constant_override("separation", 3)
 	chip_stack.add_child(_chip_four_box)
 
 	for sl in EvoHudStatsStrip.SLOT_ORDER:
-		_chip_four_box.add_child(_make_swatch(6, EvoHudStatsStrip.DEFAULT_SLOT_COLORS[sl] as Color))
+		_chip_four_box.add_child(_make_swatch(5, EvoHudStatsStrip.DEFAULT_SLOT_COLORS[sl] as Color))
 
 	_chip_four_lbl = Label.new()
 	EvoUiStyle.style_label(_chip_four_lbl, "secondary")
@@ -389,18 +389,18 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 func _build_right_cluster(parent: HBoxContainer) -> void:
 	var right_hb := HBoxContainer.new()
 	right_hb.alignment = BoxContainer.ALIGNMENT_END
-	right_hb.add_theme_constant_override("separation", 6)
+	right_hb.add_theme_constant_override("separation", 4)
 	parent.add_child(right_hb)
 
 	# Weather / Season / Sea-Level Pill
 	_weather_pill = PanelContainer.new()
 	_weather_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_weather_pill.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(8, 3, EvoUiStyle.RADIUS_MD))
+	_weather_pill.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(6, 3, EvoUiStyle.RADIUS_MD))
 	right_hb.add_child(_weather_pill)
 
 	var w_hb := HBoxContainer.new()
 	w_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	w_hb.add_theme_constant_override("separation", 5)
+	w_hb.add_theme_constant_override("separation", 4)
 	w_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_weather_pill.add_child(w_hb)
 
@@ -432,7 +432,7 @@ func _build_right_cluster(parent: HBoxContainer) -> void:
 	_thinking_pill = PanelContainer.new()
 	_thinking_pill.visible = false
 	_thinking_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_thinking_pill.add_theme_stylebox_override("panel", EvoUiStyle.make_pill_style(EvoUiStyle.STATUS_WARN, 0.78, 8, 3))
+	_thinking_pill.add_theme_stylebox_override("panel", EvoUiStyle.make_pill_style(EvoUiStyle.STATUS_WARN, 0.78, 6, 3))
 	right_hb.add_child(_thinking_pill)
 
 	_thinking_lbl = Label.new()
@@ -444,12 +444,12 @@ func _build_right_cluster(parent: HBoxContainer) -> void:
 	# Selective Pressure / Mana Pill
 	_pressure_pill = PanelContainer.new()
 	_pressure_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_pressure_pill.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(8, 3, EvoUiStyle.RADIUS_MD))
+	_pressure_pill.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(6, 3, EvoUiStyle.RADIUS_MD))
 	right_hb.add_child(_pressure_pill)
 
 	var p_hb := HBoxContainer.new()
 	p_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	p_hb.add_theme_constant_override("separation", 5)
+	p_hb.add_theme_constant_override("separation", 4)
 	p_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pressure_pill.add_child(p_hb)
 
@@ -466,7 +466,7 @@ func _build_right_cluster(parent: HBoxContainer) -> void:
 	_pressure_bar.max_value = 100.0
 	_pressure_bar.value = 30.0
 	_pressure_bar.show_percentage = false
-	_pressure_bar.custom_minimum_size = Vector2(36, 6)
+	_pressure_bar.custom_minimum_size = Vector2(44, 6)
 	_pressure_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_pressure_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	EvoUiStyle.style_progress_bar(_pressure_bar, EvoUiStyle.ACCENT_BRASS)
@@ -484,7 +484,7 @@ func _build_right_cluster(parent: HBoxContainer) -> void:
 	var div2 := VSeparator.new()
 	right_hb.add_child(div2)
 
-	settings_button = EvoUiWidgets.make_icon_button("gear", "", "ghost", 15.0, Vector2(30, 30))
+	settings_button = EvoUiWidgets.make_icon_button("gear", "", "ghost", 15.0, Vector2(28, 30))
 	settings_button.pressed.connect(func() -> void: settings_toggled.emit())
 	right_hb.add_child(settings_button)
 
@@ -615,8 +615,8 @@ func _add_nav_button(parent: HBoxContainer, glyph_name: String, cb: Callable) ->
 
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 7)
-	margin.add_theme_constant_override("margin_right", 8)
+	margin.add_theme_constant_override("margin_left", 6)
+	margin.add_theme_constant_override("margin_right", 6)
 	margin.add_theme_constant_override("margin_top", 4)
 	margin.add_theme_constant_override("margin_bottom", 4)
 	wrap.add_child(margin)
@@ -624,10 +624,10 @@ func _add_nav_button(parent: HBoxContainer, glyph_name: String, cb: Callable) ->
 	var hb := HBoxContainer.new()
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	hb.add_theme_constant_override("separation", 5)
+	hb.add_theme_constant_override("separation", 4)
 	margin.add_child(hb)
 
-	var glyph := EvoUiWidgets.VectorGlyph.new(glyph_name, EvoUiStyle.TEXT_SECONDARY, 14.0)
+	var glyph := EvoUiWidgets.VectorGlyph.new(glyph_name, EvoUiStyle.TEXT_SECONDARY, 13.0)
 	hb.add_child(glyph)
 
 	var lbl := Label.new()

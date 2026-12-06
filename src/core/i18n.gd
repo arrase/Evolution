@@ -428,7 +428,7 @@ const STRINGS: Dictionary = {
 		"ui.last_outcome": "Último Resultado",
 		"ui.social_memory": "Memoria Social",
 		"ui.pending_proposals": "Propuestas Pendientes",
-		"ui.food_adequacy": "Suficiencia Alimentaria",
+		"ui.food_adequacy": "Alimentación",
 		"ui.salubrity": "Salubridad"
 	},
 	"en": {

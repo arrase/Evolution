@@ -502,7 +502,8 @@ func _create_relation_card(item: Dictionary) -> Control:
 		p.set_status("%s %dt" % [EvoI18n.t(_lang, "badge.casus_belli"), cb_max], Color("#F43F5E"), "conflict", false)
 		pills_flow.add_child(p)
 
-	var reason_txt := rel.last_event if rel.last_event != "" else ("%s ↔ %s" % [da.name, db.name])
+	var last_ev_label := EvoUiStyle.get_event_type_label(rel.last_event, _lang) if rel.last_event != "" else ""
+	var reason_txt := last_ev_label if last_ev_label != "" else ("%s ↔ %s" % [da.name, db.name])
 	var map_btn := Button.new()
 	map_btn.text = EvoI18n.t(_lang, "diplomacy.view_on_map")
 	EvoUiStyle.style_button(map_btn, "secondary")
@@ -563,9 +564,9 @@ func _create_relation_card(item: Dictionary) -> Control:
 	stats_box.add_child(gf_lbl)
 
 	# Row 3: Last event line
-	if rel.last_event != "":
+	if last_ev_label != "":
 		var ev_lbl := Label.new()
-		ev_lbl.text = "%s: %s" % [EvoI18n.t(_lang, "diplomacy.col.last_event"), rel.last_event]
+		ev_lbl.text = "%s: %s" % [EvoI18n.t(_lang, "diplomacy.col.last_event"), last_ev_label]
 		ev_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		EvoUiStyle.style_label(ev_lbl, "secondary")
 		vb.add_child(ev_lbl)

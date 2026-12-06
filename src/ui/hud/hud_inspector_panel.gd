@@ -1527,15 +1527,16 @@ func _refresh_relations(d: EvoTypes.Deme) -> void:
 
 		var last_ev := str(item["last_event"])
 		var last_ev_lbl := card["last_ev_lbl"] as Label
-		last_ev_lbl.visible = last_ev != ""
-		if last_ev != "":
-			last_ev_lbl.text = last_ev
+		var last_ev_text := EvoUiStyle.get_event_type_label(last_ev, _lang) if last_ev != "" else ""
+		last_ev_lbl.visible = last_ev_text != ""
+		if last_ev_text != "":
+			last_ev_lbl.text = last_ev_text
 
 		card["accent"] = accent_col
 		card["from_hex"] = d.hex_id
 		card["to_hex"] = str(item["hex_id"])
 		card["event_type"] = str(item["event_type"])
-		card["reason"] = last_ev
+		card["reason"] = last_ev_text
 
 	# 4. Social Memory Timeline (newest-first with mono T# tags)
 	var mem_source: Array[String] = d.social_memory if not d.social_memory.is_empty() else d.memory

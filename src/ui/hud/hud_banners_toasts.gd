@@ -275,9 +275,9 @@ func _build_chronicle_feed() -> void:
 	_feed_panel.anchor_top = 1.0
 	_feed_panel.anchor_bottom = 1.0
 	_feed_panel.offset_left = 12
-	_feed_panel.offset_right = 348
-	_feed_panel.offset_top = -254
-	_feed_panel.offset_bottom = -12
+	_feed_panel.offset_right = 330
+	_feed_panel.offset_top = -296
+	_feed_panel.offset_bottom = -68
 	_feed_panel.z_index = 18
 	_feed_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_feed_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_glass_panel(10, 6, EvoUiStyle.RADIUS_LG))
@@ -773,14 +773,14 @@ func _update_feed_geometry() -> void:
 	if _feed_panel == null:
 		return
 	_feed_panel.offset_left = 12
-	_feed_panel.offset_right = 348
-	_feed_panel.offset_bottom = -12
+	_feed_panel.offset_right = 330
+	_feed_panel.offset_bottom = -68
 	if _collapsed:
-		_feed_panel.offset_top = -50
+		_feed_panel.offset_top = -106
 	elif _visible_entry_count == 0:
-		_feed_panel.offset_top = -112
+		_feed_panel.offset_top = -172
 	else:
-		_feed_panel.offset_top = -254
+		_feed_panel.offset_top = -296
 
 
 func _update_localized_chrome() -> void:
@@ -798,8 +798,8 @@ func _style_filter_buttons() -> void:
 		btn.text = EvoI18n.t(_lang, "filter.interaction." + f_id)
 		var bg := Color(EvoUiStyle.ACCENT_BRASS, 0.22) if is_active else Color(0.0, 0.0, 0.0, 0.0)
 		var border := EvoUiStyle.ACCENT_BRASS if is_active else EvoUiStyle.BORDER_SUBTLE
-		var norm := EvoUiStyle.make_button_style(bg, border, 1, 5, 2)
-		var hov := EvoUiStyle.make_button_style(Color(EvoUiStyle.ACCENT_BRASS, 0.28) if is_active else EvoUiStyle.BG_ELEVATED, EvoUiStyle.ACCENT_GOLD_BRIGHT if is_active else EvoUiStyle.BORDER_STRONG, 1, 5, 2)
+		var norm := EvoUiStyle.make_button_style(bg, border, 1, 4, 2)
+		var hov := EvoUiStyle.make_button_style(Color(EvoUiStyle.ACCENT_BRASS, 0.28) if is_active else EvoUiStyle.BG_ELEVATED, EvoUiStyle.ACCENT_GOLD_BRIGHT if is_active else EvoUiStyle.BORDER_STRONG, 1, 4, 2)
 		btn.add_theme_stylebox_override("normal", norm)
 		btn.add_theme_stylebox_override("hover", hov)
 		btn.add_theme_stylebox_override("pressed", norm)
