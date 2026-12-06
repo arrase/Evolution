@@ -6,6 +6,9 @@ signal entry_clicked(from_hex: String, to_hex: String, event_type: String, reaso
 
 const FILTER_KEYS: Array[String] = ["all", "conflict", "diplomacy", "economy", "ecology"]
 const PAGE_SIZE: int = 40
+const SEARCH_DEBOUNCE_SEC: float = 0.12
+const SHELL_MIN_SIZE: Vector2 = Vector2(640.0, 420.0)
+const SHELL_MAX_SIZE: Vector2 = Vector2(980.0, 660.0)
 
 static var _italic_font: Font = null
 
@@ -16,15 +19,21 @@ var _settlement_filter_id: String = ""
 var _display_limit: int = PAGE_SIZE
 var _lang: String = "es"
 var _suppress_settlement_signal: bool = false
+var _suppress_search_signal: bool = false
 
 var _shell: PanelContainer
 var _title_label: Label
 var _count_pill: EvoUiWidgets.StatusPill
 var _close_btn: Button
 var _search_edit: LineEdit
+var _search_debounce_timer: Timer
 var _settlement_opt: OptionButton
 var _filter_buttons: Dictionary = {}
 var _cards_vbox: VBoxContainer
+
+
+static func clear_cache() -> void:
+	_italic_font = null
 
 
 static func _get_italic_font() -> Font:
@@ -44,69 +53,27 @@ func _ready() -> void:
 	_build_ui()
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if visible and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		close_modal()
-		get_viewport().set_input_as_handled()
-
-
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and _shell != null:
-		_fit_shell_to_viewport()
-
-
-func _fit_shell_to_viewport() -> void:
-	var vp := get_viewport_rect().size if is_inside_tree() else Vector2(1600.0, 960.0)
-	if vp.x <= 0.0 or vp.y <= 0.0:
-		vp = Vector2(1600.0, 960.0)
-	_shell.custom_minimum_size = Vector2(
-		clampf(vp.x - 48.0, 640.0, 980.0),
-		clampf(vp.y - 48.0, 420.0, 660.0)
-	)
+		EvoUiWidgets.fit_modal_shell(self, _shell, SHELL_MIN_SIZE, SHELL_MAX_SIZE)
 
 
 func _build_ui() -> void:
-	var backdrop := ColorRect.new()
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = EvoUiStyle.BG_BACKDROP
-	backdrop.gui_input.connect(_on_backdrop_input)
-	add_child(backdrop)
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-
-	_shell = PanelContainer.new()
-	_shell.add_theme_stylebox_override("panel", EvoUiStyle.make_modal_panel(16))
-	center.add_child(_shell)
-	_fit_shell_to_viewport()
-
-	var main_vbox := VBoxContainer.new()
-	main_vbox.add_theme_constant_override("separation", 10)
-	_shell.add_child(main_vbox)
-
-	# Header
-	var header_hbox := HBoxContainer.new()
-	header_hbox.add_theme_constant_override("separation", 10)
-	main_vbox.add_child(header_hbox)
-
-	header_hbox.add_child(EvoUiWidgets.VectorGlyph.new("journal", EvoUiStyle.ACCENT_GOLD_BRIGHT, 20.0))
-
-	_title_label = Label.new()
-	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	EvoUiStyle.style_label(_title_label, "display")
-	header_hbox.add_child(_title_label)
+	var parts := EvoUiWidgets.build_modal_shell(self, "journal", SHELL_MIN_SIZE, SHELL_MAX_SIZE, close_modal, 10)
+	_shell = parts["shell"]
+	_title_label = parts["title_label"]
+	_close_btn = parts["close_btn"]
+	var main_vbox: VBoxContainer = parts["root_vbox"]
+	var header_extras: HBoxContainer = parts["header_extras"]
 
 	_count_pill = EvoUiWidgets.StatusPill.new()
-	header_hbox.add_child(_count_pill)
+	header_extras.add_child(_count_pill)
 
-	_close_btn = Button.new()
-	_close_btn.text = "×"
-	_close_btn.custom_minimum_size = Vector2(32, 30)
-	EvoUiStyle.style_button(_close_btn, "ghost")
-	_close_btn.pressed.connect(close_modal)
-	header_hbox.add_child(_close_btn)
+	_search_debounce_timer = Timer.new()
+	_search_debounce_timer.one_shot = true
+	_search_debounce_timer.wait_time = SEARCH_DEBOUNCE_SEC
+	_search_debounce_timer.timeout.connect(_rebuild_entries)
+	add_child(_search_debounce_timer)
 
 	# Search + Settlement + Category Filters Bar
 	var toolbar_panel := PanelContainer.new()
@@ -124,7 +91,6 @@ func _build_ui() -> void:
 	_search_edit = LineEdit.new()
 	_search_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_search_edit.clear_button_enabled = true
-	EvoUiStyle.style_line_edit(_search_edit)
 	_search_edit.text_changed.connect(_on_search_changed)
 	query_row.add_child(_search_edit)
 
@@ -132,7 +98,6 @@ func _build_ui() -> void:
 	_settlement_opt.custom_minimum_size = Vector2(230.0, 0.0)
 	_settlement_opt.clip_text = true
 	_settlement_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	EvoUiStyle.style_option_button(_settlement_opt)
 	_settlement_opt.item_selected.connect(_on_settlement_selected)
 	query_row.add_child(_settlement_opt)
 
@@ -143,11 +108,10 @@ func _build_ui() -> void:
 
 	for f_key in FILTER_KEYS:
 		var btn := Button.new()
-		btn.pressed.connect(_on_filter_pressed.bind(f_key))
+		btn.pressed.connect(set_filter.bind(f_key))
 		filter_flow.add_child(btn)
 		_filter_buttons[f_key] = btn
 
-	# Scrollable Chronicle Feed
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -169,7 +133,7 @@ func open_modal(world_state: EvoTypes.WorldState, lang: String = "es") -> void:
 	_lang = lang
 	_display_limit = PAGE_SIZE
 	visible = true
-	_fit_shell_to_viewport()
+	EvoUiWidgets.fit_modal_shell(self, _shell, SHELL_MIN_SIZE, SHELL_MAX_SIZE)
 	_rebuild_settlement_options()
 	_update_labels()
 	_rebuild_entries()
@@ -184,6 +148,8 @@ func refresh(world_state: EvoTypes.WorldState) -> void:
 
 func set_language(lang: String) -> void:
 	_lang = lang
+	if _title_label == null:
+		return
 	_rebuild_settlement_options()
 	_update_labels()
 	if visible:
@@ -198,10 +164,13 @@ func set_filter(filter_key: String) -> void:
 
 
 func set_search_query(query: String) -> void:
+	_search_debounce_timer.stop()
 	_search_query = query.strip_edges().to_lower()
 	_display_limit = PAGE_SIZE
-	if _search_edit != null and _search_edit.text != query:
+	if _search_edit.text != query:
+		_suppress_search_signal = true
 		_search_edit.text = query
+		_suppress_search_signal = false
 	_rebuild_entries()
 
 
@@ -213,12 +182,11 @@ func set_settlement_filter(deme_id: String) -> void:
 
 
 func close_modal() -> void:
+	_search_debounce_timer.stop()
 	visible = false
 
 
 func _update_labels() -> void:
-	if _title_label == null:
-		return
 	_title_label.text = EvoUiStyle.tr_text(
 		_lang,
 		"Cuaderno del Naturalista — Crónica Evolutiva",
@@ -237,8 +205,6 @@ func _update_filter_buttons() -> void:
 
 
 func _rebuild_settlement_options() -> void:
-	if _settlement_opt == null:
-		return
 	_suppress_settlement_signal = true
 	_settlement_opt.clear()
 	_settlement_opt.add_item(EvoI18n.t(_lang, "chronicle.all_settlements"), 0)
@@ -270,8 +236,6 @@ func _rebuild_settlement_options() -> void:
 
 
 func _sync_settlement_selection() -> void:
-	if _settlement_opt == null:
-		return
 	_suppress_settlement_signal = true
 	for i in range(_settlement_opt.item_count):
 		if str(_settlement_opt.get_item_metadata(i)) == _settlement_filter_id:
@@ -307,8 +271,6 @@ func _matches_entry(entry: EvoTypes.ChronicleEntry, selected_deme_name: String) 
 
 
 func _rebuild_entries() -> void:
-	if _cards_vbox == null:
-		return
 	for child in _cards_vbox.get_children():
 		_cards_vbox.remove_child(child)
 		child.queue_free()
@@ -335,13 +297,7 @@ func _rebuild_entries() -> void:
 	)
 
 	if filtered.is_empty():
-		var empty_lbl := Label.new()
-		empty_lbl.text = EvoI18n.t(_lang, "chronicle.empty")
-		EvoUiStyle.style_label(empty_lbl, "secondary")
-		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		empty_lbl.custom_minimum_size = Vector2(0.0, 96.0)
-		_cards_vbox.add_child(empty_lbl)
+		_cards_vbox.add_child(EvoUiWidgets.make_empty_label(EvoI18n.t(_lang, "chronicle.empty")))
 		return
 
 	var count_to_show := mini(filtered.size(), _display_limit)
@@ -375,7 +331,6 @@ func _create_entry_card(entry: EvoTypes.ChronicleEntry) -> Control:
 	vbox.add_theme_constant_override("separation", 6)
 	card.add_child(vbox)
 
-	# Row 1: Type Pill + Actor -> Target Faction Chips + Coords + View on Map
 	var top_hbox := HBoxContainer.new()
 	top_hbox.add_theme_constant_override("separation", 8)
 	vbox.add_child(top_hbox)
@@ -413,7 +368,6 @@ func _create_entry_card(entry: EvoTypes.ChronicleEntry) -> Control:
 	jump_btn.pressed.connect(_on_jump_pressed.bind(entry.hex_id, entry.target_hex_id, entry.deme_id, entry.event_type, jump_reason))
 	top_hbox.add_child(jump_btn)
 
-	# Row 2: Title
 	var title_lbl := Label.new()
 	title_lbl.text = entry.title
 	title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -421,7 +375,6 @@ func _create_entry_card(entry: EvoTypes.ChronicleEntry) -> Control:
 	title_lbl.add_theme_font_override("font", EvoUiStyle.get_ui_semibold_font())
 	vbox.add_child(title_lbl)
 
-	# Row 3: Causal explanation
 	if entry.causal_explanation != "":
 		var desc_lbl := Label.new()
 		desc_lbl.text = entry.causal_explanation
@@ -429,7 +382,6 @@ func _create_entry_card(entry: EvoTypes.ChronicleEntry) -> Control:
 		EvoUiStyle.style_label(desc_lbl, "secondary")
 		vbox.add_child(desc_lbl)
 
-	# Row 4: Italic AI-thought / envoy quote callout
 	if entry.reason != "" and entry.reason != entry.causal_explanation:
 		var quote_panel := PanelContainer.new()
 		quote_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_quote_panel())
@@ -455,11 +407,7 @@ func _make_faction_chip(entity_name: String, col: Color) -> PanelContainer:
 	hb.add_theme_constant_override("separation", 5)
 	pill.add_child(hb)
 
-	var dot := ColorRect.new()
-	dot.custom_minimum_size = Vector2(7.0, 7.0)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	dot.color = col
-	hb.add_child(dot)
+	hb.add_child(EvoUiWidgets.make_swatch(Vector2(7.0, 7.0), col))
 
 	var lbl := Label.new()
 	lbl.text = entity_name
@@ -482,14 +430,15 @@ func _resolve_entity_color(deme_id: String, lineage_id: String) -> Color:
 	return EvoUiStyle.ACCENT_BRASS
 
 
-func _on_filter_pressed(filter_key: String) -> void:
-	set_filter(filter_key)
-
-
 func _on_search_changed(new_text: String) -> void:
+	if _suppress_search_signal:
+		return
 	_search_query = new_text.strip_edges().to_lower()
 	_display_limit = PAGE_SIZE
-	_rebuild_entries()
+	if is_inside_tree():
+		_search_debounce_timer.start()
+	else:
+		_rebuild_entries()
 
 
 func _on_settlement_selected(index: int) -> void:
@@ -509,8 +458,3 @@ func _on_jump_pressed(from_hex: String, to_hex: String, deme_id: String, event_t
 	jump_to_hex_requested.emit(from_hex, deme_id)
 	entry_clicked.emit(from_hex, to_hex, event_type, reason)
 	close_modal()
-
-
-func _on_backdrop_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		close_modal()

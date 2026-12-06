@@ -16,6 +16,7 @@ const METRIC_IDS: Array[String] = [
 var _lang: String = "es"
 var _last_state: EvoTypes.WorldState = null
 var _active_metric: String = "population"
+var _last_compact: int = -1
 
 var _slot_cards: Dictionary = {} # slot -> Dictionary of widgets
 var _pulse_btn: Button
@@ -28,6 +29,12 @@ var _chart_drawer: PanelContainer
 var _metric_buttons: Dictionary = {} # metric_id -> Button
 var _spark_chart: EvoUiWidgets.SparkChart
 var _chart_close_btn: Button
+
+
+func _exit_tree() -> void:
+	if _chart_drawer != null and _chart_drawer.get_parent() == null:
+		_chart_drawer.free()
+		_chart_drawer = null
 
 
 func setup(lang: String = "es") -> void:
@@ -56,28 +63,24 @@ func get_chart_drawer() -> PanelContainer:
 
 func set_language(lang: String) -> void:
 	_lang = lang
-	if _chart_toggle_btn != null:
-		_chart_toggle_btn.tooltip_text = EvoUiStyle.tr_text(
-			_lang,
-			"Gráficas históricas de tendencias",
-			"Historical trend charts"
-		)
+	if _slot_cards.is_empty():
+		return
+	_chart_toggle_btn.tooltip_text = EvoUiStyle.tr_text(_lang, "Gráficas históricas de tendencias", "Historical trend charts")
 	for m_id in METRIC_IDS:
-		if _metric_buttons.has(m_id):
-			var btn := _metric_buttons[m_id] as Button
-			btn.text = _metric_label(_lang, m_id)
-			EvoUiStyle.style_button(btn, "active" if _active_metric == m_id else "ghost")
+		var btn := _metric_buttons[m_id] as Button
+		btn.text = _metric_label(_lang, m_id)
+		EvoUiStyle.style_button(btn, "active" if _active_metric == m_id else "ghost")
 	if _last_state != null:
 		refresh(_last_state, _lang)
 
 
 func set_chart_open(open: bool) -> void:
-	if _chart_drawer == null or _chart_drawer.visible == open:
+	if _chart_drawer.visible == open:
 		return
 	_chart_drawer.visible = open
 	EvoUiWidgets.set_icon_button_variant(_chart_toggle_btn, "active" if open else "ghost")
 	if open and _last_state != null:
-		_refresh_chart(_last_state)
+		_refresh_chart(_last_state, EvoTypes.compute_world_stats(_last_state))
 
 
 func is_chart_open() -> bool:
@@ -102,65 +105,79 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 	var by_slot: Dictionary = stats["by_slot"]
 	var active_slots := _resolve_active_slots(by_slot)
 	var compact := active_slots.size() > 2
-	add_theme_constant_override("separation", 4 if compact else 6)
+	var compact_flag := 1 if compact else 0
+	var compact_changed := (_last_compact != compact_flag)
+	if compact_changed:
+		_last_compact = compact_flag
+		add_theme_constant_override("separation", 4 if compact else 6)
 
 	for sl in SLOT_ORDER:
 		var w: Dictionary = _slot_cards[sl]
 		var panel := w["panel"] as PanelContainer
 		var show_sl := by_slot.has(sl) or (not compact and (sl == "A" or sl == "B"))
-		panel.visible = show_sl
+		if panel.visible != show_sl:
+			panel.visible = show_sl
 		if not show_sl:
 			continue
 		var sd: Dictionary = by_slot[sl] if by_slot.has(sl) else (stats["a"] if sl == "A" else stats["b"])
 		var meta := _resolve_slot_meta(state, lang, sl, sd, compact)
 		var col: Color = meta["color"]
-		var style_key := "%s:%d" % [col.to_html(), 1 if compact else 0]
-		if str(panel.get_meta("_accent_hex", "")) != style_key:
-			panel.set_meta("_accent_hex", style_key)
-			panel.add_theme_stylebox_override(
-				"panel",
-				EvoUiStyle.make_card_panel(6 if compact else 8, 2 if compact else 3, EvoUiStyle.RADIUS_MD, col)
-			)
-		(w["hbox"] as HBoxContainer).add_theme_constant_override("separation", 4 if compact else 5)
+		var style_key := "%s:%d" % [col.to_html(), compact_flag]
+		if str(w["style_key"]) != style_key:
+			w["style_key"] = style_key
+			panel.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(6 if compact else 8, 2 if compact else 3, EvoUiStyle.RADIUS_MD, col))
+		if compact_changed:
+			(w["hbox"] as HBoxContainer).add_theme_constant_override("separation", 4 if compact else 5)
 
 		(w["swatch"] as ColorRect).color = col
-		(w["name_lbl"] as Label).text = str(meta["short_name"])
+		var short_nm := str(meta["short_name"])
+		if (w["name_lbl"] as Label).text != short_nm:
+			(w["name_lbl"] as Label).text = short_nm
 
 		var pop := int(sd["population"])
 		var delta := int(sd["pop_delta"])
 		var villages := int(sd["villages"])
-		var food_pct := int(round(float(sd["food_ratio"]) * 100.0))
+		var food_ratio := float(sd["food_ratio"])
+		var food_pct := int(round(food_ratio * 100.0))
 		var sal_pct := int(round(float(sd["salubrity_avg"]) * 100.0))
 		var infected := int(sd["infected"])
 		var starving := int(sd["starving"])
 		var rural := int(sd["rural_hexes"])
 
-		(w["pop_lbl"] as Label).text = str(pop)
+		var pop_txt := str(pop)
+		if (w["pop_lbl"] as Label).text != pop_txt:
+			(w["pop_lbl"] as Label).text = pop_txt
+
 		var delta_lbl := w["delta_lbl"] as Label
 		if delta != 0:
-			delta_lbl.visible = true
-			delta_lbl.text = "%+d" % delta
-			delta_lbl.add_theme_color_override(
-				"font_color",
-				EvoUiStyle.STATUS_OK if delta > 0 else EvoUiStyle.STATUS_DANGER
-			)
-		else:
+			if not delta_lbl.visible:
+				delta_lbl.visible = true
+			var d_txt := "%+d" % delta
+			if delta_lbl.text != d_txt:
+				delta_lbl.text = d_txt
+			var d_sign := 1 if delta > 0 else -1
+			if int(w["delta_sign"]) != d_sign:
+				w["delta_sign"] = d_sign
+				delta_lbl.add_theme_color_override("font_color", EvoUiStyle.STATUS_OK if delta > 0 else EvoUiStyle.STATUS_DANGER)
+		elif delta_lbl.visible:
 			delta_lbl.visible = false
 
 		var villages_lbl := w["villages_lbl"] as Label
-		villages_lbl.visible = not compact
-		villages_lbl.text = "· %d" % villages
+		if villages_lbl.visible != (not compact):
+			villages_lbl.visible = not compact
+		var v_txt := "· %d" % villages
+		if villages_lbl.text != v_txt:
+			villages_lbl.text = v_txt
 
 		var status_dot := w["status_dot"] as ColorRect
-		status_dot.visible = not compact
+		if status_dot.visible != (not compact):
+			status_dot.visible = not compact
 		if infected > 0:
 			status_dot.color = EvoUiStyle.get_interaction_color("epidemic")
-		elif starving > 0 or food_pct < 75:
+		elif starving > 0:
 			status_dot.color = EvoUiStyle.STATUS_DANGER
-		elif food_pct < 98:
-			status_dot.color = EvoUiStyle.STATUS_WARN
 		else:
-			status_dot.color = EvoUiStyle.STATUS_OK
+			status_dot.color = EvoHudInspectorFormatters.food_ratio_color(food_ratio)
 
 		var tip_lines: Array[String] = [
 			"%s (%s)" % [str(meta["full_name"]), sl],
@@ -187,9 +204,15 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 	var pacts := int(stats["pacts"])
 	var conflicts := int(stats["wars"]) + int(stats["vendettas"])
 	var vassals := _count_vassals(state)
-	_pacts_lbl.text = str(pacts)
-	_conflicts_lbl.text = str(conflicts)
-	_vassals_lbl.text = str(vassals)
+	var pacts_s := str(pacts)
+	var conf_s := str(conflicts)
+	var vass_s := str(vassals)
+	if _pacts_lbl.text != pacts_s:
+		_pacts_lbl.text = pacts_s
+	if _conflicts_lbl.text != conf_s:
+		_conflicts_lbl.text = conf_s
+	if _vassals_lbl.text != vass_s:
+		_vassals_lbl.text = vass_s
 	_pulse_btn.tooltip_text = "%s\n%s: %d · %s: %d · %s: %d" % [
 		EvoI18n.t(lang, "diplomacy.title"),
 		EvoI18n.t(lang, "diplomacy.col.pacts"),
@@ -200,8 +223,8 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 		vassals
 	]
 
-	if _chart_drawer != null and _chart_drawer.visible:
-		_refresh_chart(state)
+	if _chart_drawer.visible:
+		_refresh_chart(state, stats)
 
 
 func _build_slot_pill(slot: String) -> Dictionary:
@@ -218,11 +241,7 @@ func _build_slot_pill(slot: String) -> Dictionary:
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(hb)
 
-	var sw := ColorRect.new()
-	sw.custom_minimum_size = Vector2(7, 7)
-	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sw.color = default_col
-	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sw := EvoUiWidgets.make_swatch(Vector2(7, 7), default_col)
 	hb.add_child(sw)
 
 	var name_lbl := Label.new()
@@ -253,11 +272,7 @@ func _build_slot_pill(slot: String) -> Dictionary:
 	villages_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(villages_lbl)
 
-	var status_dot := ColorRect.new()
-	status_dot.custom_minimum_size = Vector2(6, 6)
-	status_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	status_dot.color = EvoUiStyle.STATUS_OK
-	status_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var status_dot := EvoUiWidgets.make_swatch(Vector2(6, 6), EvoUiStyle.STATUS_OK)
 	hb.add_child(status_dot)
 
 	return {
@@ -268,36 +283,18 @@ func _build_slot_pill(slot: String) -> Dictionary:
 		"pop_lbl": pop_lbl,
 		"delta_lbl": delta_lbl,
 		"villages_lbl": villages_lbl,
-		"status_dot": status_dot
+		"status_dot": status_dot,
+		"style_key": "",
+		"delta_sign": 0
 	}
 
 
 func _build_diplomacy_pulse() -> void:
-	var wrap := PanelContainer.new()
-	wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	add_child(wrap)
-
-	_pulse_btn = Button.new()
-	_pulse_btn.custom_minimum_size = Vector2(0, 28)
-	EvoUiStyle.style_button(_pulse_btn, "secondary")
-	_pulse_btn.pressed.connect(func() -> void: diplomacy_requested.emit())
-	wrap.add_child(_pulse_btn)
-
-	var margin := MarginContainer.new()
-	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 7)
-	margin.add_theme_constant_override("margin_right", 7)
-	margin.add_theme_constant_override("margin_top", 3)
-	margin.add_theme_constant_override("margin_bottom", 3)
-	wrap.add_child(margin)
-
-	var hb := HBoxContainer.new()
-	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	hb.add_theme_constant_override("separation", 5)
-	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_child(hb)
-
+	var chip := EvoUiWidgets.make_chip_button("secondary", 28.0, 7, 3, 5)
+	add_child(chip["wrap"])
+	_pulse_btn = chip["btn"]
+	_pulse_btn.pressed.connect(diplomacy_requested.emit)
+	var hb: HBoxContainer = chip["hbox"]
 	_pacts_lbl = _add_pulse_counter(hb, "diplomacy", EvoUiStyle.get_interaction_color("pact"))
 	_conflicts_lbl = _add_pulse_counter(hb, "conflict", EvoUiStyle.get_interaction_color("war"))
 	_vassals_lbl = _add_pulse_counter(hb, "crown", EvoUiStyle.get_interaction_color("vassal"))
@@ -310,8 +307,7 @@ func _add_pulse_counter(parent: HBoxContainer, glyph_name: String, col: Color) -
 	pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(pair)
 
-	var glyph := EvoUiWidgets.VectorGlyph.new(glyph_name, col, 12.0)
-	pair.add_child(glyph)
+	pair.add_child(EvoUiWidgets.VectorGlyph.new(glyph_name, col, 12.0))
 
 	var lbl := Label.new()
 	lbl.text = "0"
@@ -386,11 +382,10 @@ func _on_metric_selected(metric_id: String) -> void:
 	for m_id in METRIC_IDS:
 		EvoUiStyle.style_button(_metric_buttons[m_id] as Button, "active" if m_id == _active_metric else "ghost")
 	if _last_state != null:
-		_refresh_chart(_last_state)
+		_refresh_chart(_last_state, EvoTypes.compute_world_stats(_last_state))
 
 
-func _refresh_chart(state: EvoTypes.WorldState) -> void:
-	var current_stats := EvoTypes.compute_world_stats(state)
+func _refresh_chart(state: EvoTypes.WorldState, current_stats: Dictionary) -> void:
 	var history: Array[Dictionary] = []
 	if state.stats_history.is_empty():
 		history.append(current_stats)
@@ -409,21 +404,9 @@ func _refresh_chart(state: EvoTypes.WorldState) -> void:
 			pacts_vals.append(float(snap["pacts"]))
 			conflicts_vals.append(float(int(snap["wars"]) + int(snap["vendettas"])))
 			unions_vals.append(float(snap["unions"]))
-		series.append({
-			"name": EvoI18n.t(_lang, "diplomacy.col.pacts"),
-			"color": EvoUiStyle.get_interaction_color("pact"),
-			"values": pacts_vals
-		})
-		series.append({
-			"name": EvoI18n.t(_lang, "filter.interaction.conflict"),
-			"color": EvoUiStyle.get_interaction_color("war"),
-			"values": conflicts_vals
-		})
-		series.append({
-			"name": EvoUiStyle.tr_text(_lang, "Uniones", "Unions"),
-			"color": EvoUiStyle.get_interaction_color("walled_union"),
-			"values": unions_vals
-		})
+		series.append({"name": EvoI18n.t(_lang, "diplomacy.col.pacts"), "color": EvoUiStyle.get_interaction_color("pact"), "values": pacts_vals})
+		series.append({"name": EvoI18n.t(_lang, "filter.interaction.conflict"), "color": EvoUiStyle.get_interaction_color("war"), "values": conflicts_vals})
+		series.append({"name": EvoUiStyle.tr_text(_lang, "Uniones", "Unions"), "color": EvoUiStyle.get_interaction_color("walled_union"), "values": unions_vals})
 		_spark_chart.set_series(series, x_labels, "", 4.0)
 		return
 
@@ -445,11 +428,7 @@ func _refresh_chart(state: EvoTypes.WorldState) -> void:
 		for snap in history:
 			var sd := _snap_slot_dict(snap, sl)
 			vals.append(float(sd[_active_metric]) * scale if not sd.is_empty() else 0.0)
-		series.append({
-			"name": str(meta["short_name"]),
-			"color": meta["color"] as Color,
-			"values": vals
-		})
+		series.append({"name": str(meta["short_name"]), "color": meta["color"] as Color, "values": vals})
 	_spark_chart.set_series(series, x_labels, suffix, ceiling)
 
 
@@ -458,9 +437,7 @@ static func _resolve_active_slots(by_slot: Dictionary) -> Array[String]:
 	for sl in SLOT_ORDER:
 		if by_slot.has(sl):
 			active.append(sl)
-	if active.is_empty():
-		return ["A", "B"]
-	return active
+	return active if not active.is_empty() else ["A", "B"]
 
 
 static func _snap_slot_dict(snap: Dictionary, slot: String) -> Dictionary:
@@ -477,8 +454,7 @@ static func _snap_slot_dict(snap: Dictionary, slot: String) -> Dictionary:
 
 static func _count_vassals(state: EvoTypes.WorldState) -> int:
 	var count := 0
-	for rel_val in state.relations.values():
-		var rel: EvoTypes.Relation = rel_val
+	for rel: EvoTypes.Relation in state.relations.values():
 		if rel.vassal_turns > 0 and rel.vassal_of != "":
 			count += 1
 	return count

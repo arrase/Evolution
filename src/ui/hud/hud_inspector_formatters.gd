@@ -2,8 +2,40 @@ class_name EvoHudInspectorFormatters
 extends RefCounted
 
 # ==============================================================================
-# Domain Formatters & Data Extractors for the 4-Tab Obsidian Atlas Inspector
+# Domain Formatters & Data Extractors for Inspector & Diplomacy Views
 # ==============================================================================
+
+const SALUBRITY_OUTBREAK_THRESHOLD: float = 0.48
+const SALUBRITY_RESIST_THRESHOLD: float = 0.70
+const FOOD_DANGER_THRESHOLD: float = 0.70
+const FOOD_OK_THRESHOLD: float = 0.95
+
+
+static func salubrity_color(salubrity: float) -> Color:
+	if salubrity < SALUBRITY_OUTBREAK_THRESHOLD:
+		return EvoUiStyle.STATUS_DANGER
+	if salubrity < SALUBRITY_RESIST_THRESHOLD:
+		return EvoUiStyle.STATUS_WARN
+	return EvoUiStyle.STATUS_OK
+
+
+static func food_ratio_color(ratio: float) -> Color:
+	if ratio < FOOD_DANGER_THRESHOLD:
+		return EvoUiStyle.STATUS_DANGER
+	if ratio < FOOD_OK_THRESHOLD:
+		return EvoUiStyle.STATUS_WARN
+	return EvoUiStyle.STATUS_OK
+
+
+static func ethos_bar_colors(axis: String) -> Array[Color]:
+	match axis:
+		"martial":
+			return [EvoUiStyle.STATUS_DANGER, EvoUiStyle.STATUS_INFO]
+		"mercantile":
+			return [EvoUiStyle.STATUS_WARN, EvoUiStyle.TEXT_SECONDARY]
+		"communal":
+			return [EvoUiStyle.get_interaction_color("pact"), Color("#F97316")]
+	return [EvoUiStyle.STATUS_OK, EvoUiStyle.STATUS_DANGER]
 
 
 static func resolve_deme_strategy_info(state: EvoTypes.WorldState, d: EvoTypes.Deme, lang: String) -> Dictionary:
@@ -38,17 +70,13 @@ static func resolve_deme_strategy_icon(state: EvoTypes.WorldState, d: EvoTypes.D
 static func format_salubrity_status(d: EvoTypes.Deme, lang: String) -> Dictionary:
 	var sal_pct := int(round(d.salubrity * 100.0))
 	var badge_text := EvoUiStyle.tr_text(lang, "Sano", "Healthy")
-	var col := EvoUiStyle.STATUS_OK
+	var col := salubrity_color(d.salubrity)
 	if d.infection_turns > 0:
 		badge_text = "%s (%dt)" % [EvoI18n.t(lang, "badge.epidemic"), d.infection_turns]
 		col = EvoUiStyle.STATUS_DANGER
 	elif d.immunity_turns > 0:
 		badge_text = "%s (%dt)" % [EvoI18n.t(lang, "badge.immune"), d.immunity_turns]
 		col = EvoUiStyle.STATUS_INFO
-	elif d.salubrity < 0.40:
-		col = EvoUiStyle.STATUS_DANGER
-	elif d.salubrity < 0.75:
-		col = EvoUiStyle.STATUS_WARN
 	return {
 		"pct": clampf(d.salubrity * 100.0, 0.0, 100.0),
 		"value_text": "%d%%" % sal_pct,
@@ -61,13 +89,12 @@ static func format_salubrity_status(d: EvoTypes.Deme, lang: String) -> Dictionar
 static func format_food_intake_status(d: EvoTypes.Deme) -> Dictionary:
 	var ratio := d.last_food_intake / maxf(1.0, d.last_food_need) if d.last_food_need > 0.0 else 1.0
 	var pct_int := int(round(ratio * 100.0))
-	var col := EvoUiStyle.STATUS_OK if ratio >= 0.95 else (EvoUiStyle.STATUS_WARN if ratio >= 0.70 else EvoUiStyle.STATUS_DANGER)
 	return {
 		"pct": clampf(ratio * 100.0, 0.0, 100.0),
 		"value_text": "%d%%" % pct_int,
 		"subtitle": "%.0f/%.0f" % [d.last_food_intake, d.last_food_need],
 		"right_text": "%d%% (%.0f/%.0f)" % [pct_int, d.last_food_intake, d.last_food_need],
-		"color": col
+		"color": food_ratio_color(ratio)
 	}
 
 
@@ -82,18 +109,6 @@ static func opinion_word(val: float, lang: String) -> String:
 	if val > -0.50:
 		return "Wary" if is_en else "Receloso"
 	return "Hostile" if is_en else "Hostil"
-
-
-static func opinion_color(val: float) -> Color:
-	if val >= 0.55:
-		return EvoUiStyle.get_interaction_color("pact")
-	if val >= 0.25:
-		return EvoUiStyle.STATUS_OK
-	if val > -0.20:
-		return EvoUiStyle.TEXT_SECONDARY
-	if val > -0.50:
-		return EvoUiStyle.STATUS_WARN
-	return EvoUiStyle.STATUS_DANGER
 
 
 static func reputation_color(rep: float) -> Color:
@@ -228,167 +243,42 @@ static func has_pending_proposal(state: EvoTypes.WorldState, d: EvoTypes.Deme) -
 	return false
 
 
+static func relation_salience(rel: EvoTypes.Relation, cb_turns: int, is_besieging: bool = false) -> float:
+	var score := 0.0
+	if is_besieging:
+		score += 10.0
+	if cb_turns > 0:
+		score += 3.2
+	if rel == null:
+		return score
+	score += absf(rel.trust)
+	if rel.feud_turns > 0:
+		score += 5.0
+	if rel.proposal_kind != "":
+		score += 4.5
+	if rel.vassal_turns > 0 and rel.vassal_of != "":
+		score += 4.0
+	if rel.pact_turns > 0:
+		score += 3.5
+	if rel.truce_turns > 0:
+		score += 1.5
+	if rel.trade_count > 0:
+		score += minf(1.2, float(rel.trade_count) * 0.2)
+	return score
+
+
 static func build_deme_relations_lines(world_state: EvoTypes.WorldState, lang: String, d: EvoTypes.Deme) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = []
 	if world_state == null:
 		return lines
 
-	var related_ids: Array[String] = []
-	var seen: Dictionary = {d.id: true}
-
-	for pk_var in world_state.relations.keys():
-		var partner_id := EvoTypes.pair_partner(str(pk_var), d.id)
-		if partner_id != "" and not seen.has(partner_id) and world_state.demes.has(partner_id):
-			if (world_state.demes[partner_id] as EvoTypes.Deme).population > 0:
-				seen[partner_id] = true
-				related_ids.append(partner_id)
-
-	for other_id in world_state.demes.keys():
-		if seen.has(other_id):
-			continue
-		var od: EvoTypes.Deme = world_state.demes[other_id]
-		if od.population > 0 and EvoActionMenu.has_social_contact(d, od, world_state):
-			seen[other_id] = true
-			related_ids.append(other_id)
-
-	for fl in world_state.active_flows:
-		var other_id := fl.to_deme_id if fl.from_deme_id == d.id else (fl.from_deme_id if fl.to_deme_id == d.id else "")
-		if other_id != "" and not seen.has(other_id) and world_state.demes.has(other_id):
-			if (world_state.demes[other_id] as EvoTypes.Deme).population > 0:
-				seen[other_id] = true
-				related_ids.append(other_id)
-
-	for dis in world_state.disused_connections:
-		var fa := str(dis["from_deme_id"])
-		var fb := str(dis["to_deme_id"])
-		var other_id := fb if fa == d.id else (fa if fb == d.id else "")
-		if other_id != "" and not seen.has(other_id) and world_state.demes.has(other_id):
-			if (world_state.demes[other_id] as EvoTypes.Deme).population > 0:
-				seen[other_id] = true
-				related_ids.append(other_id)
-
-	for cb_id in d.casus_belli.keys():
-		var other_id := str(cb_id)
-		if not seen.has(other_id) and world_state.demes.has(other_id) and (world_state.demes[other_id] as EvoTypes.Deme).population > 0:
-			seen[other_id] = true
-			related_ids.append(other_id)
-
-	if d.besieged_by_id != "" and not seen.has(d.besieged_by_id) and world_state.demes.has(d.besieged_by_id):
-		if (world_state.demes[d.besieged_by_id] as EvoTypes.Deme).population > 0:
-			seen[d.besieged_by_id] = true
-			related_ids.append(d.besieged_by_id)
-
+	var related_ids := _collect_related_deme_ids(world_state, d)
 	related_ids.sort_custom(func(a: String, b: String) -> bool:
-		return _relation_salience(world_state, d, a) > _relation_salience(world_state, d, b)
+		return _deme_pair_salience(world_state, d, a) > _deme_pair_salience(world_state, d, b)
 	)
 
 	for other_id in related_ids:
-		var od: EvoTypes.Deme = world_state.demes[other_id]
-		var pk := EvoTypes.make_pair_key(d.id, other_id)
-		var has_rel := world_state.relations.has(pk)
-		var rel: EvoTypes.Relation = world_state.relations[pk] if has_rel else EvoTypes.Relation.new()
-		var my_op := rel.get_opinion_from(d.id) if has_rel else 0.0
-		var their_op := rel.get_opinion_from(other_id) if has_rel else 0.0
-		var my_griev := rel.get_grievance(d.id) if has_rel else 0.0
-		var my_fav := rel.get_favor(d.id) if has_rel else 0.0
-		var their_griev := rel.get_grievance(other_id) if has_rel else 0.0
-		var their_fav := rel.get_favor(other_id) if has_rel else 0.0
-		var cb_turns := int(d.casus_belli[other_id]) if d.casus_belli.has(other_id) else 0
-		var is_besieging := d.under_siege_turns > 0 and d.besieged_by_id == other_id
-		var strat_info := resolve_deme_strategy_info(world_state, od, lang)
-
-		var status_parts: Array[String] = []
-		var danger := false
-		var ev_type := "diplomacy"
-		if is_besieging:
-			status_parts.append("⚔ %s %dt" % [EvoI18n.t(lang, "badge.under_siege"), d.under_siege_turns])
-			danger = true
-			ev_type = "siege"
-		if rel.feud_turns > 0:
-			status_parts.append("⚔ %dt" % rel.feud_turns)
-			danger = true
-			if ev_type == "diplomacy":
-				ev_type = "war"
-		if rel.pact_turns > 0:
-			status_parts.append("🤝 %dt" % rel.pact_turns)
-			if ev_type == "diplomacy":
-				ev_type = "pact"
-		if rel.vassal_of != "" and rel.vassal_turns > 0:
-			var v_lbl := EvoI18n.t(lang, "badge.vassal") if rel.vassal_of == other_id else EvoI18n.t(lang, "badge.overlord")
-			status_parts.append("👑 %s %dt" % [v_lbl, rel.vassal_turns])
-			if ev_type == "diplomacy":
-				ev_type = "vassal"
-		if rel.truce_turns > 0:
-			status_parts.append("🏳 %dt" % rel.truce_turns)
-			if ev_type == "diplomacy":
-				ev_type = "truce"
-		if rel.proposal_kind != "":
-			status_parts.append("✦ %s" % format_proposal_kind(rel.proposal_kind, lang))
-			if ev_type == "diplomacy":
-				ev_type = "demand_tribute" if rel.proposal_kind == "tribute" else ("offer_union" if rel.proposal_kind == "union" else "offer_pact")
-		if cb_turns > 0:
-			status_parts.append("CB %dt" % cb_turns)
-			danger = true
-			if ev_type == "diplomacy":
-				ev_type = "war"
-		if rel.trade_count > 0 and ev_type == "diplomacy":
-			ev_type = "trade"
-		if my_op <= -0.35 or my_griev >= 0.40:
-			danger = true
-
-		var clean_nm := clean_deme_name(od)
-		var status_str := (" · " + " ".join(status_parts)) if not status_parts.is_empty() else ""
-		var text := "%s %s · %+.2f %s%s" % [str(strat_info["icon"]), clean_nm, my_op, opinion_word(my_op, lang), status_str]
-
-		var tip_lines: Array[String] = [
-			"%s (%s) · %s" % [clean_nm, od.hex_id, str(strat_info["name"])],
-			"%s: %+.2f (%s) · %s: %+.2f (%s)" % [
-				EvoI18n.t(lang, "diplomacy.us_to_them"), my_op, opinion_word(my_op, lang),
-				EvoI18n.t(lang, "diplomacy.them_to_us"), their_op, opinion_word(their_op, lang)
-			]
-		]
-		if my_griev > 0.01 or my_fav > 0.01 or rel.trade_count > 0:
-			tip_lines.append("%s: %.0f%% · %s: %.0f%% · %s ×%d" % [
-				EvoI18n.t(lang, "ui.grievance"), my_griev * 100.0,
-				EvoI18n.t(lang, "ui.favor"), my_fav * 100.0,
-				EvoI18n.t(lang, "badge.trades"), rel.trade_count
-			])
-		if rel.last_event != "":
-			tip_lines.append(rel.last_event)
-
-		lines.append({
-			"is_isolated": false,
-			"text": text,
-			"tooltip": "\n".join(tip_lines),
-			"hex_id": od.hex_id,
-			"deme_id": od.id,
-			"name": clean_nm,
-			"color": Color.from_string(od.color, EvoUiStyle.ACCENT_BRASS),
-			"strategy_name": str(strat_info["name"]),
-			"strategy_icon": str(strat_info["icon"]),
-			"strategy_color": strat_info["color"] as Color,
-			"my_opinion": my_op,
-			"their_opinion": their_op,
-			"my_grievance": my_griev,
-			"my_favor": my_fav,
-			"their_grievance": their_griev,
-			"their_favor": their_fav,
-			"pact_turns": rel.pact_turns,
-			"feud_turns": rel.feud_turns,
-			"vassal_of": rel.vassal_of,
-			"vassal_turns": rel.vassal_turns,
-			"truce_turns": rel.truce_turns,
-			"trade_count": rel.trade_count,
-			"proposal_from": rel.proposal_from,
-			"proposal_kind": rel.proposal_kind,
-			"proposal_amount": rel.proposal_amount,
-			"proposal_turns_left": proposal_turns_left(rel, world_state.generation) if rel.proposal_kind != "" else 0,
-			"casus_belli_turns": cb_turns,
-			"is_besieging": is_besieging,
-			"event_type": ev_type,
-			"last_event": rel.last_event,
-			"danger": danger
-		})
+		lines.append(_build_single_relation_line(world_state, lang, d, other_id))
 
 	if lines.is_empty():
 		lines.append({
@@ -406,30 +296,178 @@ static func build_deme_relations_lines(world_state: EvoTypes.WorldState, lang: S
 	return lines
 
 
-static func _relation_salience(state: EvoTypes.WorldState, d: EvoTypes.Deme, other_id: String) -> float:
-	var score := 0.0
-	if d.under_siege_turns > 0 and d.besieged_by_id == other_id:
-		score += 10.0
-	if d.casus_belli.has(other_id):
-		score += 3.2
+static func _collect_related_deme_ids(world_state: EvoTypes.WorldState, d: EvoTypes.Deme) -> Array[String]:
+	var related_ids: Array[String] = []
+	var seen: Dictionary = {d.id: true}
+
+	for pk_var in world_state.relations.keys():
+		_append_living_partner(world_state, seen, related_ids, EvoTypes.pair_partner(str(pk_var), d.id))
+
+	for other_id in world_state.demes.keys():
+		if not seen.has(other_id):
+			var od: EvoTypes.Deme = world_state.demes[other_id]
+			if od.population > 0 and EvoActionMenu.has_social_contact(d, od, world_state):
+				seen[other_id] = true
+				related_ids.append(other_id)
+
+	for fl in world_state.active_flows:
+		var other_id := fl.to_deme_id if fl.from_deme_id == d.id else (fl.from_deme_id if fl.to_deme_id == d.id else "")
+		_append_living_partner(world_state, seen, related_ids, other_id)
+
+	for dis in world_state.disused_connections:
+		var fa := str(dis["from_deme_id"])
+		var fb := str(dis["to_deme_id"])
+		_append_living_partner(world_state, seen, related_ids, fb if fa == d.id else (fa if fb == d.id else ""))
+
+	for cb_id in d.casus_belli.keys():
+		_append_living_partner(world_state, seen, related_ids, str(cb_id))
+
+	_append_living_partner(world_state, seen, related_ids, d.besieged_by_id)
+	return related_ids
+
+
+static func _append_living_partner(
+	world_state: EvoTypes.WorldState,
+	seen: Dictionary,
+	related_ids: Array[String],
+	partner_id: String
+) -> void:
+	if partner_id == "" or seen.has(partner_id) or not world_state.demes.has(partner_id):
+		return
+	if (world_state.demes[partner_id] as EvoTypes.Deme).population > 0:
+		seen[partner_id] = true
+		related_ids.append(partner_id)
+
+
+static func _deme_pair_salience(state: EvoTypes.WorldState, d: EvoTypes.Deme, other_id: String) -> float:
 	var pk := EvoTypes.make_pair_key(d.id, other_id)
-	if not state.relations.has(pk):
-		return score
-	var rel: EvoTypes.Relation = state.relations[pk]
-	score += absf(rel.trust)
-	if rel.proposal_kind != "":
-		score += 5.0
-	if rel.feud_turns > 0:
-		score += 4.0
-	if rel.vassal_turns > 0:
-		score += 3.5
-	if rel.pact_turns > 0:
-		score += 3.0
-	if rel.truce_turns > 0:
-		score += 1.5
-	if rel.trade_count > 0:
-		score += minf(1.2, float(rel.trade_count) * 0.2)
-	return score
+	var rel: EvoTypes.Relation = state.relations[pk] if state.relations.has(pk) else null
+	var cb_turns := int(d.casus_belli[other_id]) if d.casus_belli.has(other_id) else 0
+	var is_besieging := d.under_siege_turns > 0 and d.besieged_by_id == other_id
+	return relation_salience(rel, cb_turns, is_besieging)
+
+
+static func _build_single_relation_line(
+	world_state: EvoTypes.WorldState,
+	lang: String,
+	d: EvoTypes.Deme,
+	other_id: String
+) -> Dictionary:
+	var od: EvoTypes.Deme = world_state.demes[other_id]
+	var pk := EvoTypes.make_pair_key(d.id, other_id)
+	var rel: EvoTypes.Relation = world_state.relations[pk] if world_state.relations.has(pk) else null
+	var has_rel := rel != null
+
+	var my_op := rel.get_opinion_from(d.id) if has_rel else 0.0
+	var their_op := rel.get_opinion_from(other_id) if has_rel else 0.0
+	var my_griev := rel.get_grievance(d.id) if has_rel else 0.0
+	var my_fav := rel.get_favor(d.id) if has_rel else 0.0
+	var their_griev := rel.get_grievance(other_id) if has_rel else 0.0
+	var their_fav := rel.get_favor(other_id) if has_rel else 0.0
+	var pact_turns := rel.pact_turns if has_rel else 0
+	var feud_turns := rel.feud_turns if has_rel else 0
+	var vassal_of := rel.vassal_of if has_rel else ""
+	var vassal_turns := rel.vassal_turns if has_rel else 0
+	var truce_turns := rel.truce_turns if has_rel else 0
+	var trade_count := rel.trade_count if has_rel else 0
+	var proposal_from := rel.proposal_from if has_rel else ""
+	var proposal_kind := rel.proposal_kind if has_rel else ""
+	var proposal_amount := rel.proposal_amount if has_rel else 0.0
+	var last_event := rel.last_event if has_rel else ""
+	var cb_turns := int(d.casus_belli[other_id]) if d.casus_belli.has(other_id) else 0
+	var is_besieging := d.under_siege_turns > 0 and d.besieged_by_id == other_id
+	var strat_info := resolve_deme_strategy_info(world_state, od, lang)
+
+	var status_parts: Array[String] = []
+	var danger := (my_op <= -0.35 or my_griev >= 0.40)
+	var ev_type := "diplomacy"
+	if is_besieging:
+		status_parts.append("⚔ %s %dt" % [EvoI18n.t(lang, "badge.under_siege"), d.under_siege_turns])
+		danger = true
+		ev_type = "siege"
+	if feud_turns > 0:
+		status_parts.append("⚔ %dt" % feud_turns)
+		danger = true
+		if ev_type == "diplomacy":
+			ev_type = "war"
+	if pact_turns > 0:
+		status_parts.append("🤝 %dt" % pact_turns)
+		if ev_type == "diplomacy":
+			ev_type = "pact"
+	if vassal_of != "" and vassal_turns > 0:
+		var v_lbl := EvoI18n.t(lang, "badge.vassal") if vassal_of == other_id else EvoI18n.t(lang, "badge.overlord")
+		status_parts.append("👑 %s %dt" % [v_lbl, vassal_turns])
+		if ev_type == "diplomacy":
+			ev_type = "vassal"
+	if truce_turns > 0:
+		status_parts.append("🏳 %dt" % truce_turns)
+		if ev_type == "diplomacy":
+			ev_type = "truce"
+	if proposal_kind != "":
+		status_parts.append("✦ %s" % format_proposal_kind(proposal_kind, lang))
+		if ev_type == "diplomacy":
+			ev_type = "demand_tribute" if proposal_kind == "tribute" else ("offer_union" if proposal_kind == "union" else "offer_pact")
+	if cb_turns > 0:
+		status_parts.append("CB %dt" % cb_turns)
+		danger = true
+		if ev_type == "diplomacy":
+			ev_type = "war"
+	if trade_count > 0 and ev_type == "diplomacy":
+		ev_type = "trade"
+
+	var clean_nm := clean_deme_name(od)
+	var status_str := (" · " + " ".join(status_parts)) if not status_parts.is_empty() else ""
+	var text := "%s %s · %+.2f %s%s" % [str(strat_info["icon"]), clean_nm, my_op, opinion_word(my_op, lang), status_str]
+
+	var tip_lines: Array[String] = [
+		"%s (%s) · %s" % [clean_nm, od.hex_id, str(strat_info["name"])],
+		"%s: %+.2f (%s) · %s: %+.2f (%s)" % [
+			EvoI18n.t(lang, "diplomacy.us_to_them"), my_op, opinion_word(my_op, lang),
+			EvoI18n.t(lang, "diplomacy.them_to_us"), their_op, opinion_word(their_op, lang)
+		]
+	]
+	if my_griev > 0.01 or my_fav > 0.01 or trade_count > 0:
+		tip_lines.append("%s: %.0f%% · %s: %.0f%% · %s ×%d" % [
+			EvoI18n.t(lang, "ui.grievance"), my_griev * 100.0,
+			EvoI18n.t(lang, "ui.favor"), my_fav * 100.0,
+			EvoI18n.t(lang, "badge.trades"), trade_count
+		])
+	if last_event != "":
+		tip_lines.append(last_event)
+
+	return {
+		"is_isolated": false,
+		"text": text,
+		"tooltip": "\n".join(tip_lines),
+		"hex_id": od.hex_id,
+		"deme_id": od.id,
+		"name": clean_nm,
+		"color": Color.from_string(od.color, EvoUiStyle.ACCENT_BRASS),
+		"strategy_name": str(strat_info["name"]),
+		"strategy_icon": str(strat_info["icon"]),
+		"strategy_color": strat_info["color"] as Color,
+		"my_opinion": my_op,
+		"their_opinion": their_op,
+		"my_grievance": my_griev,
+		"my_favor": my_fav,
+		"their_grievance": their_griev,
+		"their_favor": their_fav,
+		"pact_turns": pact_turns,
+		"feud_turns": feud_turns,
+		"vassal_of": vassal_of,
+		"vassal_turns": vassal_turns,
+		"truce_turns": truce_turns,
+		"trade_count": trade_count,
+		"proposal_from": proposal_from,
+		"proposal_kind": proposal_kind,
+		"proposal_amount": proposal_amount,
+		"proposal_turns_left": proposal_turns_left(rel, world_state.generation) if (has_rel and proposal_kind != "") else 0,
+		"casus_belli_turns": cb_turns,
+		"is_besieging": is_besieging,
+		"event_type": ev_type,
+		"last_event": last_event,
+		"danger": danger
+	}
 
 
 static func collect_rural_hinterland(state: EvoTypes.WorldState, d: EvoTypes.Deme) -> Dictionary:
@@ -473,15 +511,22 @@ static func clean_deme_name(od: EvoTypes.Deme) -> String:
 	return base
 
 
-static func format_deme_with_hex(od: EvoTypes.Deme) -> String:
-	var suffix := "(%s)" % od.hex_id
-	if od.name.ends_with(suffix):
-		return od.name
-	return "%s %s" % [od.name, suffix]
-
-
 static func format_short_deme_label(od: EvoTypes.Deme) -> String:
 	var base := clean_deme_name(od)
 	if base.length() > 22:
 		base = base.substr(0, 21) + "…"
 	return "%s (%s)" % [base, od.hex_id]
+
+
+static func resolve_reason_text(d: EvoTypes.Deme, lang: String) -> String:
+	var is_pending := EvoDecisionModel.has_pending_jobs() and d.last_confidence <= 0.001 and d.last_reason == ""
+	if is_pending:
+		return EvoI18n.t(lang, "ui.deliberating") + "…"
+	if d.last_reason != "":
+		return d.last_reason
+	var chosen_key := str(d.chosen_action["key"])
+	if chosen_key != "none" and d.action_forecasts.has(chosen_key):
+		return str(d.action_forecasts[chosen_key])
+	if d.domestic_forecasts.has(d.domestic_action):
+		return str(d.domestic_forecasts[d.domestic_action])
+	return EvoUiStyle.tr_text(lang, "Evaluación inicial de hábitat.", "Initial habitat evaluation.")
