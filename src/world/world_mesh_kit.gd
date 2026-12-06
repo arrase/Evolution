@@ -1288,3 +1288,127 @@ static func get_orb_mesh() -> ArrayMesh:
 	var mesh := _finish(st)
 	_cache[key] = mesh
 	return mesh
+
+
+static func get_tactical_arrowhead_mesh() -> ArrayMesh:
+	var key := "tactical_arrowhead"
+	if _cache.has(key):
+		return _cache[key]
+
+	# Crisp beveled 3D strategy arrowhead pointing -Z (width ~0.25, length ~0.30, thickness ~0.06).
+	# Bright neutral vertex shading so StandardMaterial3D.albedo_color tints cleanly.
+	var st := _begin()
+	var top_ridge := Color("#ffffff")
+	var top_edge := Color("#eaeaea")
+	var side_top := Color("#d2d2d2")
+	var side_bot := Color("#9c9c9c")
+	var bot_col := Color("#888888")
+
+	var r_top := Vector3(0.0, 0.036, -0.015)
+	var a_t := Vector3(0.0, 0.006, -0.170)
+	var b_t := Vector3(0.125, 0.006, 0.130)
+	var c_t := Vector3(0.0, 0.018, 0.065)
+	var d_t := Vector3(-0.125, 0.006, 0.130)
+
+	var a_b := Vector3(0.0, -0.024, -0.155)
+	var b_b := Vector3(0.115, -0.024, 0.122)
+	var c_b := Vector3(0.0, -0.024, 0.060)
+	var d_b := Vector3(-0.115, -0.024, 0.122)
+
+	# 4 beveled upper crown facets (clockwise viewed from +Y)
+	_tri(st, r_top, a_t, b_t, top_ridge, top_edge, top_edge)
+	_tri(st, r_top, b_t, c_t, top_ridge, top_edge, top_edge.darkened(0.04))
+	_tri(st, r_top, c_t, d_t, top_ridge, top_edge.darkened(0.04), top_edge)
+	_tri(st, r_top, d_t, a_t, top_ridge, top_edge, top_edge)
+
+	# 4 beveled perimeter side skirts
+	_quad(st, a_t, a_b, b_b, b_t, side_top, side_bot, side_bot, side_top)
+	_quad(st, b_t, b_b, c_b, c_t, side_top, side_bot, side_bot, side_top)
+	_quad(st, c_t, c_b, d_b, d_t, side_top, side_bot, side_bot, side_top)
+	_quad(st, d_t, d_b, a_b, a_t, side_top, side_bot, side_bot, side_top)
+
+	# Bottom cap (clockwise viewed from -Y)
+	_tri(st, a_b, d_b, c_b, bot_col, bot_col, bot_col)
+	_tri(st, a_b, c_b, b_b, bot_col, bot_col, bot_col)
+
+	var mesh := _finish(st)
+	_cache[key] = mesh
+	return mesh
+
+
+static func get_envoy_figure_mesh() -> ArrayMesh:
+	var key := "envoy_figure"
+	if _cache.has(key):
+		return _cache[key]
+
+	# Robed diplomatic herald (~0.34u tall, facing -Z) holding brass staff with golden olive crest & scroll.
+	var st := _begin()
+	var robe_bot := Color("#ded8cc")
+	var robe_top := Color("#f7f4ec")
+	var mantle := Color("#ffffff")
+	var gold := Color("#f2c249")
+	var brass := Color("#c79332")
+	var skin := Color("#f0cfb0")
+	var parchment := Color("#fff7dc")
+	var seal := Color("#dc2626")
+
+	# Flowing diplomatic robe, waist sash & shoulder mantle
+	_add_cylinder(st, Vector3.ZERO, 0.056, 0.032, 0.200, 7, robe_bot, robe_top, true)
+	_add_cylinder(st, Vector3(0.0, 0.110, 0.0), 0.046, 0.044, 0.022, 7, brass, gold, false)
+	_add_cylinder(st, Vector3(0.0, 0.168, 0.0), 0.052, 0.030, 0.048, 7, mantle.darkened(0.08), mantle, true)
+
+	# Head & golden diplomat circlet
+	_add_sphere(st, Vector3(0.0, 0.242, 0.0), Vector3(0.033, 0.034, 0.033), 6, 3, skin.darkened(0.10), skin)
+	_add_cylinder(st, Vector3(0.0, 0.252, 0.0), 0.035, 0.035, 0.013, 7, brass, gold, false)
+
+	# Tall brass staff on right (+X) crowned with golden olive/sunburst crest (~0.345u)
+	var staff_x := 0.058
+	var staff_z := -0.016
+	_add_cylinder(st, Vector3(staff_x, 0.0, staff_z), 0.010, 0.008, 0.298, 6, brass.darkened(0.12), brass, true)
+	_add_cylinder(st, Vector3(staff_x, 0.296, staff_z), 0.020, 0.0, 0.048, 4, gold, Color("#fff3b0"), false, true)
+	_add_box(st, Vector3(staff_x - 0.020, 0.312, staff_z), Vector3(0.034, 0.012, 0.010), gold, Basis(Vector3(0, 0, 1), -0.45))
+	_add_box(st, Vector3(staff_x + 0.020, 0.312, staff_z), Vector3(0.034, 0.012, 0.010), gold, Basis(Vector3(0, 0, 1), 0.45))
+
+	# Rolled golden diplomatic scroll held forward-left (-X, -Z)
+	var scroll_rot := Basis(Vector3(0, 0, 1), PI * 0.5) * Basis(Vector3(0, 1, 0), 0.30)
+	_add_cylinder(st, Vector3(-0.020, 0.145, -0.042), 0.016, 0.016, 0.072, 6, parchment.darkened(0.08), parchment, true, true, scroll_rot)
+	_add_sphere(st, Vector3(-0.052, 0.145, -0.056), Vector3(0.012, 0.012, 0.012), 5, 3, seal.darkened(0.10), seal)
+
+	var mesh := _finish(st)
+	_cache[key] = mesh
+	return mesh
+
+
+static func get_standard_bearer_mesh() -> ArrayMesh:
+	var key := "standard_bearer"
+	if _cache.has(key):
+		return _cache[key]
+
+	# Marching warband leader (~0.42u tall, facing -Z) carrying a tall vertical faction war banner.
+	var st := _begin()
+	var tunic := Color("#f5f5f5")
+	var steel := Color("#cfd6de")
+	var shaft := Color("#6e4726")
+	var gold := Color("#f0c451")
+	var banner := Color("#ffffff")
+
+	# Armored soldier body, crested steel helm & forward-left kite shield
+	_add_cylinder(st, Vector3.ZERO, 0.048, 0.032, 0.145, 6, tunic.darkened(0.14), tunic, true)
+	_add_sphere(st, Vector3(0.0, 0.175, 0.0), Vector3(0.036, 0.038, 0.036), 6, 3, steel.darkened(0.12), steel)
+	_add_box(st, Vector3(0.0, 0.214, -0.004), Vector3(0.014, 0.024, 0.062), banner)
+	_add_box(st, Vector3(-0.052, 0.100, -0.036), Vector3(0.018, 0.100, 0.066), tunic, Basis(Vector3(0, 1, 0), 0.35))
+
+	# Tall vertical war standard pole (+X) reaching ~0.425u with golden spear finial
+	var pole_x := 0.054
+	var pole_z := -0.012
+	_add_cylinder(st, Vector3(pole_x, 0.0, pole_z), 0.010, 0.008, 0.388, 6, shaft.darkened(0.12), shaft, true)
+	_add_cylinder(st, Vector3(pole_x, 0.386, pole_z), 0.018, 0.0, 0.042, 4, gold.darkened(0.10), Color("#fff4b8"), false, true)
+	_add_box(st, Vector3(pole_x, 0.365, pole_z + 0.075), Vector3(0.018, 0.014, 0.165), shaft.lightened(0.08))
+
+	# Vertical trailing war banner cloth (bright white so faction albedo tint pops cleanly)
+	_add_box(st, Vector3(pole_x, 0.300, pole_z + 0.052), Vector3(0.014, 0.124, 0.095), banner, Basis(Vector3(0, 1, 0), 0.08))
+	_add_box(st, Vector3(pole_x + 0.008, 0.302, pole_z + 0.128), Vector3(0.012, 0.104, 0.072), banner.darkened(0.05), Basis(Vector3(0, 1, 0), -0.14))
+
+	var mesh := _finish(st)
+	_cache[key] = mesh
+	return mesh
