@@ -170,73 +170,129 @@ static func create_base_strategies_catalog(lang: String = "es") -> Dictionary:
 	return catalog
 
 
-static func compute_strategy_vector(strategy: EvoTypes.StrategyDef, traits_catalog: Dictionary) -> EvoTypes.BiophysicalVector:
+static func _sum_trait_vectors(
+	bio_ids: Array[String],
+	cul_ids: Array[String],
+	traits_catalog: Dictionary
+) -> EvoTypes.BiophysicalVector:
 	var cost: float = 0.0
 	var extract: float = 0.0
 	var eco: float = 0.0
 	var mobility: float = 0.0
 	var cohesion: float = 0.0
 	var threshold: float = 0.0
-	for tid in strategy.biological_trait_ids:
-		if traits_catalog.has(tid):
-			var v := (traits_catalog[tid] as EvoTypes.TraitDef).vector
-			cost += v.metabolic_cost
-			extract += v.extraction_efficiency
-			eco += v.ecological_impact
-			mobility += v.spatial_mobility
-			cohesion += v.social_cohesion
-			threshold += v.transmission_threshold
-	for tid in strategy.cultural_trait_ids:
-		if traits_catalog.has(tid):
-			var v := (traits_catalog[tid] as EvoTypes.TraitDef).vector
-			cost += v.metabolic_cost
-			extract += v.extraction_efficiency
-			eco += v.ecological_impact
-			mobility += v.spatial_mobility
-			cohesion += v.social_cohesion
-			threshold += v.transmission_threshold
+	for ids in [bio_ids, cul_ids]:
+		for tid in ids:
+			if traits_catalog.has(tid):
+				var v := (traits_catalog[tid] as EvoTypes.TraitDef).vector
+				cost += v.metabolic_cost
+				extract += v.extraction_efficiency
+				eco += v.ecological_impact
+				mobility += v.spatial_mobility
+				cohesion += v.social_cohesion
+				threshold += v.transmission_threshold
 	return EvoThermodynamics.clamp_vector(
 		EvoTypes.BiophysicalVector.new(cost, extract, eco, mobility, cohesion, threshold)
 	)
 
 
+static func compute_strategy_vector(strategy: EvoTypes.StrategyDef, traits_catalog: Dictionary) -> EvoTypes.BiophysicalVector:
+	return _sum_trait_vectors(strategy.biological_trait_ids, strategy.cultural_trait_ids, traits_catalog)
+
+
 static func compute_deme_vector(deme: EvoTypes.Deme, traits_catalog: Dictionary) -> EvoTypes.BiophysicalVector:
-	var cost: float = 0.0
-	var extract: float = 0.0
-	var eco: float = 0.0
-	var mobility: float = 0.0
-	var cohesion: float = 0.0
-	var threshold: float = 0.0
-	for tid in deme.biological_trait_ids:
-		if traits_catalog.has(tid):
-			var v := (traits_catalog[tid] as EvoTypes.TraitDef).vector
-			cost += v.metabolic_cost
-			extract += v.extraction_efficiency
-			eco += v.ecological_impact
-			mobility += v.spatial_mobility
-			cohesion += v.social_cohesion
-			threshold += v.transmission_threshold
-	for tid in deme.cultural_trait_ids:
-		if traits_catalog.has(tid):
-			var v := (traits_catalog[tid] as EvoTypes.TraitDef).vector
-			cost += v.metabolic_cost
-			extract += v.extraction_efficiency
-			eco += v.ecological_impact
-			mobility += v.spatial_mobility
-			cohesion += v.social_cohesion
-			threshold += v.transmission_threshold
-	return EvoTypes.BiophysicalVector.new(
-		snappedf(clampf(cost, -1.0, 1.0), 0.0001),
-		snappedf(clampf(extract, -1.0, 1.0), 0.0001),
-		snappedf(clampf(eco, -1.0, 1.0), 0.0001),
-		snappedf(clampf(mobility, -1.0, 1.0), 0.0001),
-		snappedf(clampf(cohesion, -1.0, 1.0), 0.0001),
-		snappedf(clampf(threshold, 0.0, 1.0), 0.0001)
+	return _sum_trait_vectors(deme.biological_trait_ids, deme.cultural_trait_ids, traits_catalog)
+
+
+static func get_deme_vector(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> EvoTypes.BiophysicalVector:
+	var h: int = (
+		deme.biological_trait_ids.hash()
+		^ (deme.cultural_trait_ids.hash() * 31)
+		^ (state.traits_catalog.size() * 131)
+		^ (state.traits_catalog_version * 1009)
 	)
+	if deme._cached_vector == null or deme._cached_vector_hash != h:
+		deme._cached_vector = compute_deme_vector(deme, state.traits_catalog)
+		deme._cached_vector_hash = h
+	return deme._cached_vector
 
 
-static func deme_has_trait(deme: EvoTypes.Deme, trait_id: String) -> bool:
-	return deme.biological_trait_ids.has(trait_id) or deme.cultural_trait_ids.has(trait_id)
+static func has_cultural_capacity_ids(bio_ids: Array[String], traits_catalog: Dictionary) -> bool:
+	for tid in bio_ids:
+		if traits_catalog.has(tid) and (traits_catalog[tid] as EvoTypes.TraitDef).enables_cultural_transmission:
+			return true
+	return false
+
+
+static func deme_has_cultural_capacity(deme: EvoTypes.Deme, traits_catalog: Dictionary) -> bool:
+	return has_cultural_capacity_ids(deme.biological_trait_ids, traits_catalog)
+
+
+static func are_traits_mutually_exclusive(trait_a_id: String, trait_b_id: String, traits_catalog: Dictionary) -> bool:
+	if trait_a_id == trait_b_id:
+		return false
+	if traits_catalog.has(trait_a_id) and (traits_catalog[trait_a_id] as EvoTypes.TraitDef).mutually_exclusive_with.has(trait_b_id):
+		return true
+	if traits_catalog.has(trait_b_id) and (traits_catalog[trait_b_id] as EvoTypes.TraitDef).mutually_exclusive_with.has(trait_a_id):
+		return true
+	return false
+
+
+static func sanitize_strategy_traits(
+	bio_ids: Array[String],
+	cul_ids: Array[String],
+	traits_catalog: Dictionary,
+	toggled_trait_id: String = ""
+) -> Dictionary:
+	var next_bio: Array[String] = []
+	for tid in bio_ids:
+		if not next_bio.has(tid) and (toggled_trait_id == "" or tid == toggled_trait_id or not are_traits_mutually_exclusive(toggled_trait_id, tid, traits_catalog)):
+			next_bio.append(tid)
+
+	var next_cul: Array[String] = []
+	for tid in cul_ids:
+		if not next_cul.has(tid) and (toggled_trait_id == "" or tid == toggled_trait_id or not are_traits_mutually_exclusive(toggled_trait_id, tid, traits_catalog)):
+			next_cul.append(tid)
+
+	if not next_cul.is_empty() and not has_cultural_capacity_ids(next_bio, traits_catalog):
+		var toggled_is_cultural := toggled_trait_id != "" and next_cul.has(toggled_trait_id)
+		if toggled_is_cultural:
+			var enabler_id := ""
+			for preferred in ["bio-social-instinct", "bio-encephalization"]:
+				if traits_catalog.has(preferred) and (traits_catalog[preferred] as EvoTypes.TraitDef).enables_cultural_transmission:
+					enabler_id = preferred
+					break
+			if enabler_id == "":
+				for tid in traits_catalog.keys():
+					var tr: EvoTypes.TraitDef = traits_catalog[tid]
+					if tr.category == "biological" and tr.enables_cultural_transmission:
+						enabler_id = tr.id
+						break
+			if enabler_id != "":
+				next_bio.append(enabler_id)
+			else:
+				next_cul.clear()
+		else:
+			next_cul.clear()
+
+	return {
+		"biological_trait_ids": next_bio,
+		"cultural_trait_ids": next_cul
+	}
+
+
+static func sync_lineage_traits(state: EvoTypes.WorldState, deme: EvoTypes.Deme) -> void:
+	if not state.lineage_tree.has(deme.lineage_id):
+		return
+	var lin: EvoTypes.LineageNode = state.lineage_tree[deme.lineage_id]
+	lin.biological_trait_ids = deme.biological_trait_ids.duplicate()
+	lin.cultural_trait_ids = deme.cultural_trait_ids.duplicate()
+	for tid in deme.biological_trait_ids:
+		if not lin.acquired_trait_ids.has(tid):
+			lin.acquired_trait_ids.append(tid)
+	for tid in deme.cultural_trait_ids:
+		if not lin.acquired_trait_ids.has(tid):
+			lin.acquired_trait_ids.append(tid)
 
 
 static func apply_strategy_to_deme(
@@ -251,7 +307,7 @@ static func apply_strategy_to_deme(
 	deme.color = strategy.color
 	deme.ethos = strategy.initial_ethos.duplicate()
 	deme.biological_trait_ids = strategy.biological_trait_ids.duplicate()
-	if deme_has_cultural_capacity(deme, state.traits_catalog):
+	if has_cultural_capacity_ids(deme.biological_trait_ids, state.traits_catalog):
 		deme.cultural_trait_ids = strategy.cultural_trait_ids.duplicate()
 	else:
 		deme.cultural_trait_ids = []
@@ -260,22 +316,8 @@ static func apply_strategy_to_deme(
 		var lin: EvoTypes.LineageNode = state.lineage_tree[deme.lineage_id]
 		lin.strategy_id = strategy.id
 		lin.color = strategy.color
-		lin.biological_trait_ids = deme.biological_trait_ids.duplicate()
-		lin.cultural_trait_ids = deme.cultural_trait_ids.duplicate()
-		var acq: Array[String] = deme.biological_trait_ids.duplicate()
-		for cid in deme.cultural_trait_ids:
-			if not acq.has(cid):
-				acq.append(cid)
-		lin.acquired_trait_ids = acq
-
-
-static func deme_has_cultural_capacity(deme: EvoTypes.Deme, traits_catalog: Dictionary) -> bool:
-	for tid in deme.biological_trait_ids:
-		if traits_catalog.has(tid):
-			var t: EvoTypes.TraitDef = traits_catalog[tid]
-			if t.enables_cultural_transmission:
-				return true
-	return false
+		lin.acquired_trait_ids = []
+	sync_lineage_traits(state, deme)
 
 
 static func inject_trait_into_deme(
@@ -289,54 +331,35 @@ static func inject_trait_into_deme(
 	var deme: EvoTypes.Deme = state.demes[deme_id]
 	var trait_def: EvoTypes.TraitDef = state.traits_catalog[trait_id]
 
-	var excluded: Dictionary = {}
-	for ex_id in trait_def.mutually_exclusive_with:
-		excluded[ex_id] = true
-	for other_id in state.traits_catalog.keys():
-		var other_trait: EvoTypes.TraitDef = state.traits_catalog[other_id]
-		if other_trait.mutually_exclusive_with.has(trait_id):
-			excluded[other_trait.id] = true
-
 	var next_bio: Array[String] = []
 	for tid in deme.biological_trait_ids:
-		if not excluded.has(tid):
+		if not are_traits_mutually_exclusive(trait_id, tid, state.traits_catalog):
 			next_bio.append(tid)
 
 	var next_cul: Array[String] = []
 	for tid in deme.cultural_trait_ids:
-		if not excluded.has(tid):
+		if not are_traits_mutually_exclusive(trait_id, tid, state.traits_catalog):
 			next_cul.append(tid)
 
 	if trait_def.category == "biological":
 		if not next_bio.has(trait_id):
 			next_bio.append(trait_id)
 		deme.biological_trait_ids = next_bio
-		deme.cultural_trait_ids = next_cul
-		if not deme_has_cultural_capacity(deme, state.traits_catalog):
-			deme.cultural_trait_ids = []
+		deme.cultural_trait_ids = next_cul if has_cultural_capacity_ids(next_bio, state.traits_catalog) else []
 	else:
-		var temp_deme := deme.duplicate_deme()
-		temp_deme.biological_trait_ids = next_bio
-		if not deme_has_cultural_capacity(temp_deme, state.traits_catalog):
+		if not has_cultural_capacity_ids(next_bio, state.traits_catalog):
 			return false
 		if not next_cul.has(trait_id):
 			next_cul.append(trait_id)
 		deme.biological_trait_ids = next_bio
 		deme.cultural_trait_ids = next_cul
 
-	if state.lineage_tree.has(deme.lineage_id):
-		var lin: EvoTypes.LineageNode = state.lineage_tree[deme.lineage_id]
-		lin.biological_trait_ids = deme.biological_trait_ids.duplicate()
-		lin.cultural_trait_ids = deme.cultural_trait_ids.duplicate()
-		for tid in deme.biological_trait_ids:
-			if not lin.acquired_trait_ids.has(tid):
-				lin.acquired_trait_ids.append(tid)
-		for tid in deme.cultural_trait_ids:
-			if not lin.acquired_trait_ids.has(tid):
-				lin.acquired_trait_ids.append(tid)
+	sync_lineage_traits(state, deme)
 	return true
 
 
+# Wave-2 compatibility shim for untouched main.gd & test_cognitive_ollama.gd / test_ui_and_world.gd.
+# Remove once callers switch to EvoTurnEngine.start_world() / EvoPresets.create_preset_world().
 static func create_preset_world(
 	preset_id: String,
 	lang: String = "es",

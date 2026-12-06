@@ -1,6 +1,12 @@
 class_name EvoRuralHinterland
 extends RefCounted
 
+## Rural hinterland quota enforcement, claiming, and single canonical yield calculation.
+
+
+static func default_land_use(biome: String) -> String:
+	return "pasture" if biome in ["arid_steppe", "tundra"] else "crops"
+
 
 static func get_max_rural_quota(tier: int) -> int:
 	return 0 if tier < 2 else (1 if tier == 2 else (2 if tier == 3 else 4))
@@ -9,11 +15,9 @@ static func get_max_rural_quota(tier: int) -> int:
 static func deme_rural_quota(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> int:
 	var any_habitable := false
 	for hid in deme.urban_hex_ids:
-		if state.cells.has(hid):
-			var c: EvoTypes.HexCell = state.cells[hid]
-			if c.biome not in ["ocean", "high_mountain"] and c.altitude <= 0.85:
-				any_habitable = true
-				break
+		if state.cells.has(hid) and EvoSpatial.is_passable(state.cells[hid]):
+			any_habitable = true
+			break
 	if not any_habitable:
 		return 0
 	return get_max_rural_quota(deme.get_village_tier()) + maxi(0, deme.urban_hex_ids.size() - 1)
@@ -42,7 +46,7 @@ static func enforce_rural_hinterland_quotas(state: EvoTypes.WorldState) -> void:
 
 	for cid in state.cells.keys():
 		var cell: EvoTypes.HexCell = state.cells[cid]
-		if not cell.deme_ids.is_empty() or cell.biome in ["ocean", "high_mountain"] or cell.altitude > 0.85:
+		if not cell.deme_ids.is_empty() or not EvoSpatial.is_passable(cell):
 			cell.land_use = "wild"
 			cell.owner_deme_id = ""
 			if not cell.deme_ids.is_empty() or cell.biome == "ocean":
@@ -88,14 +92,14 @@ static func claim_hinterlands(state: EvoTypes.WorldState) -> void:
 			if nid == reserved_settle:
 				continue
 			var ncell: EvoTypes.HexCell = state.cells[nid]
-			if ncell.deme_ids.is_empty() and ncell.owner_deme_id == "" and ncell.ruin_turns == 0 and ncell.biome not in ["ocean", "high_mountain"] and ncell.altitude <= 0.85:
+			if ncell.deme_ids.is_empty() and ncell.owner_deme_id == "" and ncell.ruin_turns == 0 and EvoSpatial.is_passable(ncell):
 				unclaimed.append(ncell)
 		unclaimed.sort_custom(func(a: EvoTypes.HexCell, b: EvoTypes.HexCell) -> bool:
 			return _score_rural_candidate(a) > _score_rural_candidate(b)
 		)
 		for ncell in unclaimed.slice(0, max_rural - owned.size()):
 			ncell.owner_deme_id = deme.id
-			ncell.land_use = "pasture" if ncell.biome in ["arid_steppe", "tundra"] else "crops"
+			ncell.land_use = default_land_use(ncell.biome)
 
 
 static func owned_hexes(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Array[EvoTypes.HexCell]:
@@ -107,21 +111,27 @@ static func owned_hexes(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Arra
 	return owned
 
 
-static func _hex_yield_for_posture(
-	deme: EvoTypes.Deme,
-	ncell: EvoTypes.HexCell,
-	state: EvoTypes.WorldState,
-	posture: String
-) -> float:
-	var extraction := EvoPayoffs.vector(deme, state).extraction_efficiency
-	var cap_mult := clampf(0.24 + 0.16 * maxf(0.0, extraction), 0.24, 0.42)
+static func _cell_rural_yield(ncell: EvoTypes.HexCell, cap: float, posture_mult: float) -> float:
 	var biome_mult := 0.85 if ((ncell.biome in ["arid_steppe", "tundra"]) == (ncell.land_use == "pasture")) else 0.72
-	var posture_mult := float(EvoPayoffs.POSTURE_HARVEST_MULT[posture])
-	return minf(ncell.current_resources, float(deme.population) * cap_mult) * biome_mult * posture_mult
+	return minf(ncell.current_resources, cap) * biome_mult * posture_mult
 
 
-static func _hex_yield(deme: EvoTypes.Deme, ncell: EvoTypes.HexCell, state: EvoTypes.WorldState) -> float:
-	return _hex_yield_for_posture(deme, ncell, state, deme.defense_posture)
+static func rural_yield_for_owned(
+	deme: EvoTypes.Deme,
+	state: EvoTypes.WorldState,
+	owned_cells: Array[EvoTypes.HexCell],
+	posture: String = ""
+) -> float:
+	if owned_cells.is_empty():
+		return 0.0
+	var active_posture := posture if posture != "" else deme.defense_posture
+	var extraction := EvoCatalog.get_deme_vector(deme, state).extraction_efficiency
+	var cap := float(deme.population) * clampf(0.24 + 0.16 * maxf(0.0, extraction), 0.24, 0.42)
+	var posture_mult := float(EvoTypes.POSTURE_HARVEST_MULT[active_posture])
+	var total := 0.0
+	for ncell in owned_cells:
+		total += _cell_rural_yield(ncell, cap, posture_mult)
+	return total
 
 
 static func rural_yield_for_posture(
@@ -129,17 +139,7 @@ static func rural_yield_for_posture(
 	state: EvoTypes.WorldState,
 	posture: String
 ) -> float:
-	var owned := owned_hexes(deme, state)
-	if owned.is_empty():
-		return 0.0
-	var extraction := EvoPayoffs.vector(deme, state).extraction_efficiency
-	var cap := float(deme.population) * clampf(0.24 + 0.16 * maxf(0.0, extraction), 0.24, 0.42)
-	var posture_mult := float(EvoPayoffs.POSTURE_HARVEST_MULT[posture])
-	var total := 0.0
-	for ncell in owned:
-		var biome_mult := 0.85 if ((ncell.biome in ["arid_steppe", "tundra"]) == (ncell.land_use == "pasture")) else 0.72
-		total += minf(ncell.current_resources, cap) * biome_mult * posture_mult
-	return total
+	return rural_yield_for_owned(deme, state, owned_hexes(deme, state), posture)
 
 
 static func rural_yield_estimate(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> float:
@@ -147,9 +147,15 @@ static func rural_yield_estimate(deme: EvoTypes.Deme, state: EvoTypes.WorldState
 
 
 static func harvest_rural(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> float:
+	var owned := owned_hexes(deme, state)
+	if owned.is_empty():
+		return 0.0
+	var extraction := EvoCatalog.get_deme_vector(deme, state).extraction_efficiency
+	var cap := float(deme.population) * clampf(0.24 + 0.16 * maxf(0.0, extraction), 0.24, 0.42)
+	var posture_mult := float(EvoTypes.POSTURE_HARVEST_MULT[deme.defense_posture])
 	var total := 0.0
-	for ncell in owned_hexes(deme, state):
-		var harvest := _hex_yield(deme, ncell, state)
+	for ncell in owned:
+		var harvest := _cell_rural_yield(ncell, cap, posture_mult)
 		ncell.current_resources = maxf(0.0, ncell.current_resources - harvest)
 		total += harvest
 	return total

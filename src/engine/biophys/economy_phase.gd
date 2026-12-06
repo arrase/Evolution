@@ -7,12 +7,23 @@ extends RefCounted
 
 static func harvest(state: EvoTypes.WorldState, lang: String, hostile_pairs: Dictionary = {}) -> Dictionary:
 	EvoRuralHinterland.claim_hinterlands(state)
+	# Snapshot pre-harvest expected income & pact counts BEFORE deducting cell.current_resources.
+	var turn_ctx := EvoPayoffs.build_turn_context(state)
+	var income_by_deme := _harvest_lands(state, lang, turn_ctx)
+	_resolve_trades(state, lang, hostile_pairs, turn_ctx, income_by_deme)
+	for deme: EvoTypes.Deme in state.demes.values():
+		deme.energy_reserves += float(income_by_deme[deme.id])
+	return income_by_deme
+
+
+static func _harvest_lands(state: EvoTypes.WorldState, lang: String, turn_ctx: Dictionary) -> Dictionary:
 	var income_by_deme: Dictionary = {}
 	for deme: EvoTypes.Deme in state.demes.values():
 		var dom_type := deme.domestic_action
 		var home := EvoPayoffs.urban_harvest(deme, state, dom_type)
 		_deduct_urban_harvest(deme, home, state)
 		if dom_type == "intensify":
+			EvoBiophysHelpers.record_baldwin_action(deme, "intensify")
 			for hid in deme.urban_hex_ids:
 				_degrade_land(deme, state.cells[hid], state, lang, EvoPayoffs.INTENSIFY_K_LOSS)
 		elif dom_type == "forage":
@@ -22,7 +33,7 @@ static func harvest(state: EvoTypes.WorldState, lang: String, hostile_pairs: Dic
 		var rural := EvoRuralHinterland.harvest_rural(deme, state)
 		_apply_ecological_impact(deme, dom_type, state, lang)
 		var labor_mult := EvoPayoffs.external_labor_multiplier(deme, state)
-		var income := (home + rural) * EvoPayoffs.pact_multiplier(deme, state) * labor_mult
+		var income := (home + rural) * EvoPayoffs.pact_multiplier(deme, state, turn_ctx) * labor_mult
 		income_by_deme[deme.id] = income
 		var ptag := EvoRelations.posture_tag(deme)
 		if str(deme.chosen_action["type"]) == "none":
@@ -32,19 +43,32 @@ static func harvest(state: EvoTypes.WorldState, lang: String, hostile_pairs: Dic
 			elif dom_type == "intensify":
 				deme.last_outcome = "You overexploited the land and harvested %d food." % int(income)
 				EvoRelations.remember(deme, state, "You overexploited the land (+%d food)%s." % [int(income), ptag])
+	return income_by_deme
 
+
+static func _resolve_trades(
+	state: EvoTypes.WorldState,
+	lang: String,
+	hostile_pairs: Dictionary,
+	turn_ctx: Dictionary,
+	income_by_deme: Dictionary
+) -> void:
 	var trade_gain_by_deme: Dictionary = {}
 	var trade_counted_pairs: Dictionary = {}
+	var pending_records: Array = []
+	var pending_reputations: Array = []
+	var pending_diffusions: Array = []
+
 	for deme: EvoTypes.Deme in state.demes.values():
 		if str(deme.chosen_action["type"]) != "trade":
 			continue
-		var other := EvoDiplomacyPhase.social_target(deme, state)
+		var other := EvoSpatial.social_target(deme, state)
 		if other == null:
 			deme.last_outcome = "Your trade partner is gone."
 			continue
-		var pk := EvoTypes.make_pair_key(deme.id, other.id)
-		var from_hex := EvoSettlementPhase.closest_urban_hex_to(deme, other, state)
-		var to_hex := EvoSettlementPhase.closest_urban_hex_to(other, deme, state)
+		var pk := EvoRelationsStore.make_pair_key(deme.id, other.id)
+		var from_hex := EvoBiophysHelpers.closest_urban_hex_to(deme, other, state)
+		var to_hex := EvoBiophysHelpers.closest_urban_hex_to(other, deme, state)
 		if hostile_pairs.has(pk):
 			deme.last_outcome = "Trade with %s failed: hostilities broke out." % other.name
 			EvoRelations.remember(deme, state, "Trade with %s collapsed amid hostilities." % other.name)
@@ -52,31 +76,38 @@ static func harvest(state: EvoTypes.WorldState, lang: String, hostile_pairs: Dic
 			EvoTypes.push_event(state, "trade_blocked", from_hex, to_hex, deme.id, other.id, 0.0, 0, {"cause": "hostilities"})
 			continue
 		var reciprocated := str(other.chosen_action["key"]) == "trade:" + deme.id
-		var existing_rel := EvoTypes.get_relation(state, deme.id, other.id)
+		var existing_rel := EvoRelationsStore.get_relation(state, deme.id, other.id)
 		if not reciprocated and existing_rel.trust < EvoPayoffs.UNILATERAL_TRADE_MIN_TRUST:
 			deme.last_outcome = "%s refused your traders due to low trust." % other.name
 			EvoRelations.remember(deme, state, "%s turned away your traders (low trust)." % other.name)
 			EvoTypes.push_event(state, "trade_blocked", from_hex, to_hex, deme.id, other.id, 0.0, 0, {"cause": "low_trust"})
 			continue
-		var gain := EvoPayoffs.trade_gain(deme, other, state) if reciprocated else EvoPayoffs.unreciprocated_trade_gain(deme, other, state)
+
+		EvoBiophysHelpers.record_baldwin_action(deme, "trade")
+		var gain := (
+			EvoPayoffs.trade_gain(deme, other, state, turn_ctx)
+			if reciprocated
+			else EvoPayoffs.unreciprocated_trade_gain(deme, other, state, turn_ctx)
+		)
 		var tariff := 0.0
 		trade_gain_by_deme[deme.id] = float(trade_gain_by_deme.get(deme.id, 0.0)) + gain
-		var rel := EvoRelations.record(state, deme, other, 0.12 if reciprocated else 0.08, "%s traded with %s" % [deme.name, other.name])
+
 		if not trade_counted_pairs.has(pk):
 			trade_counted_pairs[pk] = true
-			rel.trade_count += 1
+			pending_records.append([deme, other, 0.12 if reciprocated else 0.08, "%s traded with %s" % [deme.name, other.name]])
 		EvoCulture.evolve_ethos(deme, "mercantile", 0.04 if reciprocated else 0.02)
 		if reciprocated:
 			EvoCulture.evolve_ethos(deme, "martial", -0.02)
-		EvoCulture.diffuse(other, deme, state, lang)
+		pending_diffusions.append([other, deme])
+
 		var ptag := EvoRelations.posture_tag(deme)
 		if reciprocated:
 			deme.last_outcome = "You traded with %s: +%d food." % [other.name, int(gain)]
 			EvoRelations.remember(deme, state, "You traded mutually with %s (+%d food)%s." % [other.name, int(gain), ptag])
 			if deme.id < other.id:
-				EvoSettlementPhase.push_flow(state, deme, other, "exchange", 0.65)
-				EvoRelations.adjust_reputation(deme, 0.03)
-				EvoRelations.adjust_reputation(other, 0.03)
+				EvoBiophysHelpers.push_flow(state, deme, other, "exchange", 0.65)
+				pending_reputations.append([deme, 0.03])
+				pending_reputations.append([other, 0.03])
 				if deme.lineage_id != other.lineage_id:
 					EvoRelations.add_social_memory(deme, state, "Mutually traded with %s (+%d food)." % [other.name, int(gain)])
 					EvoRelations.add_social_memory(other, state, "Mutually traded with %s (+%d food)." % [deme.name, int(gain)])
@@ -87,7 +118,7 @@ static func harvest(state: EvoTypes.WorldState, lang: String, hostile_pairs: Dic
 						if is_en
 						else "%s y %s realizaron un intercambio comercial mutuo (+%d alimento)." % [deme.name, other.name, int(gain)]
 					)
-					EvoSettlementPhase._chronicle(
+					EvoBiophysHelpers.append_chronicle(
 						state, "chronicle-trade-%d-%s" % [state.generation, pk], "trade",
 						tr_title, tr_desc, deme.hex_id, deme, other.hex_id, other, deme.last_reason
 					)
@@ -96,8 +127,8 @@ static func harvest(state: EvoTypes.WorldState, lang: String, hostile_pairs: Dic
 			trade_gain_by_deme[other.id] = float(trade_gain_by_deme.get(other.id, 0.0)) + tariff
 			deme.last_outcome = "You traded with %s (+%d food)." % [other.name, int(gain)]
 			EvoRelations.remember(deme, state, "You traded with %s (+%d food)%s." % [other.name, int(gain), ptag])
-			EvoSettlementPhase.push_flow(state, deme, other, "exchange", 0.45)
-			EvoRelations.adjust_reputation(deme, 0.02)
+			EvoBiophysHelpers.push_flow(state, deme, other, "exchange", 0.45)
+			pending_reputations.append([deme, 0.02])
 			EvoRelations.remember(other, state, "%s traded with you (+%d food, +trust)." % [deme.name, int(tariff)])
 			if deme.lineage_id != other.lineage_id and gain >= 15.0:
 				var is_en := lang == "en"
@@ -107,17 +138,22 @@ static func harvest(state: EvoTypes.WorldState, lang: String, hostile_pairs: Dic
 					if is_en
 					else "%s envió mercaderes a %s (+%d alimento, +%d arancel)." % [deme.name, other.name, int(gain), int(tariff)]
 				)
-				EvoSettlementPhase._chronicle(
+				EvoBiophysHelpers.append_chronicle(
 					state, "chronicle-trade-%d-%s-%s" % [state.generation, deme.id, other.id], "trade",
 					ut_title, ut_desc, deme.hex_id, deme, other.hex_id, other, deme.last_reason
 				)
 		EvoTypes.push_event(state, "trade", from_hex, to_hex, deme.id, other.id, gain, 0, {"mutual": reciprocated, "tariff": tariff})
+
+	for rec in pending_records:
+		var rel := EvoRelations.record(state, rec[0] as EvoTypes.Deme, rec[1] as EvoTypes.Deme, float(rec[2]), str(rec[3]))
+		rel.trade_count += 1
+	for rep in pending_reputations:
+		EvoRelations.adjust_reputation(rep[0] as EvoTypes.Deme, float(rep[1]))
+	for diff_pair in pending_diffusions:
+		EvoCulture.diffuse(diff_pair[0] as EvoTypes.Deme, diff_pair[1] as EvoTypes.Deme, state, lang)
+
 	for did in trade_gain_by_deme.keys():
 		income_by_deme[did] = float(income_by_deme[did]) + float(trade_gain_by_deme[did])
-
-	for deme: EvoTypes.Deme in state.demes.values():
-		deme.energy_reserves += float(income_by_deme[deme.id])
-	return income_by_deme
 
 
 static func _deduct_urban_harvest(deme: EvoTypes.Deme, amount: float, state: EvoTypes.WorldState) -> void:
@@ -198,22 +234,24 @@ static func invest(state: EvoTypes.WorldState, lang: String) -> void:
 					if no_ext:
 						deme.last_outcome = "You could not afford to fortify."
 					continue
+				EvoBiophysHelpers.record_baldwin_action(deme, "fortify")
 				deme.energy_reserves -= EvoPayoffs.fortify_cost_reserves(deme)
 				cell.current_resources = maxf(0.0, cell.current_resources - EvoPayoffs.fortify_cost_hex(deme))
 				deme.defense_tier += 1
-				var wall_name := EvoOutcomeForecast.WALL_NAMES[deme.defense_tier]
+				var wall_name := EvoPayoffs.WALL_NAMES[deme.defense_tier]
 				if no_ext:
 					deme.last_outcome = "You built %s." % wall_name
 				EvoRelations.remember(deme, state, "You built %s%s." % [wall_name, ptag])
 				EvoTypes.push_event(state, "fortify", cell.id, cell.id, deme.id, "", float(deme.defense_tier), 0)
 				if deme.defense_tier >= 2:
 					var params := {"deme": deme.name, "tier_name": EvoI18n.t(lang, "inspector_defense_%d" % deme.defense_tier), "hex": cell.id}
-					EvoSettlementPhase.chronicle(state, "chronicle-fortify-%d-%s" % [state.generation, deme.id], "fortify", lang, "chronicle_fortify", params, cell.id, deme, "", null, deme.last_reason)
+					EvoBiophysHelpers.chronicle(state, "chronicle-fortify-%d-%s" % [state.generation, deme.id], "fortify", lang, "chronicle_fortify", params, cell.id, deme, "", null, deme.last_reason)
 			"innovate":
 				if not EvoPayoffs.can_innovate(deme, state):
 					if no_ext:
 						deme.last_outcome = "You could not afford to innovate."
 					continue
+				EvoBiophysHelpers.record_baldwin_action(deme, "innovate")
 				deme.energy_reserves -= EvoPayoffs.INNOVATE_COST_RESERVES
 				var step := EvoPayoffs.innovation_step(deme, state)
 				deme.innovation_counter = minf(2.0, deme.innovation_counter + step)
@@ -263,4 +301,4 @@ static func _famine(deme: EvoTypes.Deme, cell: EvoTypes.HexCell, state: EvoTypes
 	if EvoEpidemicSalubrity._has_recent_famine_chronicle(state, deme.id):
 		return
 	var params := {"deme": deme.name, "hex": cell.id, "casualties": str(deaths)}
-	EvoSettlementPhase.chronicle(state, "chronicle-famine-%d-%s" % [state.generation, deme.id], "famine", lang, "chronicle_famine", params, cell.id, deme)
+	EvoBiophysHelpers.chronicle(state, "chronicle-famine-%d-%s" % [state.generation, deme.id], "famine", lang, "chronicle_famine", params, cell.id, deme)

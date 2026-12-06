@@ -11,19 +11,7 @@ const BIOMES: Array[String] = [
 	"ocean"
 ]
 
-const ARCHETYPES: Array[String] = [
-	"forage",
-	"overexploit",
-	"migrate",
-	"cooperate",
-	"exchange",
-	"dispute",
-	"innovate",
-	"pact",
-	"raid",
-	"war",
-	"betrayal"
-]
+const DEFAULT_DECISION_MODEL_TAG: String = "gemma4:e4b-it-qat"
 
 const SPECIATION_PALETTE: Array[String] = [
 	"#E07A5F",
@@ -59,6 +47,11 @@ const DEFENSE_POSTURES: Array[String] = [
 	"patrol_fields",
 	"mobilized_garrison"
 ]
+const POSTURE_HARVEST_MULT: Dictionary = {
+	"open_harvest": 1.0,
+	"patrol_fields": 0.90,
+	"mobilized_garrison": 0.78
+}
 
 const BIOME_CLIMATE_DEFAULTS: Dictionary = {
 	"tropical_forest": {"temperature": 0.45, "humidity": 0.85, "min_alt": 0.28, "max_alt": 0.65, "regen": 0.28, "k_max": 600.0},
@@ -67,7 +60,7 @@ const BIOME_CLIMATE_DEFAULTS: Dictionary = {
 	"tundra": {"temperature": -0.55, "humidity": 0.35, "min_alt": 0.35, "max_alt": 0.74, "regen": 0.10, "k_max": 240.0},
 	"high_mountain": {"temperature": -0.40, "humidity": 0.25, "min_alt": 0.78, "max_alt": 0.98, "regen": 0.08, "k_max": 140.0},
 	"coastal_shallows": {"temperature": 0.20, "humidity": 0.70, "min_alt": 0.14, "max_alt": 0.24, "regen": 0.20, "k_max": 260.0},
-	"ocean": {"temperature": 0.10, "humidity": 0.90, "min_alt": 0.02, "max_alt": 0.08, "regen": 0.02, "k_max": 50.0}
+	"ocean": {"temperature": 0.10, "humidity": 0.90, "min_alt": 0.02, "max_alt": 0.08, "regen": 0.05, "k_max": 50.0}
 }
 
 
@@ -392,6 +385,12 @@ class HexCell extends RefCounted:
 	var has_ruins: bool = false
 	var ruin_turns: int = 0
 
+	func clear_land_use() -> void:
+		land_use = "wild"
+		owner_deme_id = ""
+		has_ruins = false
+		ruin_turns = 0
+
 	func to_dict() -> Dictionary:
 		return {
 			"id": id,
@@ -454,7 +453,7 @@ class Deme extends RefCounted:
 	var baldwin_counters: Dictionary = {} # String -> int
 	var innovation_counter: float = 0.0
 	var isolation_turns: int = 0
-	var decision_model_tag: String = EvoUserSettings.primary_model
+	var decision_model_tag: String = DEFAULT_DECISION_MODEL_TAG
 	var last_confidence: float = 0.0
 	var chosen_action: Dictionary = {"key": "none", "type": "none", "target": ""}
 	var action_probabilities: Dictionary = {} # action key -> probability from the decision model
@@ -865,6 +864,7 @@ class WorldState extends RefCounted:
 	var cells: Dictionary = {} # String (hex_id) -> HexCell
 	var demes: Dictionary = {} # String (deme_id) -> Deme
 	var traits_catalog: Dictionary = {} # String (trait_id) -> TraitDef
+	var traits_catalog_version: int = 0
 	var decisions_catalog: Dictionary = {} # String (decision_id) -> DecisionDef
 	var strategies_catalog: Dictionary = {} # String (strategy_id) -> StrategyDef
 	var strategy_a_id: String = "strat-cooperation"
@@ -883,10 +883,29 @@ class WorldState extends RefCounted:
 	var macro_outcome_type: String = "" # "" | "total_extinction" | "single_survivor" | "ecological_equilibrium"
 	var macro_outcome_title: String = ""
 	var macro_outcome_summary: String = ""
+	var has_logged_total_extinction: bool = false
+	var has_logged_single_survivor: bool = false
+	var has_logged_equilibrium: bool = false
+	var extinct_deme_records: Array[Dictionary] = []
 	var turn_events: Array[Dictionary] = []
 	var last_turn_events: Array[Dictionary] = []
-	var last_turn_flows: Array[Dictionary] = []
 	var stats_history: Array[Dictionary] = []
+	var _neighbor_table: Dictionary = {}
+	var _neighbor_table_size: int = -1
+
+	func bump_traits_catalog_version() -> void:
+		traits_catalog_version += 1
+
+	func record_extinction(deme_id: String, lineage_id: String) -> void:
+		extinct_deme_records.append({"deme_id": deme_id, "lineage_id": lineage_id})
+
+	func get_neighbor_ids(hex_id: String) -> Array[String]:
+		if _neighbor_table_size != cells.size():
+			_neighbor_table = HexMath.build_neighbor_table(cells)
+			_neighbor_table_size = cells.size()
+		if _neighbor_table.has(hex_id):
+			return (_neighbor_table[hex_id] as Array[String]).duplicate()
+		return []
 
 	func to_dict() -> Dictionary:
 		var cells_dict := {}
@@ -937,6 +956,7 @@ class WorldState extends RefCounted:
 			"cells": cells_dict,
 			"demes": demes_dict,
 			"traitsCatalog": traits_dict,
+			"traitsCatalogVersion": traits_catalog_version,
 			"decisionsCatalog": decisions_dict,
 			"strategies_catalog": strategies_dict,
 			"lineageTree": lineage_dict,
@@ -945,7 +965,7 @@ class WorldState extends RefCounted:
 			"relations": relations_dict,
 			"nextDemeSeq": next_deme_seq,
 			"rngSeed": rng_seed,
-			"rngState": rng.state,
+			"rngState": str(rng.state),
 			"recentExtinctionHexes": recent_extinction_hexes.duplicate(),
 			"disusedConnections": disused_connections.duplicate(true),
 			"quietTurns": quiet_turns,
@@ -953,8 +973,11 @@ class WorldState extends RefCounted:
 			"macroOutcomeType": macro_outcome_type,
 			"macroOutcomeTitle": macro_outcome_title,
 			"macroOutcomeSummary": macro_outcome_summary,
+			"hasLoggedTotalExtinction": has_logged_total_extinction,
+			"hasLoggedSingleSurvivor": has_logged_single_survivor,
+			"hasLoggedEquilibrium": has_logged_equilibrium,
+			"extinctDemeRecords": extinct_deme_records.duplicate(true),
 			"lastTurnEvents": last_turn_events.duplicate(true),
-			"lastTurnFlows": last_turn_flows.duplicate(true),
 			"statsHistory": stats_history.duplicate(true)
 		}
 
@@ -1001,6 +1024,7 @@ class WorldState extends RefCounted:
 			s.demes.erase(did)
 		for k in d["traitsCatalog"].keys():
 			s.traits_catalog[str(k)] = TraitDef.from_dict(d["traitsCatalog"][k])
+		s.traits_catalog_version = int(d["traitsCatalogVersion"]) if d.has("traitsCatalogVersion") else 0
 		for k in d["decisionsCatalog"].keys():
 			s.decisions_catalog[str(k)] = DecisionDef.from_dict(d["decisionsCatalog"][k])
 		var raw_strats: Dictionary = d["strategies_catalog"]
@@ -1026,7 +1050,8 @@ class WorldState extends RefCounted:
 		s.next_deme_seq = int(d["nextDemeSeq"])
 		s.rng_seed = int(d["rngSeed"])
 		s.rng.seed = s.rng_seed
-		s.rng.state = int(d["rngState"])
+		var raw_rng_state: Variant = d["rngState"]
+		s.rng.state = (raw_rng_state as String).to_int() if raw_rng_state is String else int(raw_rng_state)
 		s.recent_extinction_hexes = []
 		if d.has("recentExtinctionHexes"):
 			for item in d["recentExtinctionHexes"]:
@@ -1048,16 +1073,30 @@ class WorldState extends RefCounted:
 		s.macro_outcome_type = str(d["macroOutcomeType"]) if d.has("macroOutcomeType") else ""
 		s.macro_outcome_title = str(d["macroOutcomeTitle"]) if d.has("macroOutcomeTitle") else ""
 		s.macro_outcome_summary = str(d["macroOutcomeSummary"]) if d.has("macroOutcomeSummary") else ""
+		if d.has("hasLoggedTotalExtinction") or d.has("extinctDemeRecords"):
+			s.has_logged_total_extinction = bool(d.get("hasLoggedTotalExtinction", false))
+			s.has_logged_single_survivor = bool(d.get("hasLoggedSingleSurvivor", false))
+			s.has_logged_equilibrium = bool(d.get("hasLoggedEquilibrium", false))
+			s.extinct_deme_records = []
+			if d.has("extinctDemeRecords"):
+				for item in d["extinctDemeRecords"]:
+					if item is Dictionary:
+						s.extinct_deme_records.append((item as Dictionary).duplicate(true))
+		else:
+			for entry in s.chronicle:
+				if entry.event_type == "total_extinction":
+					s.has_logged_total_extinction = true
+				elif entry.event_type == "single_survivor":
+					s.has_logged_single_survivor = true
+				elif entry.event_type == "ecological_equilibrium":
+					s.has_logged_equilibrium = true
+				elif entry.event_type == "extinction":
+					s.record_extinction(entry.deme_id, entry.lineage_id)
 		s.last_turn_events = []
 		if d.has("lastTurnEvents"):
 			for item in d["lastTurnEvents"]:
 				if item is Dictionary:
 					s.last_turn_events.append((item as Dictionary).duplicate(true))
-		s.last_turn_flows = []
-		if d.has("lastTurnFlows"):
-			for item in d["lastTurnFlows"]:
-				if item is Dictionary:
-					s.last_turn_flows.append((item as Dictionary).duplicate(true))
 		s.stats_history = []
 		for item in d["statsHistory"]:
 			s.stats_history.append((item as Dictionary).duplicate(true))
@@ -1101,209 +1140,65 @@ static func push_event(
 	state.turn_events.append(ev)
 
 
+static func strip_migration_suffix(id_str: String) -> String:
+	for i in range(1, id_str.length() - 2):
+		if id_str[i] == "-" and id_str[i + 1] in ["m", "w"] and id_str[i + 2].is_valid_int():
+			return id_str.substr(0, i)
+	return id_str
+
+
+static func strip_coord_suffix(name_str: String) -> String:
+	var open_idx := name_str.rfind(" (")
+	if open_idx > 0 and name_str.ends_with(")") and name_str.substr(open_idx).contains(","):
+		return name_str.substr(0, open_idx)
+	return name_str
+
+
 static func urban_perimeter_hex_ids(deme: Deme, state: WorldState) -> Array[String]:
 	if deme.urban_hex_ids.size() == 1:
-		var single_cell: HexCell = state.cells[deme.urban_hex_ids[0]]
-		return HexMath.get_neighbor_ids(single_cell.q, single_cell.r, state.cells)
+		return state.get_neighbor_ids(deme.urban_hex_ids[0])
 	var perimeter: Array[String] = []
 	var seen: Dictionary = {}
 	for hid in deme.urban_hex_ids:
 		seen[hid] = true
 	for hid in deme.urban_hex_ids:
-		var ucell: HexCell = state.cells[hid]
-		for nid in HexMath.get_neighbor_ids(ucell.q, ucell.r, state.cells):
+		for nid in state.get_neighbor_ids(hid):
 			if not seen.has(nid):
 				seen[nid] = true
 				perimeter.append(nid)
 	return perimeter
 
 
-static func _is_side_b_deme(state: WorldState, d: Deme) -> bool:
-	if d.faction_slot == "B":
-		return true
-	if d.faction_slot == "A":
-		return false
-	if state.strategy_a_id != state.strategy_b_id:
-		if d.strategy_id == state.strategy_b_id:
-			return true
-		if d.strategy_id == state.strategy_a_id:
-			return false
-	return d.id.begins_with("deme-rift-east") or d.id.begins_with("deme-darwin-rival") or d.id.begins_with("deme-island-2")
-
-
-static func _new_slot_stats(strat_id: String) -> Dictionary:
-	return {
-		"strategy_id": strat_id,
-		"villages": 0,
-		"population": 0,
-		"pop_delta": 0,
-		"reserves": 0.0,
-		"food_intake": 0.0,
-		"food_need": 0.0,
-		"food_ratio": 1.0,
-		"salubrity_avg": 1.0,
-		"infected": 0,
-		"starving": 0,
-		"rural_hexes": 0
-	}
-
+# Wave-2 compatibility shims for untouched agency/world/ui/test files.
+# Remove once callers migrate directly to EvoWorldStats and EvoRelationsStore.
 
 static func compute_world_stats(state: WorldState) -> Dictionary:
-	var side_a := _new_slot_stats(state.strategy_a_id)
-	var side_b := _new_slot_stats(state.strategy_b_id)
-	var by_slot: Dictionary = {}
-	var sal_sum_by_slot: Dictionary = {}
-	var sal_sum_a: float = 0.0
-	var sal_sum_b: float = 0.0
-	var unions_count: int = 0
+	return EvoWorldStats.compute_world_stats(state)
 
-	for d: Deme in state.demes.values():
-		if d.population <= 0:
-			continue
-		if d.urban_hex_ids.size() > 1:
-			unions_count += 1
-		var slot := d.faction_slot if d.faction_slot != "" else ("B" if _is_side_b_deme(state, d) else "A")
-		if not by_slot.has(slot):
-			by_slot[slot] = _new_slot_stats(d.strategy_id)
-			sal_sum_by_slot[slot] = 0.0
-		var st: Dictionary = by_slot[slot]
-		st["villages"] = int(st["villages"]) + 1
-		st["population"] = int(st["population"]) + d.population
-		st["pop_delta"] = int(st["pop_delta"]) + d.last_population_delta
-		st["reserves"] = float(st["reserves"]) + d.energy_reserves
-		st["food_intake"] = float(st["food_intake"]) + d.last_food_intake
-		st["food_need"] = float(st["food_need"]) + d.last_food_need
-		if d.infection_turns > 0:
-			st["infected"] = int(st["infected"]) + 1
-		if d.get_vital_status() == "starving":
-			st["starving"] = int(st["starving"]) + 1
-		sal_sum_by_slot[slot] = float(sal_sum_by_slot[slot]) + d.salubrity
 
-		if slot == "A" or slot == "B":
-			var is_b := slot == "B"
-			var target: Dictionary = side_b if is_b else side_a
-			target["villages"] = int(target["villages"]) + 1
-			target["population"] = int(target["population"]) + d.population
-			target["pop_delta"] = int(target["pop_delta"]) + d.last_population_delta
-			target["reserves"] = float(target["reserves"]) + d.energy_reserves
-			target["food_intake"] = float(target["food_intake"]) + d.last_food_intake
-			target["food_need"] = float(target["food_need"]) + d.last_food_need
-			if d.infection_turns > 0:
-				target["infected"] = int(target["infected"]) + 1
-			if d.get_vital_status() == "starving":
-				target["starving"] = int(target["starving"]) + 1
-			if is_b:
-				sal_sum_b += d.salubrity
-			else:
-				sal_sum_a += d.salubrity
-
-	for c: HexCell in state.cells.values():
-		if c.owner_deme_id != "" and (c.land_use == "crops" or c.land_use == "pasture") and state.demes.has(c.owner_deme_id):
-			var owner: Deme = state.demes[c.owner_deme_id]
-			var slot := owner.faction_slot if owner.faction_slot != "" else ("B" if _is_side_b_deme(state, owner) else "A")
-			if by_slot.has(slot):
-				(by_slot[slot] as Dictionary)["rural_hexes"] = int((by_slot[slot] as Dictionary)["rural_hexes"]) + 1
-			if slot == "A":
-				side_a["rural_hexes"] = int(side_a["rural_hexes"]) + 1
-			elif slot == "B":
-				side_b["rural_hexes"] = int(side_b["rural_hexes"]) + 1
-
-	for slot in by_slot.keys():
-		var st: Dictionary = by_slot[slot]
-		var vc := int(st["villages"])
-		var nd := float(st["food_need"])
-		st["food_ratio"] = clampf(float(st["food_intake"]) / maxf(1.0, nd), 0.0, 2.0) if nd > 0.0 else (1.0 if vc > 0 else 0.0)
-		st["salubrity_avg"] = (float(sal_sum_by_slot[slot]) / float(vc)) if vc > 0 else 0.0
-
-	var v_a := int(side_a["villages"])
-	var v_b := int(side_b["villages"])
-	var need_a := float(side_a["food_need"])
-	var need_b := float(side_b["food_need"])
-	side_a["food_ratio"] = clampf(float(side_a["food_intake"]) / maxf(1.0, need_a), 0.0, 2.0) if need_a > 0.0 else (1.0 if v_a > 0 else 0.0)
-	side_b["food_ratio"] = clampf(float(side_b["food_intake"]) / maxf(1.0, need_b), 0.0, 2.0) if need_b > 0.0 else (1.0 if v_b > 0 else 0.0)
-	side_a["salubrity_avg"] = (sal_sum_a / float(v_a)) if v_a > 0 else 0.0
-	side_b["salubrity_avg"] = (sal_sum_b / float(v_b)) if v_b > 0 else 0.0
-
-	var pacts_count: int = 0
-	var vendettas_count: int = 0
-	for pk in state.relations.keys():
-		var rel: Relation = state.relations[pk]
-		if rel.pact_turns > 0:
-			pacts_count += 1
-		elif rel.feud_turns > 0:
-			vendettas_count += 1
-
-	var wars_count: int = 0
-	for ev in state.turn_events:
-		if str(ev["type"]) in ["war", "war_repelled", "siege", "raid", "raid_repelled", "betrayal", "revolt"]:
-			wars_count += 1
-
-	return {
-		"generation": state.generation,
-		"a": side_a,
-		"b": side_b,
-		"by_slot": by_slot,
-		"pacts": pacts_count,
-		"vendettas": vendettas_count,
-		"unions": unions_count,
-		"wars": wars_count
-	}
+static func _is_side_b_deme(state: WorldState, d: Deme) -> bool:
+	return EvoWorldStats._is_side_b_deme(state, d)
 
 
 static func record_turn_stats(state: WorldState) -> void:
-	var snap := compute_world_stats(state)
-	if not state.stats_history.is_empty() and int(state.stats_history.back()["generation"]) == state.generation:
-		state.stats_history[state.stats_history.size() - 1] = snap
-	else:
-		state.stats_history.append(snap)
-	while state.stats_history.size() > STATS_HISTORY_LIMIT:
-		state.stats_history.pop_front()
+	EvoWorldStats.record_turn_stats(state)
 
 
 static func make_pair_key(id_a: String, id_b: String) -> String:
-	return (id_a + "__" + id_b) if id_a < id_b else (id_b + "__" + id_a)
+	return EvoRelationsStore.make_pair_key(id_a, id_b)
 
 
 static func is_pact_active(state: WorldState, id_a: String, id_b: String) -> bool:
-	var key := make_pair_key(id_a, id_b)
-	return state.relations.has(key) and (state.relations[key] as Relation).pact_turns > 0
+	return EvoRelationsStore.is_pact_active(state, id_a, id_b)
 
 
 static func is_vendetta_active(state: WorldState, id_a: String, id_b: String) -> bool:
-	var key := make_pair_key(id_a, id_b)
-	return state.relations.has(key) and (state.relations[key] as Relation).feud_turns > 0
+	return EvoRelationsStore.is_vendetta_active(state, id_a, id_b)
 
 
 static func get_relation(state: WorldState, id_a: String, id_b: String) -> Relation:
-	var low := id_a if id_a < id_b else id_b
-	var high := id_b if id_a < id_b else id_a
-	var key := low + "__" + high
-	if not state.relations.has(key):
-		var r := Relation.new()
-		r.id_a = low
-		r.id_b = high
-		state.relations[key] = r
-	else:
-		var existing: Relation = state.relations[key]
-		if existing.id_a == "":
-			existing.id_a = low
-			existing.id_b = high
-	return state.relations[key]
+	return EvoRelationsStore.get_relation(state, id_a, id_b)
 
 
 static func pair_partner(pair_key: String, deme_id: String) -> String:
-	var n := deme_id.length()
-	var total := pair_key.length()
-	if total <= n + 2:
-		return ""
-	if pair_key.begins_with(deme_id) and pair_key.substr(n, 2) == "__":
-		return pair_key.substr(n + 2)
-	if pair_key.ends_with(deme_id) and pair_key.substr(total - n - 2, 2) == "__":
-		return pair_key.substr(0, total - n - 2)
-	return ""
-
-
-static func erase_deme_relations(state: WorldState, deme_id: String) -> void:
-	for pk in state.relations.keys():
-		if pair_partner(str(pk), deme_id) != "":
-			state.relations.erase(pk)
+	return EvoRelationsStore.pair_partner(pair_key, deme_id)
