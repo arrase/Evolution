@@ -4,11 +4,26 @@ extends RefCounted
 const PRESET_IDS: Array[String] = [
 	"preset-rift-savanna",
 	"preset-darwin-archipelago",
-	"preset-finite-island"
+	"preset-finite-island",
+	"preset-four-realms"
 ]
 
 const DEFAULT_STRATEGY_A_ID: String = "strat-cooperation"
 const DEFAULT_STRATEGY_B_ID: String = "strat-war"
+
+const STRATEGY_INITIAL_ETHOS: Dictionary = {
+	"strat-cooperation": {"martial": -0.50, "mercantile": 0.20, "communal": 0.85},
+	"strat-expansion": {"martial": 0.25, "mercantile": 0.15, "communal": 0.35},
+	"strat-trade": {"martial": -0.35, "mercantile": 0.90, "communal": 0.25},
+	"strat-war": {"martial": 0.90, "mercantile": -0.30, "communal": -0.45},
+	"strat-innovation": {"martial": -0.15, "mercantile": 0.45, "communal": 0.30}
+}
+
+
+static func get_strategy_initial_ethos(strategy_id: String) -> Dictionary:
+	if STRATEGY_INITIAL_ETHOS.has(strategy_id):
+		return (STRATEGY_INITIAL_ETHOS[strategy_id] as Dictionary).duplicate()
+	return {"martial": 0.0, "mercantile": 0.0, "communal": 0.0}
 
 
 static func _make_trait(
@@ -59,17 +74,17 @@ static func _make_decision(
 
 static func create_base_traits_catalog(lang: String = "es") -> Dictionary:
 	var traits: Array[EvoTypes.TraitDef] = [
-		_make_trait("bio-r-strategy", "biological", -0.15, 0.20, -0.20, 0.25, -0.15, 0.05, ["bio-k-strategy"], false, lang),
-		_make_trait("bio-k-strategy", "biological", 0.20, 0.25, 0.15, 0.05, 0.40, 0.30, ["bio-r-strategy"], false, lang),
-		_make_trait("bio-digestive-spec", "biological", 0.10, 0.45, 0.05, 0.15, 0.00, 0.10, [], false, lang),
-		_make_trait("bio-thermal-tolerance", "biological", 0.15, 0.20, 0.05, 0.45, 0.10, 0.10, [], false, lang),
-		_make_trait("bio-encephalization", "biological", 0.45, 0.35, 0.00, 0.20, 0.45, 0.60, [], true, lang),
-		_make_trait("bio-social-instinct", "biological", 0.20, 0.20, 0.05, 0.10, 0.60, 0.45, [], true, lang),
-		_make_trait("cul-fire-processing", "cultural", -0.10, 0.35, -0.25, 0.10, 0.15, 0.40, [], false, lang),
-		_make_trait("cul-extraction-tools", "cultural", 0.25, 0.65, -0.25, 0.10, 0.20, 0.50, [], false, lang),
-		_make_trait("cul-communal-conservation", "cultural", 0.15, 0.25, 0.55, 0.00, 0.50, 0.55, [], false, lang),
-		_make_trait("cul-interdeme-barter", "cultural", 0.35, 0.40, 0.15, 0.30, 0.50, 0.60, [], false, lang),
-		_make_trait("cul-warrior-expansion", "cultural", 0.35, 0.35, -0.25, 0.45, 0.45, 0.35, [], false, lang)
+		_make_trait("bio-r-strategy", "biological", -0.08, 0.10, -0.12, 0.18, -0.08, 0.05, ["bio-k-strategy"], false, lang),
+		_make_trait("bio-k-strategy", "biological", 0.10, 0.12, 0.10, 0.04, 0.18, 0.18, ["bio-r-strategy"], false, lang),
+		_make_trait("bio-digestive-spec", "biological", 0.06, 0.18, 0.04, 0.10, 0.00, 0.08, [], false, lang),
+		_make_trait("bio-thermal-tolerance", "biological", 0.08, 0.10, 0.04, 0.24, 0.06, 0.08, [], false, lang),
+		_make_trait("bio-encephalization", "biological", 0.22, 0.14, 0.00, 0.10, 0.18, 0.28, [], true, lang),
+		_make_trait("bio-social-instinct", "biological", 0.08, 0.08, 0.04, 0.06, 0.24, 0.20, [], true, lang),
+		_make_trait("cul-fire-processing", "cultural", -0.06, 0.12, -0.12, 0.06, 0.08, 0.22, [], false, lang),
+		_make_trait("cul-extraction-tools", "cultural", 0.14, 0.22, -0.16, 0.06, 0.08, 0.26, [], false, lang),
+		_make_trait("cul-communal-conservation", "cultural", 0.08, 0.12, 0.30, 0.00, 0.22, 0.28, ["cul-warrior-expansion"], false, lang),
+		_make_trait("cul-interdeme-barter", "cultural", 0.16, 0.20, 0.08, 0.16, 0.20, 0.30, [], false, lang),
+		_make_trait("cul-warrior-expansion", "cultural", 0.18, 0.16, -0.16, 0.24, 0.18, 0.26, ["cul-communal-conservation"], false, lang)
 	]
 	var catalog: Dictionary = {}
 	for t in traits:
@@ -89,8 +104,10 @@ static func create_base_decisions_catalog(lang: String = "es") -> Dictionary:
 		_make_decision("aid", "cooperate", 0.15, 0.20, 0.20, 0.00, 0.70, 0.35, lang),
 		_make_decision("offer_pact", "pact", 0.10, 0.20, 0.10, 0.05, 0.65, 0.35, lang),
 		_make_decision("accept_pact", "pact", 0.10, 0.20, 0.10, 0.05, 0.65, 0.35, lang),
+		_make_decision("break_pact", "dispute", 0.15, 0.15, 0.00, 0.10, -0.20, 0.15, lang),
 		_make_decision("demand_tribute", "dispute", 0.30, 0.40, -0.10, 0.20, -0.15, 0.15, lang),
 		_make_decision("pay_tribute", "exchange", 0.10, 0.10, 0.05, 0.00, 0.30, 0.20, lang),
+		_make_decision("revolt", "war", 0.40, 0.35, -0.15, 0.35, 0.30, 0.20, lang),
 		_make_decision("raid", "raid", 0.42, 0.48, -0.22, 0.35, -0.25, 0.15, lang),
 		_make_decision("betray", "betrayal", 0.40, 0.55, -0.20, 0.25, -0.45, 0.15, lang),
 		_make_decision("conquer", "war", 0.50, 0.45, -0.30, 0.55, 0.10, 0.20, lang),
@@ -119,6 +136,7 @@ static func _make_strategy(
 	s.color = p_color
 	s.origin = "base"
 	s.doctrine = EvoI18n.strategy_text(p_id, "doctrine", "", "en")
+	s.initial_ethos = get_strategy_initial_ethos(p_id)
 	s.biological_trait_ids = p_bio.duplicate()
 	s.cultural_trait_ids = p_cul.duplicate()
 	return s
@@ -217,6 +235,7 @@ static func apply_strategy_to_deme(
 	var strategy: EvoTypes.StrategyDef = state.strategies_catalog[strategy_id]
 	deme.strategy_id = strategy.id
 	deme.color = strategy.color
+	deme.ethos = strategy.initial_ethos.duplicate()
 	deme.biological_trait_ids = strategy.biological_trait_ids.duplicate()
 	if deme_has_cultural_capacity(deme, state.traits_catalog):
 		deme.cultural_trait_ids = strategy.cultural_trait_ids.duplicate()

@@ -2,28 +2,10 @@ class_name EvoNotebookModal
 extends Control
 
 signal jump_to_hex_requested(hex_id: String, deme_id: String)
+signal entry_clicked(from_hex: String, to_hex: String, event_type: String, reason: String)
 
-const FILTER_KEYS: Array[String] = [
-	"all",
-	"war",
-	"siege",
-	"raid",
-	"tribute",
-	"pact",
-	"merge",
-	"fortify",
-	"betrayal",
-	"baldwin_trait",
-	"cultural_innovation",
-	"allopatric_speciation",
-	"symbiosis",
-	"tragedy_of_commons",
-	"cultural_loss",
-	"extinction",
-	"epidemic",
-	"single_survivor",
-	"ecological_equilibrium"
-]
+const FILTER_KEYS: Array[String] = EvoHudBannersToasts.EVENT_FEED_FILTER_IDS
+const MAX_RENDERED_CARDS: int = 40
 
 var _world_state: EvoTypes.WorldState = null
 var _active_filter: String = "all"
@@ -176,21 +158,31 @@ func _update_labels() -> void:
 
 
 func _get_filter_label(f_key: String) -> String:
-	if f_key == "epidemic":
-		return EvoUiStyle.tr_text(_lang, "Epidemias", "Epidemics")
-	if f_key in ["war", "raid", "pact", "betrayal", "fortify", "merge", "tribute", "siege"]:
-		return EvoI18n.t(_lang, "filter_" + f_key)
+	match f_key:
+		"all":
+			return EvoUiStyle.tr_text(_lang, "Todos", "All")
+		"war":
+			return EvoUiStyle.tr_text(_lang, "⚔ Guerra", "⚔ War")
+		"diplomacy":
+			return EvoUiStyle.tr_text(_lang, "🤝 Diplomacia", "🤝 Diplomacy")
+		"health":
+			return EvoUiStyle.tr_text(_lang, "✚ Salud y Clima", "✚ Health & Weather")
+		"evolution":
+			return EvoUiStyle.tr_text(_lang, "🧬 Evolución", "🧬 Evolution")
 	return EvoUiStyle.get_event_type_label(f_key, _lang)
 
 
+func _matches_active_filter(event_type: String) -> bool:
+	if _active_filter == "all":
+		return true
+	if EvoHudBannersToasts.EVENT_FEED_FILTER_MAP.has(_active_filter):
+		var allowed: Array = EvoHudBannersToasts.EVENT_FEED_FILTER_MAP[_active_filter]
+		return allowed.has(event_type)
+	return event_type == _active_filter
+
+
 func _get_event_icon_tex(event_type: String) -> ImageTexture:
-	if event_type == "epidemic":
-		return EvoUiStyle.get_pixel_icon("status_starving")
-	if event_type in ["war", "siege", "raid", "betrayal"]:
-		return EvoUiStyle.get_pixel_icon("icon_dispute")
-	if event_type in ["pact", "merge", "walled_union", "symbiosis"]:
-		return EvoUiStyle.get_pixel_icon("icon_cooperate")
-	return EvoUiStyle.get_pixel_icon("icon_innovate")
+	return EvoUiStyle.get_pixel_icon(EvoEventFxRenderer.get_event_icon_name(event_type))
 
 
 func _update_filter_buttons() -> void:
@@ -214,7 +206,7 @@ func _rebuild_entries() -> void:
 	var filtered: Array[EvoTypes.ChronicleEntry] = []
 	for i in range(_world_state.chronicle.size() - 1, -1, -1):
 		var entry: EvoTypes.ChronicleEntry = _world_state.chronicle[i]
-		if _active_filter == "all" or entry.event_type == _active_filter:
+		if _matches_active_filter(entry.event_type):
 			filtered.append(entry)
 
 	_count_label.text = EvoUiStyle.tr_text(
@@ -237,20 +229,20 @@ func _rebuild_entries() -> void:
 		_cards_vbox.add_child(empty_lbl)
 		return
 
-	var max_displayed := mini(filtered.size(), 100)
+	var max_displayed := mini(filtered.size(), MAX_RENDERED_CARDS)
 	for i in range(max_displayed):
 		_cards_vbox.add_child(_create_entry_card(filtered[i]))
 
 
 func _create_entry_card(entry: EvoTypes.ChronicleEntry) -> Control:
-	var ev_color := EvoUiStyle.get_event_type_color(entry.event_type)
+	var ev_color := EvoEventFxRenderer.get_event_color(entry.event_type)
 	var card := PanelContainer.new()
 	var card_style := EvoUiStyle.make_parchment_card(Color("#fbf2de"), ev_color.lerp(EvoUiStyle.COLOR_PARCHMENT_BORDER, 0.45), 10)
 	card_style.border_width_left = 6
 	card.add_theme_stylebox_override("panel", card_style)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
+	vbox.add_theme_constant_override("separation", 5)
 	card.add_child(vbox)
 
 	var top_hbox := HBoxContainer.new()
@@ -288,7 +280,10 @@ func _create_entry_card(entry: EvoTypes.ChronicleEntry) -> Control:
 	gen_badge.add_child(gen_lbl)
 
 	var hex_lbl := Label.new()
-	hex_lbl.text = "Hex (%s)" % entry.hex_id
+	if entry.target_hex_id != "" and entry.target_hex_id != entry.hex_id:
+		hex_lbl.text = "(%s) → (%s)" % [entry.hex_id, entry.target_hex_id]
+	else:
+		hex_lbl.text = "Hex (%s)" % entry.hex_id
 	hex_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_SEPIA)
 	hex_lbl.add_theme_font_size_override("font_size", 12)
 	top_hbox.add_child(hex_lbl)
@@ -297,23 +292,36 @@ func _create_entry_card(entry: EvoTypes.ChronicleEntry) -> Control:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_hbox.add_child(spacer)
 
+	var jump_reason := entry.reason if entry.reason != "" else entry.causal_explanation
 	var jump_btn := Button.new()
 	jump_btn.text = EvoUiStyle.tr_text(_lang, "📍 Ver en el mapa", "📍 View on map")
-	jump_btn.pressed.connect(_on_jump_pressed.bind(entry.hex_id, entry.deme_id))
+	jump_btn.pressed.connect(_on_jump_pressed.bind(entry.hex_id, entry.target_hex_id, entry.deme_id, entry.event_type, jump_reason))
 	top_hbox.add_child(jump_btn)
 
+	var title_text := entry.title
+	if entry.actor_name != "" and entry.target_name != "" and not (entry.actor_name in title_text and entry.target_name in title_text):
+		title_text = "%s → %s · %s" % [entry.actor_name, entry.target_name, title_text]
+
 	var title_lbl := Label.new()
-	title_lbl.text = entry.title
+	title_lbl.text = title_text
 	title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_INK)
-	title_lbl.add_theme_font_size_override("font_size", 15)
+	title_lbl.add_theme_font_size_override("font_size", 14)
 	vbox.add_child(title_lbl)
+
+	if entry.reason != "" and entry.reason != entry.causal_explanation:
+		var reason_lbl := Label.new()
+		reason_lbl.text = "💭 \"%s\"" % entry.reason
+		reason_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		reason_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
+		reason_lbl.add_theme_font_size_override("font_size", 12)
+		vbox.add_child(reason_lbl)
 
 	var desc_lbl := Label.new()
 	desc_lbl.text = entry.causal_explanation
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_SEPIA)
-	desc_lbl.add_theme_font_size_override("font_size", 13)
+	desc_lbl.add_theme_font_size_override("font_size", 12)
 	vbox.add_child(desc_lbl)
 
 	return card
@@ -323,8 +331,9 @@ func _on_filter_pressed(filter_key: String) -> void:
 	set_filter(filter_key)
 
 
-func _on_jump_pressed(hex_id: String, deme_id: String) -> void:
-	jump_to_hex_requested.emit(hex_id, deme_id)
+func _on_jump_pressed(from_hex: String, to_hex: String, deme_id: String, event_type: String, reason: String) -> void:
+	jump_to_hex_requested.emit(from_hex, deme_id)
+	entry_clicked.emit(from_hex, to_hex, event_type, reason)
 	close_modal()
 
 

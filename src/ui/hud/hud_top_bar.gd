@@ -4,7 +4,8 @@ extends RefCounted
 const PRESET_LIST: Array[String] = [
 	"preset-rift-savanna",
 	"preset-darwin-archipelago",
-	"preset-finite-island"
+	"preset-finite-island",
+	"preset-four-realms"
 ]
 
 const BASE_STRATEGY_ORDER: Array[String] = [
@@ -34,7 +35,6 @@ class SeasonTidePortrait extends Control:
 		if r.size.x < 10.0 or r.size.y < 10.0:
 			return
 		var sc := clampf(minf(r.size.x, r.size.y) / 72.0, 0.52, 1.0)
-		# Sky background
 		var sky_top := Color("#7dd3fc") if is_wet_warm else Color("#334155")
 		var sky_bot := Color("#fef08a") if is_wet_warm else Color("#94a3b8")
 		var steps := 10
@@ -142,14 +142,14 @@ static func build_top_left_valley_sign_and_medallions(hud: Control) -> void:
 	hud._import_btn.pressed.connect(hud._on_import_pressed)
 	preset_row.add_child(hud._import_btn)
 
-	# Row 2: 1v1 Strategy Matchup Selector Panel (Estrategia A ⚔️ Estrategia B [🔄])
-	var matchup_card := PanelContainer.new()
-	matchup_card.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_card(EvoUiStyle.COLOR_PARCHMENT_ALT, EvoUiStyle.COLOR_GOLD_BEVEL, 3))
-	sign_vbox.add_child(matchup_card)
+	# Row 2A: 1v1 Strategy Matchup Selector Panel
+	hud._matchup_card = PanelContainer.new()
+	hud._matchup_card.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_card(EvoUiStyle.COLOR_PARCHMENT_ALT, EvoUiStyle.COLOR_GOLD_BEVEL, 3))
+	sign_vbox.add_child(hud._matchup_card)
 
 	var matchup_row := HBoxContainer.new()
 	matchup_row.add_theme_constant_override("separation", 3)
-	matchup_card.add_child(matchup_row)
+	hud._matchup_card.add_child(matchup_row)
 
 	var sw_a := ColorRect.new()
 	sw_a.custom_minimum_size = Vector2(10, 10)
@@ -201,6 +201,31 @@ static func build_top_left_valley_sign_and_medallions(hud: Control) -> void:
 	hud.strategy_b_option = opt_b
 	hud.matchup_reset_button = reset_btn
 
+	# Row 2B: Multipolar 4-Realms Badge (shown only on preset-four-realms)
+	hud._four_realms_badge = PanelContainer.new()
+	hud._four_realms_badge.visible = false
+	hud._four_realms_badge.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_card(EvoUiStyle.COLOR_PARCHMENT_ALT, EvoUiStyle.COLOR_GOLD_BEVEL, 3))
+	sign_vbox.add_child(hud._four_realms_badge)
+
+	var fr_row := HBoxContainer.new()
+	fr_row.add_theme_constant_override("separation", 4)
+	hud._four_realms_badge.add_child(fr_row)
+
+	hud._four_realms_lbl = Label.new()
+	hud._four_realms_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud._four_realms_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hud._four_realms_lbl.clip_text = true
+	hud._four_realms_lbl.add_theme_font_size_override("font_size", 10)
+	hud._four_realms_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
+	fr_row.add_child(hud._four_realms_lbl)
+
+	var fr_reset_btn := Button.new()
+	fr_reset_btn.text = "🔄"
+	fr_reset_btn.custom_minimum_size = Vector2(24, 20)
+	fr_reset_btn.add_theme_font_size_override("font_size", 10)
+	fr_reset_btn.pressed.connect(hud._on_matchup_reset_pressed)
+	fr_row.add_child(fr_reset_btn)
+
 	# Row 3: 3 Artifact Buttons (Diario, Linajes, Forja)
 	var artifacts_row := HBoxContainer.new()
 	artifacts_row.add_theme_constant_override("separation", 3)
@@ -231,10 +256,10 @@ static func build_top_right_clock(hud: Control) -> void:
 	clock_frame.anchor_right = 1.0
 	clock_frame.anchor_top = 0.0
 	clock_frame.anchor_bottom = 0.0
-	clock_frame.offset_left = -292
+	clock_frame.offset_left = -308
 	clock_frame.offset_right = -8
 	clock_frame.offset_top = 8
-	clock_frame.offset_bottom = 90
+	clock_frame.offset_bottom = 96
 	clock_frame.add_theme_stylebox_override("panel", EvoUiStyle.make_wood_frame_box(4))
 	hud.add_child(clock_frame)
 
@@ -244,7 +269,7 @@ static func build_top_right_clock(hud: Control) -> void:
 
 	# Left: Compact Illustrated Season & Tide Window
 	var portrait_card := PanelContainer.new()
-	portrait_card.custom_minimum_size = Vector2(48, 0)
+	portrait_card.custom_minimum_size = Vector2(46, 0)
 	portrait_card.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_card(EvoUiStyle.COLOR_WOOD_DARK, EvoUiStyle.COLOR_GOLD_BEVEL, 2))
 	clock_hbox.add_child(portrait_card)
 
@@ -255,7 +280,7 @@ static func build_top_right_clock(hud: Control) -> void:
 	hud._season_portrait = SeasonTidePortrait.new()
 	hud._season_portrait.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud._season_portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	hud._season_portrait.custom_minimum_size = Vector2(42, 44)
+	hud._season_portrait.custom_minimum_size = Vector2(40, 46)
 	portrait_vbox.add_child(hud._season_portrait)
 
 	var tide_row := HBoxContainer.new()
@@ -269,40 +294,50 @@ static func build_top_right_clock(hud: Control) -> void:
 	hud._sea_level_label.add_theme_color_override("font_color", EvoUiStyle.COLOR_GOLD_TEXT)
 	tide_row.add_child(hud._sea_level_label)
 
-	# Right: Generation Dial, Time Controls & Compact Mana Bar
+	# Right: Generation Dial, Weather Forecast, Time Controls & Mana Bar
 	var dial_panel := PanelContainer.new()
 	dial_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dial_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_parchment_panel(4, false))
 	clock_hbox.add_child(dial_panel)
 
 	var dial_vbox := VBoxContainer.new()
-	dial_vbox.add_theme_constant_override("separation", 3)
+	dial_vbox.add_theme_constant_override("separation", 2)
 	dial_panel.add_child(dial_vbox)
 
-	# Row 1: Generation & Season Banner
+	# Row 1: Generation + Thinking Progress Badge + Weather Phase Forecast
 	var gen_row := HBoxContainer.new()
 	gen_row.add_theme_constant_override("separation", 4)
 	dial_vbox.add_child(gen_row)
 
 	hud._gen_label = Label.new()
 	hud._gen_label.text = "📅 Gen 0"
-	hud._gen_label.add_theme_font_size_override("font_size", 11)
+	hud._gen_label.add_theme_font_size_override("font_size", 10)
 	hud._gen_label.add_theme_color_override("font_color", EvoUiStyle.COLOR_WOOD_DARK)
 	gen_row.add_child(hud._gen_label)
 
+	hud._thinking_badge_lbl = Label.new()
+	hud._thinking_badge_lbl.visible = false
+	hud._thinking_badge_lbl.add_theme_font_size_override("font_size", 10)
+	hud._thinking_badge_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_AMBER_WARN)
+	gen_row.add_child(hud._thinking_badge_lbl)
+
 	hud._season_label = Label.new()
-	hud._season_label.text = "☀️ Primavera Cálida"
-	hud._season_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hud._season_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hud._season_label.clip_text = true
-	hud._season_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	hud._season_label.add_theme_font_size_override("font_size", 10)
-	hud._season_label.add_theme_color_override("font_color", EvoUiStyle.COLOR_SEPIA)
+	hud._season_label.visible = false
 	gen_row.add_child(hud._season_label)
 
-	# Row 2: Time Controls + Follow Events Camera Toggle + Settings Gear
+	hud._weather_badge_lbl = Label.new()
+	hud._weather_badge_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud._weather_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hud._weather_badge_lbl.clip_text = true
+	hud._weather_badge_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	hud._weather_badge_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
+	hud._weather_badge_lbl.add_theme_font_size_override("font_size", 9)
+	hud._weather_badge_lbl.add_theme_color_override("font_color", EvoUiStyle.COLOR_SEPIA)
+	gen_row.add_child(hud._weather_badge_lbl)
+
+	# Row 2: Time Controls + Intentions Toggle + Follow Events + Settings Gear
 	var time_row := HBoxContainer.new()
-	time_row.add_theme_constant_override("separation", 3)
+	time_row.add_theme_constant_override("separation", 2)
 	dial_vbox.add_child(time_row)
 
 	hud._play_btn = Button.new()
@@ -321,11 +356,20 @@ static func build_top_right_clock(hud: Control) -> void:
 	hud._speed_btn.pressed.connect(hud._on_speed_pressed)
 	time_row.add_child(hud._speed_btn)
 
+	hud._intentions_btn = Button.new()
+	hud._intentions_btn.toggle_mode = true
+	hud._intentions_btn.button_pressed = EvoUserSettings.show_intentions_overlay
+	hud._intentions_btn.text = "👁"
+	hud._intentions_btn.custom_minimum_size = Vector2(22, 21)
+	hud._intentions_btn.add_theme_font_size_override("font_size", 10)
+	hud._intentions_btn.toggled.connect(hud._on_intentions_toggled)
+	time_row.add_child(hud._intentions_btn)
+
 	hud._follow_events_btn = Button.new()
 	hud._follow_events_btn.toggle_mode = true
 	hud._follow_events_btn.button_pressed = false
 	hud._follow_events_btn.text = "🎥"
-	hud._follow_events_btn.custom_minimum_size = Vector2(24, 21)
+	hud._follow_events_btn.custom_minimum_size = Vector2(22, 21)
 	hud._follow_events_btn.add_theme_font_size_override("font_size", 10)
 	hud._follow_events_btn.toggled.connect(hud._on_follow_events_toggled)
 	time_row.add_child(hud._follow_events_btn)
@@ -333,7 +377,7 @@ static func build_top_right_clock(hud: Control) -> void:
 	hud._settings_btn = Button.new()
 	hud._settings_btn.icon = EvoUiStyle.get_pixel_icon("settings_gear")
 	hud._settings_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hud._settings_btn.custom_minimum_size = Vector2(24, 21)
+	hud._settings_btn.custom_minimum_size = Vector2(22, 21)
 	hud._settings_btn.pressed.connect(hud._on_settings_btn_pressed)
 	time_row.add_child(hud._settings_btn)
 
@@ -364,12 +408,23 @@ static func build_top_right_clock(hud: Control) -> void:
 	mana_hbox.add_child(hud._pressure_bar)
 
 
+static func update_thinking_badge(hud: Control) -> void:
+	if hud._thinking_badge_lbl == null:
+		return
+	if hud._thinking_active and hud._thinking_total > 0:
+		hud._thinking_badge_lbl.visible = true
+		hud._thinking_badge_lbl.text = "🧠 %d/%d" % [hud._thinking_done, hud._thinking_total]
+		hud._thinking_badge_lbl.tooltip_text = EvoI18n.t(hud._lang, "ui.deliberating")
+	else:
+		hud._thinking_badge_lbl.visible = false
+
+
 static func build_settings_popup(hud: Control) -> void:
 	EvoHudSettingsModals.build_settings_popup(hud)
-	hud._settings_popup.offset_left = -668
-	hud._settings_popup.offset_right = -298
+	hud._settings_popup.offset_left = -694
+	hud._settings_popup.offset_right = -314
 	hud._settings_popup.offset_top = 44
-	hud._settings_popup.offset_bottom = 444
+	hud._settings_popup.offset_bottom = 472
 
 
 static func refresh_strategies_for_hud(hud: Control, state: EvoTypes.WorldState, lang: String = "es") -> void:
@@ -379,6 +434,18 @@ static func refresh_strategies_for_hud(hud: Control, state: EvoTypes.WorldState,
 	hud.matchup_vs_label.text = EvoI18n.t(lang, "hud_matchup_vs")
 	hud.matchup_reset_button.text = EvoI18n.t(lang, "hud_matchup_reset")
 	hud.matchup_reset_button.tooltip_text = EvoI18n.t(lang, "hud_matchup_reset_tip")
+
+	var is_four_realms := state != null and state.preset_id == "preset-four-realms"
+	if hud._matchup_card != null:
+		hud._matchup_card.visible = not is_four_realms
+	if hud._four_realms_badge != null:
+		hud._four_realms_badge.visible = is_four_realms
+		if is_four_realms and hud._four_realms_lbl != null:
+			hud._four_realms_lbl.text = EvoUiStyle.tr_text(
+				lang,
+				"🤝 · ⚔️ · ⚖️ · 🔬 4 Reinos Multipolar",
+				"🤝 · ⚔️ · ⚖️ · 🔬 4 Multipolar Realms"
+			)
 
 	if state == null or state.strategies_catalog.is_empty():
 		return
@@ -398,7 +465,6 @@ static func refresh_strategies_for_hud(hud: Control, state: EvoTypes.WorldState,
 		ordered_ids.append(extra_id)
 
 	hud._suppress_strategy_signal = true
-
 	hud.strategy_a_option.clear()
 	hud.strategy_b_option.clear()
 
@@ -419,18 +485,14 @@ static func refresh_strategies_for_hud(hud: Control, state: EvoTypes.WorldState,
 
 	hud.strategy_a_option.select(idx_a)
 	hud.strategy_b_option.select(idx_b)
-
 	hud._suppress_strategy_signal = false
 
-	var strat_a_id := ordered_ids[idx_a]
-	var strat_b_id := ordered_ids[idx_b]
-	var strat_a: EvoTypes.StrategyDef = state.strategies_catalog[strat_a_id]
-	var strat_b: EvoTypes.StrategyDef = state.strategies_catalog[strat_b_id]
-
+	var strat_a: EvoTypes.StrategyDef = state.strategies_catalog[ordered_ids[idx_a]]
+	var strat_b: EvoTypes.StrategyDef = state.strategies_catalog[ordered_ids[idx_b]]
 	hud.strategy_a_swatch.color = Color.from_string(strat_a.color, Color("#10B981"))
 	hud.strategy_b_swatch.color = Color.from_string(strat_b.color, Color("#EF4444"))
-	hud.strategy_a_option.tooltip_text = _build_strategy_tooltip(state, strat_a, lang, EvoUserSettings.primary_model)
-	hud.strategy_b_option.tooltip_text = _build_strategy_tooltip(state, strat_b, lang, EvoUserSettings.secondary_model)
+	hud.strategy_a_option.tooltip_text = _build_strategy_tooltip(state, strat_a, lang, EvoUserSettings.get_active_model("A"))
+	hud.strategy_b_option.tooltip_text = _build_strategy_tooltip(state, strat_b, lang, EvoUserSettings.get_active_model("B"))
 
 
 static func _build_strategy_tooltip(
@@ -462,32 +524,48 @@ static func _build_strategy_tooltip(
 	]
 
 
+static func _weather_icon(phase: String) -> String:
+	match phase:
+		"wet_bloom":
+			return "🌧"
+		"drought":
+			return "🏜"
+		"frost":
+			return "❄"
+	return "☀"
+
+
 static func update_static_labels(hud: Control) -> void:
 	if hud._preset_option == null:
 		return
 
-	var prev_sel := maxi(0, hud._preset_option.selected)
-	hud._preset_option.clear()
-	var preset_names_es := [
-		"🌍 El Valle del Rift",
-		"🏝️ Archipiélago de Darwin",
-		"🗿 La Isla Finita"
-	]
-	var preset_names_en := [
-		"🌍 The Rift Valley",
-		"🏝️ Darwin's Archipelago",
-		"🗿 The Finite Island"
-	]
-	for i in range(PRESET_LIST.size()):
-		var lbl_str: String = preset_names_en[i] if hud._lang == "en" else preset_names_es[i]
-		hud._preset_option.add_item(lbl_str, i)
-		hud._preset_option.set_item_metadata(i, PRESET_LIST[i])
-	if hud._world_state != null:
-		var idx := PRESET_LIST.find(hud._world_state.preset_id)
-		if idx >= 0:
-			hud._preset_option.select(idx)
-	elif prev_sel < hud._preset_option.item_count:
-		hud._preset_option.select(prev_sel)
+	var preset_key := "%s:%s" % [hud._lang, hud._world_state.preset_id if hud._world_state != null else ""]
+	if str(hud.get_meta("_last_preset_key", "")) != preset_key or hud._preset_option.item_count != PRESET_LIST.size():
+		hud.set_meta("_last_preset_key", preset_key)
+		var prev_sel := maxi(0, hud._preset_option.selected)
+		hud._preset_option.clear()
+		var preset_names_es := [
+			"🌍 El Valle del Rift",
+			"🏝️ Archipiélago de Darwin",
+			"🗿 La Isla Finita",
+			"🏛️ Cuenca de las Cuatro Tierras"
+		]
+		var preset_names_en := [
+			"🌍 The Rift Valley",
+			"🏝️ Darwin's Archipelago",
+			"🗿 The Finite Island",
+			"🏛️ The Crossroads Basin"
+		]
+		for i in range(PRESET_LIST.size()):
+			var lbl_str: String = preset_names_en[i] if hud._lang == "en" else preset_names_es[i]
+			hud._preset_option.add_item(lbl_str, i)
+			hud._preset_option.set_item_metadata(i, PRESET_LIST[i])
+		if hud._world_state != null:
+			var idx := PRESET_LIST.find(hud._world_state.preset_id)
+			if idx >= 0:
+				hud._preset_option.select(idx)
+		elif prev_sel < hud._preset_option.item_count:
+			hud._preset_option.select(prev_sel)
 
 	refresh_strategies_for_hud(hud, hud._world_state, hud._lang)
 
@@ -496,10 +574,7 @@ static func update_static_labels(hud: Control) -> void:
 	hud._import_btn.text = "📂"
 	hud._import_btn.tooltip_text = EvoUiStyle.tr_text(hud._lang, "Importar Mundo (JSON)", "Import World (JSON)")
 
-	if hud._is_playing:
-		hud._play_btn.text = EvoUiStyle.tr_text(hud._lang, "⏸ Pausa", "⏸ Pause")
-	else:
-		hud._play_btn.text = EvoUiStyle.tr_text(hud._lang, "▶ Play", "▶ Play")
+	hud._play_btn.text = EvoUiStyle.tr_text(hud._lang, "⏸ Pausa", "⏸ Pause") if hud._is_playing else EvoUiStyle.tr_text(hud._lang, "▶ Play", "▶ Play")
 	EvoUiStyle.apply_button_active(hud._play_btn, hud._is_playing)
 
 	hud._step_btn.text = EvoUiStyle.tr_text(hud._lang, "⏭ +1", "⏭ +1")
@@ -507,12 +582,13 @@ static func update_static_labels(hud: Control) -> void:
 	hud._speed_btn.text = str(speed_labels[clampi(hud._speed_index, 0, 2)])
 	EvoUiStyle.apply_button_active(hud._speed_btn, hud._speed_index != 1)
 
+	hud._intentions_btn.text = "👁"
+	hud._intentions_btn.tooltip_text = EvoI18n.t(hud._lang, "ui.intentions")
+	hud._intentions_btn.set_pressed_no_signal(EvoUserSettings.show_intentions_overlay)
+	EvoUiStyle.apply_button_active(hud._intentions_btn, EvoUserSettings.show_intentions_overlay)
+
 	hud._follow_events_btn.text = "🎥"
-	hud._follow_events_btn.tooltip_text = EvoUiStyle.tr_text(
-		hud._lang,
-		"Seguir eventos clave del turno",
-		"Follow key turn events"
-	)
+	hud._follow_events_btn.tooltip_text = EvoUiStyle.tr_text(hud._lang, "Seguir eventos clave del turno", "Follow key turn events")
 	EvoUiStyle.apply_button_active(hud._follow_events_btn, hud._follow_events_btn.button_pressed)
 
 	hud._notebook_btn.text = EvoUiStyle.tr_text(hud._lang, "📖 Diario", "📖 Journal")
@@ -536,11 +612,7 @@ static func update_static_labels(hud: Control) -> void:
 	var fit_map_btn := hud.get_meta("_fit_map_btn", null) as Button
 	if fit_map_btn != null:
 		fit_map_btn.text = EvoUiStyle.tr_text(hud._lang, "Mapa", "Map")
-		fit_map_btn.tooltip_text = EvoUiStyle.tr_text(
-			hud._lang,
-			"Vista de mapa completo (Tecla F / 0)",
-			"Full map view (Key F / 0)"
-		)
+		fit_map_btn.tooltip_text = EvoUiStyle.tr_text(hud._lang, "Vista de mapa completo (Tecla F / 0)", "Full map view (Key F / 0)")
 
 	hud._legend_toggle_btn.text = "🗺️"
 	hud._legend_toggle_btn.tooltip_text = EvoUiStyle.tr_text(hud._lang, "🗺️ Leyenda", "🗺️ Legend")
@@ -552,39 +624,49 @@ static func update_static_labels(hud: Control) -> void:
 	EvoUiStyle.apply_button_active(hud._tab_deme_btn, hud._inspector_tab == "deme")
 	EvoUiStyle.apply_button_active(hud._tab_traits_btn, hud._inspector_tab == "traits")
 	EvoUiStyle.apply_button_active(hud._tab_habitat_btn, hud._inspector_tab == "habitat")
+	update_thinking_badge(hud)
 
 
 static func update_top_bar_state(hud: Control) -> void:
 	if hud._world_state == null:
 		return
-	if hud.strategy_a_option != null and hud.strategy_a_option.item_count != hud._world_state.strategies_catalog.size():
-		refresh_strategies_for_hud(hud, hud._world_state, hud._lang)
-	var year_num := int(hud._world_state.generation / 2) + 1
+	var state: EvoTypes.WorldState = hud._world_state
+	if hud.strategy_a_option != null and hud.strategy_a_option.item_count != state.strategies_catalog.size():
+		refresh_strategies_for_hud(hud, state, hud._lang)
+	var year_num := int(state.generation / 2) + 1
 	hud._gen_label.text = EvoUiStyle.tr_text(
 		hud._lang,
-		"📅 Año %d · Gen %d" % [year_num, hud._world_state.generation],
-		"📅 Yr %d · Gen %d" % [year_num, hud._world_state.generation]
+		"📅 A%d · G%d" % [year_num, state.generation],
+		"📅 Y%d · G%d" % [year_num, state.generation]
 	)
-	var is_wet: bool = (hud._world_state.season == "wet_warm")
-	if is_wet:
-		hud._season_label.text = EvoUiStyle.tr_text(hud._lang, "☀️ Primavera Cálida", "☀️ Warm Spring")
-	else:
-		hud._season_label.text = EvoUiStyle.tr_text(hud._lang, "❄️ Invierno Seco", "❄️ Dry Winter")
+	var is_wet: bool = (state.season == "wet_warm")
+	hud._season_label.text = EvoUiStyle.tr_text(hud._lang, "☀️ Primavera Cálida", "☀️ Warm Spring") if is_wet else EvoUiStyle.tr_text(hud._lang, "❄️ Invierno Seco", "❄️ Dry Winter")
 
-	var sea_pct := int(round(hud._world_state.sea_level * 100.0))
+	var cur_w := EvoI18n.t(hud._lang, "weather." + state.weather_phase)
+	var nxt_w := EvoI18n.t(hud._lang, "weather." + state.next_weather_phase)
+	var w_txt := "%s %s" % [_weather_icon(state.weather_phase), cur_w]
+	if state.next_weather_phase != state.weather_phase:
+		w_txt += " → %s %s" % [_weather_icon(state.next_weather_phase), nxt_w]
+	hud._weather_badge_lbl.text = w_txt
+	hud._weather_badge_lbl.tooltip_text = "%s\n%s" % [
+		hud._season_label.text,
+		EvoI18n.t(hud._lang, "weather.forecast", {"next": nxt_w, "turns": str(state.weather_turns_left)})
+	]
+
+	var sea_pct := int(round(state.sea_level * 100.0))
 	hud._sea_level_label.text = "🌊 %d%%" % sea_pct
-	hud._season_portrait.set_state(is_wet, hud._world_state.sea_level)
+	hud._season_portrait.set_state(is_wet, state.sea_level)
 
-	if hud._world_state.unlimited_pressure_mode:
+	if state.unlimited_pressure_mode:
 		hud._pressure_label.text = EvoUiStyle.tr_text(hud._lang, "⚡ ∞ Maná", "⚡ ∞ Mana")
 		hud._pressure_bar.value = 100.0
 	else:
-		hud._pressure_label.text = "⚡ %d · +%d/g" % [hud._world_state.selective_pressure_points, hud._world_state.selective_pressure_regen_per_turn]
-		hud._pressure_bar.value = clampf(float(hud._world_state.selective_pressure_points), 0.0, 100.0)
+		hud._pressure_label.text = "⚡ %d · +%d/g" % [state.selective_pressure_points, state.selective_pressure_regen_per_turn]
+		hud._pressure_bar.value = clampf(float(state.selective_pressure_points), 0.0, 100.0)
 
+	update_thinking_badge(hud)
 	EvoHudSettingsModals.refresh_settings_popup(hud)
 
 
 static func refresh_decision_model_selectors(hud: Control) -> void:
 	EvoHudSettingsModals.refresh_decision_model_selectors(hud)
-

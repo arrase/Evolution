@@ -149,15 +149,15 @@ static func synthesize_milestone_trait(
 			var dom_dec: EvoTypes.DecisionDef = state.decisions_catalog[baldwin_dec_id]
 			var dv := dom_dec.vector
 			raw_vec = EvoTypes.BiophysicalVector.new(
-				maxf(0.10, dv.metabolic_cost * 0.70),
-				clampf(maxf(0.15, dv.extraction_efficiency * 0.80), 0.0, 0.85),
-				clampf(dv.ecological_impact * 0.60, -0.50, 0.50),
-				clampf(maxf(0.10, dv.spatial_mobility * 0.80), 0.0, 0.85),
-				clampf(maxf(0.10, dv.social_cohesion * 0.80), 0.0, 0.85),
-				clampf(maxf(0.20, dv.transmission_threshold * 0.80), 0.10, 0.85)
+				clampf(dv.metabolic_cost * 0.40, -0.15, 0.30),
+				clampf(dv.extraction_efficiency * 0.45, -0.30, 0.40),
+				clampf(dv.ecological_impact * 0.45, -0.35, 0.35),
+				clampf(dv.spatial_mobility * 0.45, -0.30, 0.40),
+				clampf(dv.social_cohesion * 0.45, -0.30, 0.40),
+				clampf(maxf(0.12, dv.transmission_threshold * 0.45), 0.10, 0.50)
 			)
 		else:
-			raw_vec = EvoTypes.BiophysicalVector.new(0.18, 0.35, 0.10, 0.30, 0.20, 0.20)
+			raw_vec = EvoTypes.BiophysicalVector.new(0.10, 0.22, 0.06, 0.18, 0.14, 0.16)
 
 	var candidate_name := "%s (%s)" % [base_name, biome_label]
 	if candidate_name.length() > 60:
@@ -253,6 +253,99 @@ static func _get_root_lineage_id(lid: String, lineage_tree: Dictionary) -> Strin
 	return cur
 
 
+static func _ethos_distance(a: Dictionary, b: Dictionary) -> Vector2:
+	var dm := float(a["martial"]) - float(b["martial"])
+	var dmc := float(a["mercantile"]) - float(b["mercantile"])
+	var dc := float(a["communal"]) - float(b["communal"])
+	return Vector2(sqrt(dm * dm + dmc * dmc + dc * dc), absf(dm) + absf(dmc) + absf(dc))
+
+
+static func _find_schism_strategy(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> String:
+	if state.generation < 8 or not state.strategies_catalog.has(deme.strategy_id):
+		return ""
+	var cur_strat: EvoTypes.StrategyDef = state.strategies_catalog[deme.strategy_id]
+	var cur_dist := _ethos_distance(deme.ethos, cur_strat.initial_ethos)
+	if cur_dist.x < 0.70 and cur_dist.y < 1.15:
+		return ""
+	var best_id := ""
+	var best_euclid := cur_dist.x - 0.10
+	for sid in state.strategies_catalog.keys():
+		if str(sid) == deme.strategy_id:
+			continue
+		var cand: EvoTypes.StrategyDef = state.strategies_catalog[sid]
+		var d := _ethos_distance(deme.ethos, cand.initial_ethos).x
+		if d < best_euclid:
+			best_euclid = d
+			best_id = str(sid)
+	return best_id
+
+
+static func _apply_cultural_schism(
+	state: EvoTypes.WorldState,
+	deme: EvoTypes.Deme,
+	next_strat_id: String,
+	lang: String
+) -> EvoTypes.ChronicleEntry:
+	var old_lineage_id := deme.lineage_id
+	var parent_name := (state.lineage_tree[old_lineage_id] as EvoTypes.LineageNode).name if state.lineage_tree.has(old_lineage_id) else deme.name
+	var ancestor_hex_id := (state.lineage_tree[old_lineage_id] as EvoTypes.LineageNode).founder_hex_id if state.lineage_tree.has(old_lineage_id) else deme.hex_id
+	var next_strat: EvoTypes.StrategyDef = state.strategies_catalog[next_strat_id]
+	var next_color := _select_distinct_color(deme.color, state.lineage_tree)
+	var strat_name := EvoI18n.strategy_name(lang, next_strat)
+	var base_lin_id := "lineage-%d-schism-%s" % [state.generation, _slugify(deme.id)]
+	var new_lin_id := base_lin_id
+	var l_suf := 2
+	while state.lineage_tree.has(new_lin_id):
+		new_lin_id = "%s-%d" % [base_lin_id, l_suf]
+		l_suf += 1
+
+	var new_node := EvoTypes.LineageNode.new()
+	new_node.id = new_lin_id
+	new_node.parent_id = old_lineage_id
+	new_node.name = "%s (%s)" % [strat_name, deme.hex_id]
+	new_node.strategy_id = next_strat_id
+	new_node.color = next_color
+	new_node.founded_generation = state.generation
+	new_node.extinct_generation = -1
+	new_node.founder_hex_id = deme.hex_id
+	new_node.divergence_reason = "cultural_schism"
+	new_node.biological_trait_ids = deme.biological_trait_ids.duplicate()
+	new_node.cultural_trait_ids = deme.cultural_trait_ids.duplicate()
+	new_node.acquired_trait_ids = deme.biological_trait_ids + deme.cultural_trait_ids
+
+	state.lineage_tree[new_lin_id] = new_node
+	deme.lineage_id = new_lin_id
+	deme.strategy_id = next_strat_id
+	deme.color = next_color
+
+	if state.lineage_tree.has(old_lineage_id):
+		var any_old := false
+		for odid in state.demes.keys():
+			if (state.demes[odid] as EvoTypes.Deme).lineage_id == old_lineage_id:
+				any_old = true
+				break
+		if not any_old:
+			(state.lineage_tree[old_lineage_id] as EvoTypes.LineageNode).extinct_generation = state.generation
+
+	EvoRelations.remember(deme, state, "Cultural schism! Your society embraced %s." % strat_name)
+	EvoRelations.add_social_memory(deme, state, "Cultural schism: broke from %s and adopted %s ethos." % [parent_name, strat_name])
+	EvoTypes.push_event(state, "cultural_schism", ancestor_hex_id, deme.hex_id, deme.id)
+	var params := {"actor": deme.name, "parent": parent_name, "hex": deme.hex_id}
+	var entry := EvoTypes.ChronicleEntry.new()
+	entry.id = "chronicle-schism-%d-%s" % [state.generation, deme.id]
+	entry.generation = state.generation
+	entry.event_type = "cultural_schism"
+	entry.title = EvoI18n.t(lang, "chronicle_cultural_schism_title", params)
+	entry.causal_explanation = EvoI18n.t(lang, "chronicle_cultural_schism_desc", params)
+	entry.hex_id = deme.hex_id
+	entry.deme_id = deme.id
+	entry.actor_name = deme.name
+	entry.target_name = parent_name
+	entry.lineage_id = new_lin_id
+	state.chronicle.append(entry)
+	return entry
+
+
 static func run_milestone_phase(
 	state: EvoTypes.WorldState,
 	lang: String = "es"
@@ -316,6 +409,15 @@ static func run_milestone_phase(
 				"decision_id": action_type
 			})
 
+		var schism_strat := _find_schism_strategy(deme, state)
+		if schism_strat != "":
+			candidates.append({
+				"priority": 1,
+				"trigger_type": "cultural_schism",
+				"deme_id": deme.id,
+				"decision_id": schism_strat
+			})
+
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return int(a["priority"]) < int(b["priority"])
 	)
@@ -332,6 +434,9 @@ static func run_milestone_phase(
 		var dec_id := str(cand["decision_id"])
 
 		var deme: EvoTypes.Deme = state.demes[target_id]
+		if trigger_type == "cultural_schism":
+			added_entries.append(_apply_cultural_schism(state, deme, dec_id, lang))
+			continue
 		deme.set_meta("baldwin_decision_id", dec_id)
 		var new_trait := synthesize_milestone_trait(state, deme, trigger_type, lang)
 		state.traits_catalog[new_trait.id] = new_trait
@@ -419,6 +524,7 @@ static func run_milestone_phase(
 		entry.causal_explanation = new_trait.description
 		entry.hex_id = deme.hex_id
 		entry.deme_id = deme.id
+		entry.actor_name = deme.name
 		entry.lineage_id = deme.lineage_id
 		entry.trait_id = new_trait.id
 		state.chronicle.append(entry)

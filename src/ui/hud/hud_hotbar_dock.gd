@@ -392,7 +392,7 @@ static func refresh_legend_for_hud(hud: Control, state: EvoTypes.WorldState, lan
 			_add_legend_row(hud._legend_vbox, Color("#eab308"), EvoUiStyle.tr_text(lang, "R/Kmax 30–64% · Alimento moderado", "R/Kmax 30–64% · Moderate food"))
 			_add_legend_row(hud._legend_vbox, Color("#92400e"), EvoUiStyle.tr_text(lang, "R/Kmax < 30% · Suelo agotado", "R/Kmax < 30% · Depleted resources"))
 			_add_legend_row(hud._legend_vbox, Color("#f59e0b"), EvoUiStyle.tr_text(lang, "Borde discontinuo · K/Kmax degradado (< 85%)", "Dashed border · Degraded K/Kmax (< 85%)"))
-			_add_legend_row(hud._legend_vbox, Color("#22c55e"), EvoUiStyle.tr_text(lang, "🍖 Barra Ingesta / Necesidad calórica", "🍖 Caloric Intake / Need bar"), "icon_forage")
+			_add_legend_row(hud._legend_vbox, Color("#22c55e"), EvoUiStyle.tr_text(lang, "🌾 Cápsula % ingesta sobre aldea (≥100% verde · <75% rojo)", "🌾 Adequacy % pill above village (≥100% green · <75% red)"), "icon_forage")
 		"health":
 			title.text = EvoUiStyle.tr_text(lang, "✚ Lente: Salubridad y Epidemias", "✚ Lens: Salubrity & Epidemics")
 			_add_legend_row(hud._legend_vbox, Color("#10b981"), EvoUiStyle.tr_text(lang, "Salubridad ≥ 75% · Sana (resiste contagio)", "Salubrity ≥ 75% · Healthy (resists contagion)"))
@@ -402,26 +402,46 @@ static func refresh_legend_for_hud(hud: Control, state: EvoTypes.WorldState, lan
 			_add_legend_row(hud._legend_vbox, Color("#06b6d4"), EvoUiStyle.tr_text(lang, "🛡️ Anillo cian de inmunidad temporal", "🛡️ Cyan ring of temporary immunity"), "icon_immune")
 			_add_legend_row(hud._legend_vbox, Color("#a3e635"), EvoUiStyle.tr_text(lang, "➔ Flecha de contagio epidémico", "➔ Epidemic contagion arrow"), "icon_epidemic")
 		"diplomacy":
-			title.text = EvoUiStyle.tr_text(lang, "🤝 Lente: Diplomacia y Conflictos", "🤝 Lens: Diplomacy & Conflicts")
-			_add_legend_row(hud._legend_vbox, Color("#10b981"), EvoUiStyle.tr_text(lang, "🤝 Pacto activo (grosor = duración)", "🤝 Active pact (thickness = duration)"), "icon_pact")
-			_add_legend_row(hud._legend_vbox, Color("#34d399"), EvoUiStyle.tr_text(lang, "Cooperación incipiente (1 turno)", "Incipient cooperation (1 turn)"), "icon_cooperate")
-			_add_legend_row(hud._legend_vbox, Color("#be123c"), EvoUiStyle.tr_text(lang, "🩸 Vendetta activa (línea discontinua)", "🩸 Active vendetta (dashed line)"), "icon_vendetta")
-			_add_legend_row(hud._legend_vbox, Color("#ef4444"), EvoUiStyle.tr_text(lang, "⚔️ Guerra / Asedio (flecha direccional)", "⚔️ War / Siege (directional arrow)"), "icon_war")
-			_add_legend_row(hud._legend_vbox, Color("#f97316"), EvoUiStyle.tr_text(lang, "🔥 Incursión / Saqueo (flecha direccional)", "🔥 Raid / Pillage (directional arrow)"), "icon_raid")
-			_add_legend_row(hud._legend_vbox, Color("#f59e0b"), EvoUiStyle.tr_text(lang, "🪙 Tributo (quien paga ➔ quien cobra)", "🪙 Tribute (payer ➔ receiver)"), "icon_tribute")
+			title.text = EvoUiStyle.tr_text(lang, "🤝 Lente: Diplomacia y Relaciones", "🤝 Lens: Diplomacy & Relations")
+			_add_legend_row(hud._legend_vbox, Color("#10b981"), EvoUiStyle.tr_text(lang, "Arco de confianza: + Verde · ± Ámbar · − Carmesí", "Trust arc: + Emerald · ± Amber · − Crimson"), "icon_cooperate")
+			_add_legend_row(hud._legend_vbox, Color("#10b981"), EvoUiStyle.tr_text(lang, "🤝 Pacto activo (doble arco esmeralda)", "🤝 Active pact (emerald double arc)"), "icon_pact")
+			_add_legend_row(hud._legend_vbox, Color("#be123c"), EvoUiStyle.tr_text(lang, "🩸 Vendetta / Enemistad (arco dentado carmesí)", "🩸 Active feud (jagged crimson arc)"), "icon_vendetta")
+			_add_legend_row(hud._legend_vbox, Color("#c084fc"), EvoUiStyle.tr_text(lang, "👑 Vasallaje (arco púrpura/oro vasallo ➔ señor)", "👑 Vassalage (purple/gold arc vassal ➔ overlord)"), "icon_tribute")
+			_add_legend_row(hud._legend_vbox, Color("#38bdf8"), EvoUiStyle.tr_text(lang, "🕊️ Tregua activa (arco cian discontinuo)", "🕊️ Active truce (dashed cyan arc)"))
+			_add_legend_row(hud._legend_vbox, Color("#34d399"), EvoUiStyle.tr_text(lang, "🤝 Comercio / Ayuda · ⚔️ Guerra / Saqueo / Revuelta", "🤝 Trade / Aid · ⚔️ War / Raid / Revolt"), "icon_war")
 			_add_legend_row(hud._legend_vbox, Color("#eab308"), EvoUiStyle.tr_text(lang, "🧱 Unión Amurallada (enlace dorado)", "🧱 Walled Union (golden link)"), "icon_merge")
 		"territory":
-			title.text = EvoUiStyle.tr_text(lang, "🚩 Lente: Dominio Territorial A vs. B", "🚩 Lens: Territorial Control A vs. B")
-			var col_a := Color("#10b981")
-			var col_b := Color("#ef4444")
-			if state != null:
-				if state.strategies_catalog.has(state.strategy_a_id):
-					col_a = Color.from_string((state.strategies_catalog[state.strategy_a_id] as EvoTypes.StrategyDef).color, col_a)
-				if state.strategies_catalog.has(state.strategy_b_id):
-					col_b = Color.from_string((state.strategies_catalog[state.strategy_b_id] as EvoTypes.StrategyDef).color, col_b)
-			_add_legend_row(hud._legend_vbox, col_a, EvoUiStyle.tr_text(lang, "Dominio Estrategia A (urbano y rural)", "Strategy A Control (urban & rural)"))
-			_add_legend_row(hud._legend_vbox, col_b, EvoUiStyle.tr_text(lang, "Dominio Estrategia B (urbano y rural)", "Strategy B Control (urban & rural)"))
-			_add_legend_row(hud._legend_vbox, Color("#fbbf24"), EvoUiStyle.tr_text(lang, "Frontera exterior continua de cada bando", "Continuous outer border per side"))
+			var is_multipolar := state != null and state.preset_id == "preset-four-realms"
+			title.text = EvoUiStyle.tr_text(
+				lang,
+				"🚩 Lente: Dominio Territorial Multipolar" if is_multipolar else "🚩 Lente: Dominio Territorial A vs. B",
+				"🚩 Lens: Multipolar Territorial Control" if is_multipolar else "🚩 Lens: Territorial Control A vs. B"
+			)
+			if is_multipolar and state != null:
+				var shown_slots: Dictionary = {}
+				for d_id in state.demes.keys():
+					var d: EvoTypes.Deme = state.demes[d_id]
+					if shown_slots.has(d.faction_slot):
+						continue
+					shown_slots[d.faction_slot] = true
+					var s_col := Color("#10b981")
+					var s_label := d.faction_slot
+					if state.strategies_catalog.has(d.strategy_id):
+						var s_def: EvoTypes.StrategyDef = state.strategies_catalog[d.strategy_id]
+						s_col = Color.from_string(s_def.color, s_col)
+						s_label = "%s %s" % [s_def.icon, EvoI18n.strategy_name(lang, s_def)]
+					_add_legend_row(hud._legend_vbox, s_col, EvoUiStyle.tr_text(lang, "Dominio %s (urbano y rural)" % s_label, "%s Control (urban & rural)" % s_label))
+			else:
+				var col_a := Color("#10b981")
+				var col_b := Color("#ef4444")
+				if state != null:
+					if state.strategies_catalog.has(state.strategy_a_id):
+						col_a = Color.from_string((state.strategies_catalog[state.strategy_a_id] as EvoTypes.StrategyDef).color, col_a)
+					if state.strategies_catalog.has(state.strategy_b_id):
+						col_b = Color.from_string((state.strategies_catalog[state.strategy_b_id] as EvoTypes.StrategyDef).color, col_b)
+				_add_legend_row(hud._legend_vbox, col_a, EvoUiStyle.tr_text(lang, "Dominio Estrategia A (urbano y rural)", "Strategy A Control (urban & rural)"))
+				_add_legend_row(hud._legend_vbox, col_b, EvoUiStyle.tr_text(lang, "Dominio Estrategia B (urbano y rural)", "Strategy B Control (urban & rural)"))
+			_add_legend_row(hud._legend_vbox, Color("#fbbf24"), EvoUiStyle.tr_text(lang, "Frontera exterior continua de cada bando", "Continuous outer border per realm"))
 			_add_legend_row(hud._legend_vbox, Color("#94a3b8"), EvoUiStyle.tr_text(lang, "Tierra salvaje sin reclamar", "Unclaimed wild territory"))
 		_:
 			title.text = EvoUiStyle.tr_text(lang, "🌿 Lente: Bioma y Asentamientos", "🌿 Lens: Biome & Settlements")

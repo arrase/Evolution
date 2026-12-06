@@ -26,6 +26,20 @@ static func bridge_arch_point(p_a: Vector2, p_b: Vector2, t: float) -> Vector2:
 	return p_a.lerp(p_b, t) + Vector2(0, sin(t * PI) * -10.0)
 
 
+static func sample_road_arc_offset(
+	p_a: Vector2,
+	p_b: Vector2,
+	t: float,
+	arc_offset: float
+) -> Vector2:
+	var diff := p_b - p_a
+	var dist := diff.length()
+	var perp := Vector2(-diff.y, diff.x).normalized() if dist > 0.01 else Vector2.UP
+	var ctrl := (p_a + p_b) * 0.5 + perp * (arc_offset * 2.0)
+	var u := 1.0 - t
+	return (u * u) * p_a + (2.0 * u * t) * ctrl + (t * t) * p_b
+
+
 static func sample_road_path(road: Dictionary, t: float, curve_sign: float = 1.0) -> Vector2:
 	if str(road.get("kind", "")) == "bridge":
 		return bridge_arch_point(road["p_a"] as Vector2, road["p_b"] as Vector2, t)
@@ -43,6 +57,9 @@ static func sample_road_path(road: Dictionary, t: float, curve_sign: float = 1.0
 		if target <= l0 + l1:
 			return pts[1].lerp(pts[2], (target - l0) / maxf(0.01, l1))
 		return pts[2].lerp(pts[3], (target - l0 - l1) / maxf(0.01, l2))
+	var arc_off := float(road.get("arc_offset", 0.0))
+	if absf(arc_off) > 0.01:
+		return sample_road_arc_offset(road["p_a"] as Vector2, road["p_b"] as Vector2, t, arc_off)
 	var curve_f: float = float(road.get("curve_factor", 0.045))
 	return sample_road_curve(road["p_a"] as Vector2, road["p_b"] as Vector2, t, curve_sign, curve_f)
 
@@ -63,6 +80,11 @@ static func build_road_polyline(road: Dictionary, segments: int = 24, curve_sign
 		return out
 	var p_a: Vector2 = road["p_a"]
 	var p_b: Vector2 = road["p_b"]
+	var arc_off := float(road.get("arc_offset", 0.0))
+	if absf(arc_off) > 0.01:
+		for i in range(segments + 1):
+			out.append(sample_road_arc_offset(p_a, p_b, float(i) / float(segments), arc_off))
+		return out
 	var curve_f: float = float(road.get("curve_factor", 0.045))
 	for i in range(segments + 1):
 		out.append(sample_road_curve(p_a, p_b, float(i) / float(segments), curve_sign, curve_f))
@@ -98,14 +120,7 @@ static func draw_cliff_ramp_steps(
 
 
 static func draw_network_roads(r: Node2D) -> void:
-	var has_cull: bool = r._visible_world_rect.size != Vector2.ZERO
-	var cull_rect: Rect2 = r._visible_world_rect.grow(HexMath.HEX_SIZE * 1.5) if has_cull else Rect2()
 	for road in r._roads:
-		if has_cull:
-			var p_a: Vector2 = road["p_a"]
-			var p_b: Vector2 = road["p_b"]
-			if not cull_rect.has_point(p_a) and not cull_rect.has_point(p_b):
-				continue
 		match road["kind"]:
 			"pact":
 				draw_pact_highway(r, road)
@@ -560,7 +575,7 @@ static func draw_raid_animated_plunder(r: Node2D, road: Dictionary) -> void:
 	if flow_type == "raid":
 		for r_i in range(2):
 			var raw_r := fposmod(anim_time * 0.52 + float(r_i) * 0.48, 1.0)
-			var r_pos := sample_road_path(road, lerpf(0.84, 0.18, raw_r), 0.0)
+			var r_pos := sample_road_path(road, lerpf(0.18, 0.84, raw_r), 0.0)
 			EvoWorldOverlayRenderer.draw_centered_sprite(anim_layer, "prop_raid_loot", r_pos + Vector2(9.0, -5.0), 1.05)
 	elif flow_type == "raid_repelled":
 		var clash_pos := sample_road_path(road, 0.72, 0.0)
@@ -635,16 +650,14 @@ static func draw_betrayal_animated_ruin(r: Node2D, road: Dictionary) -> void:
 
 
 static func draw_rural_farm_track(r: Node2D, road: Dictionary) -> void:
+	if r.active_lens in ["diplomacy", "territory"]:
+		return
 	var ci: Node2D = r._network_layer
-	var segments := 20
-	var pts := build_road_polyline(road, segments, 1.0)
-
-	ci.draw_polyline(pts, Color("#23150c"), 11.5)
-	ci.draw_polyline(pts, Color("#6b4423"), 8.5)
-	ci.draw_polyline(pts, Color("#c29b61"), 5.2)
-	draw_cliff_ramp_steps(ci, road, 8.5, Color("#d4a373"), Color("#23150c"))
-	for i in range(2, pts.size() - 1, 2):
-		ci.draw_circle(pts[i], 2.0, Color("#8c5e35"))
+	var pts := build_road_polyline(road, 16, 1.0)
+	ci.draw_polyline(pts, Color(0.24, 0.16, 0.10, 0.36), 6.4)
+	ci.draw_polyline(pts, Color(0.66, 0.52, 0.35, 0.62), 4.4)
+	ci.draw_polyline(pts, Color(0.78, 0.66, 0.48, 0.45), 2.2)
+	draw_cliff_ramp_steps(ci, road, 5.4, Color(0.78, 0.66, 0.48, 0.55), Color(0.24, 0.16, 0.10, 0.42))
 
 
 static func collect_settlement_road_edges(r: Node2D) -> Dictionary:
@@ -703,11 +716,7 @@ static func draw_settlement_perimeter_walls(r: Node2D) -> void:
 
 static func draw_settlement_back_walls(r: Node2D) -> void:
 	var road_edges := collect_settlement_road_edges(r)
-	var has_cull: bool = r._visible_world_rect.size != Vector2.ZERO
-	var cull_rect: Rect2 = r._visible_world_rect.grow(HexMath.HEX_SIZE * 1.5) if has_cull else Rect2()
 	for village in r._villages:
-		if has_cull and not cull_rect.has_point(village["pos"] as Vector2):
-			continue
 		draw_village_wall_pass(r, village, r._network_layer, false, road_edges)
 
 

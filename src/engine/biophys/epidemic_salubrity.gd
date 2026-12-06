@@ -15,6 +15,7 @@ static func compute_deme_salubrity(
 	var sanitation := (
 		(0.20 if deme.cultural_trait_ids.has("cul-communal-conservation") else 0.0)
 		+ (0.14 if deme.biological_trait_ids.has("bio-k-strategy") else 0.0)
+		+ 0.08 * float(deme.ethos["communal"])
 		- 0.06 * maxf(0.0, cell.humidity) * maxf(0.0, cell.temperature)
 	)
 	var target_salubrity := clampf(1.12 - 0.48 * maxf(0.0, sal_crowding - 0.60) + sanitation, 0.05, 1.0)
@@ -93,6 +94,7 @@ static func _run_epidemic_phase(
 				rec_entry.causal_explanation = EvoI18n.t(lang, "chronicle_epidemic_recovered_desc", rec_params)
 				rec_entry.hex_id = deme.hex_id
 				rec_entry.deme_id = deme.id
+				rec_entry.actor_name = deme.name
 				rec_entry.lineage_id = deme.lineage_id
 				state.chronicle.append(rec_entry)
 
@@ -100,14 +102,15 @@ static func _run_epidemic_phase(
 		var deme: EvoTypes.Deme = state.demes[did]
 		if was_active_or_immune.has(deme.id):
 			continue
-		if deme.infection_turns == 0 and deme.immunity_turns == 0 and deme.salubrity < 0.38 and deme.population >= 130:
-			var p_outbreak := clampf((0.38 - deme.salubrity) * 2.5, 0.0, 0.85)
+		if deme.infection_turns == 0 and deme.immunity_turns == 0 and deme.salubrity < 0.48 and deme.population >= 100:
+			var p_outbreak := clampf((0.48 - deme.salubrity) * 2.2, 0.0, 0.85)
 			if state.rng.randf() >= p_outbreak:
 				continue
 			var epi_loss := maxi(10, int(round(float(deme.population) * 0.15)))
 			deme.population = maxi(10, deme.population - epi_loss)
 			deme.infection_turns = 2
 			EvoRelations.remember(deme, state, "An epidemic broke out (%d people died)." % epi_loss)
+			EvoRelations.add_social_memory(deme, state, "An epidemic struck your city (-%d people)." % epi_loss)
 			EvoTypes.push_event(state, "epidemic", deme.hex_id, deme.hex_id, deme.id, deme.id, deme.salubrity, epi_loss)
 			var epi_params := {
 				"deme": deme.name,
@@ -122,6 +125,7 @@ static func _run_epidemic_phase(
 			epi_entry.causal_explanation = EvoI18n.t(lang, "chronicle_epidemic_desc", epi_params)
 			epi_entry.hex_id = deme.hex_id
 			epi_entry.deme_id = deme.id
+			epi_entry.actor_name = deme.name
 			epi_entry.lineage_id = deme.lineage_id
 			state.chronicle.append(epi_entry)
 
@@ -136,6 +140,7 @@ static func _run_epidemic_phase(
 			target_deme.population = maxi(10, target_deme.population - spread_loss)
 			target_deme.infection_turns = 2
 			EvoRelations.remember(target_deme, state, "Epidemic spread from %s (%d people died)." % [source_deme.name, spread_loss])
+			EvoRelations.add_social_memory(target_deme, state, "Epidemic spread from %s (-%d people)." % [source_deme.name, spread_loss])
 			EvoTypes.push_event(
 				state,
 				"epidemic_spread",
@@ -158,7 +163,11 @@ static func _run_epidemic_phase(
 			sp_entry.event_type = "epidemic_spread"
 			sp_entry.title = EvoI18n.t(lang, "chronicle_epidemic_spread_title", sp_params)
 			sp_entry.causal_explanation = EvoI18n.t(lang, "chronicle_epidemic_spread_desc", sp_params)
-			sp_entry.hex_id = target_deme.hex_id
+			sp_entry.hex_id = source_deme.hex_id
+			sp_entry.target_hex_id = target_deme.hex_id
 			sp_entry.deme_id = target_deme.id
+			sp_entry.target_deme_id = source_deme.id
+			sp_entry.actor_name = source_deme.name
+			sp_entry.target_name = target_deme.name
 			sp_entry.lineage_id = target_deme.lineage_id
 			state.chronicle.append(sp_entry)

@@ -9,6 +9,7 @@ static func run(r) -> void:
 	_test_turn_events_and_world_stats(r)
 	_test_ux_clarity_stats_lens_and_fx(r)
 	_test_phases_1_2_3_improvements(r)
+	_test_wave2_storytelling_and_pooled_hud(r)
 
 
 static func _collect_label_texts(node: Node, out: Array[String]) -> void:
@@ -57,20 +58,26 @@ static func _test_main_scene_and_ui_integration(r) -> void:
 	var expected_sprites := EvoPixelArtGen.TERRAIN_SPRITES.size() + EvoPixelArtGen.VILLAGE_SPRITES.size() + EvoPixelArtGen.UI_SPRITES.size()
 	r._assert(total_sprites == expected_sprites and total_sprites >= 60, "All %d pixel-art sprites verified" % total_sprites)
 
-	# Verify Dual System 1 Decision Models (d3:4b + tev1:4b), Strategy A/B HUD Labels & Settings Persistence
+	# Verify Dual Cognitive Engine (default chat_json single pinned model, systemone_batched, opt-in dual_model_duel) & Settings Persistence
 	EvoUserSettings.config_path_override = ""
 	r._assert(EvoUserSettings.get_config_dir().ends_with("/.config/Evolution"), "Default config dir points to ~/.config/Evolution")
 	EvoUserSettings.config_path_override = r._suite_cfg_path
-	r._assert(EvoDecisionModel.resolve_model_for_slot("A") == "d3:4b", "Slot A assigned to d3:4b")
-	r._assert(EvoDecisionModel.resolve_model_for_slot("B") == "tev1:4b", "Slot B assigned to tev1:4b")
+	r._assert(EvoUserSettings.cognitive_mode == EvoUserSettings.MODE_CHAT_JSON and not EvoUserSettings.dual_model_duel, "Default cognitive engine uses chat_json single-pinned model")
+	r._assert(EvoDecisionModel.resolve_model_for_slot("A") == EvoUserSettings.DEFAULT_PRIMARY_MODEL, "Slot A defaults to single pinned chat model gemma4:e4b-it-qat")
+	r._assert(EvoDecisionModel.resolve_model_for_slot("B") == EvoUserSettings.DEFAULT_PRIMARY_MODEL, "Slot B shares single pinned model by default (0 VRAM swaps)")
 	var ollama_status := EvoDecisionModel.check_ollama_status()
-	r._assert(ollama_status.has("primary_tag") and ollama_status["primary_tag"] == "d3:4b", "Ollama status reports primary System 1 model d3:4b")
-	r._assert(ollama_status.has("secondary_tag") and ollama_status["secondary_tag"] == "tev1:4b", "Ollama status reports secondary System 1 model tev1:4b")
+	r._assert(ollama_status.has("primary_tag") and ollama_status["primary_tag"] == EvoUserSettings.DEFAULT_PRIMARY_MODEL, "Ollama status reports primary pinned model gemma4:e4b-it-qat")
+	r._assert(ollama_status.has("cognitive_mode") and ollama_status["cognitive_mode"] == EvoUserSettings.MODE_CHAT_JSON, "Ollama status reports active chat_json cognitive mode")
 
-	r._assert(main.hud._primary_model_lbl.text == "Modelo Estrategia A:" and main.hud._secondary_model_lbl.text == "Modelo Estrategia B:", "HUD settings popup displays Strategy A / Strategy B model labels in ES")
+	r._assert(main.hud._primary_model_lbl.text == "Modelo Único Fijo:" and not main.hud._secondary_row.visible, "HUD settings popup displays Single Pinned Model label in ES and hides secondary row by default")
 	main._on_language_changed("en")
-	r._assert(main.hud._primary_model_lbl.text == "Strategy A Model:" and main.hud._secondary_model_lbl.text == "Strategy B Model:", "HUD settings popup displays Strategy A / Strategy B model labels in EN")
+	r._assert(main.hud._primary_model_lbl.text == "Single Pinned Model:" and not main.hud._secondary_row.visible, "HUD settings popup displays Single Pinned Model label in EN")
 	main._on_language_changed("es")
+
+	# Verify systemone_batched mode routes to systemone_model (tev1:4b)
+	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_SYSTEMONE_BATCHED
+	r._assert(EvoDecisionModel.resolve_model_for_slot("A") == EvoUserSettings.DEFAULT_SYSTEMONE_MODEL and EvoDecisionModel.resolve_model_for_slot("B") == EvoUserSettings.DEFAULT_SYSTEMONE_MODEL, "systemone_batched mode routes all slots to single pinned tev1:4b")
+	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_CHAT_JSON
 
 	var mock_tags := [
 		{"name": "d3:4b", "capabilities": ["decision", "vision"]},
@@ -80,18 +87,26 @@ static func _test_main_scene_and_ui_integration(r) -> void:
 	var filtered_dec := EvoOllamaClient.filter_decision_models_from_tags(mock_tags)
 	r._assert(filtered_dec.size() == 2 and filtered_dec.has("d3:4b") and filtered_dec.has("tev1:4b"), "filter_decision_models_from_tags returns only models with 'decision' capability")
 
+	# Verify opt-in Dual-Model Duel & Settings JSON round-trip
 	var test_cfg_path := ProjectSettings.globalize_path("user://test_evolution_settings.json")
 	EvoUserSettings.config_path_override = test_cfg_path
+	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_CHAT_JSON
 	EvoUserSettings.primary_model = "custom-dec-a:4b"
 	EvoUserSettings.secondary_model = "custom-dec-b:4b"
+	EvoUserSettings.dual_model_duel = true
 	EvoUserSettings.save_settings()
 	r._assert(FileAccess.file_exists(test_cfg_path), "Settings file saved on change")
-	EvoUserSettings.primary_model = "d3:4b"
-	EvoUserSettings.secondary_model = "tev1:4b"
+	EvoUserSettings.primary_model = EvoUserSettings.DEFAULT_PRIMARY_MODEL
+	EvoUserSettings.secondary_model = EvoUserSettings.DEFAULT_SECONDARY_MODEL
+	EvoUserSettings.dual_model_duel = false
 	EvoUserSettings.load_settings()
-	r._assert(EvoUserSettings.primary_model == "custom-dec-a:4b" and EvoUserSettings.secondary_model == "custom-dec-b:4b", "Settings round-trip loads Strategy A and Strategy B custom models")
+	r._assert(EvoUserSettings.primary_model == "custom-dec-a:4b" and EvoUserSettings.secondary_model == "custom-dec-b:4b" and EvoUserSettings.dual_model_duel, "Settings round-trip loads Strategy A/B models and dual_model_duel flag")
 	main.hud._apply_decision_models_update()
-	r._assert("custom-dec-a:4b" in main.hud._models_diag_lbl.text and "custom-dec-b:4b" in main.hud._models_diag_lbl.text, "HUD diagnostic card updates dynamically with Strategy A and B models")
+	r._assert(main.hud._primary_model_lbl.text == "Modelo Estrategia A:" and main.hud._secondary_model_lbl.text == "Modelo Estrategia B:" and main.hud._secondary_row.visible, "Enabling dual_model_duel reveals Strategy A/B model selectors in ES")
+	main._on_language_changed("en")
+	r._assert(main.hud._primary_model_lbl.text == "Strategy A Model:" and main.hud._secondary_model_lbl.text == "Strategy B Model:", "Enabling dual_model_duel displays Strategy A/B model labels in EN")
+	main._on_language_changed("es")
+	r._assert("custom-dec-a:4b" in main.hud._models_diag_lbl.text and "custom-dec-b:4b" in main.hud._models_diag_lbl.text, "HUD diagnostic card updates dynamically with Strategy A and B models in duel mode")
 	r._assert("custom-dec-a:4b" in main.hud._settings_btn.tooltip_text and "custom-dec-b:4b" in main.hud._settings_btn.tooltip_text, "Settings button tooltip updates dynamically when models change")
 	r._assert("custom-dec-a:4b" in main.hud.strategy_a_option.tooltip_text and "custom-dec-b:4b" in main.hud.strategy_b_option.tooltip_text, "Top-bar Strategy A / B selector tooltips display assigned Ollama models")
 	var quit_signals: Array[int] = [0]
@@ -120,8 +135,11 @@ static func _test_main_scene_and_ui_integration(r) -> void:
 	main.hud._set_startup_blocked(false)
 	DirAccess.remove_absolute(test_cfg_path)
 	EvoUserSettings.config_path_override = r._suite_cfg_path
+	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_CHAT_JSON
 	EvoUserSettings.primary_model = EvoUserSettings.DEFAULT_PRIMARY_MODEL
+	EvoUserSettings.systemone_model = EvoUserSettings.DEFAULT_SYSTEMONE_MODEL
 	EvoUserSettings.secondary_model = EvoUserSettings.DEFAULT_SECONDARY_MODEL
+	EvoUserSettings.dual_model_duel = false
 	main.hud._apply_decision_models_update()
 
 	# Advance generations via main.step_generation()
@@ -769,4 +787,203 @@ static func _test_phases_1_2_3_improvements(r) -> void:
 	main.hud._follow_events_btn.button_pressed = false
 	r._assert(not main.follow_events_enabled and EvoMainController.STEP_INTERVALS == [4.0, 2.0, 0.6], "Disabling _follow_events_btn clears main.follow_events_enabled without altering STEP_INTERVALS")
 
+	main.free()
+
+
+static func _test_wave2_storytelling_and_pooled_hud(r) -> void:
+	print("-- Testing Wave 2 Storytelling Overlays, 3-Beat Choreography & Pooled Causal HUD --")
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main: EvoMainController = packed.instantiate() as EvoMainController
+	main.quit_on_close_enabled = false
+	r.root.add_child(main)
+	if main.camera == null:
+		main._ready()
+	main.hud._set_startup_blocked(false)
+
+	# 1. Four-Realms preset, multipolar Top Bar & 4-slot Stats Strip
+	main.load_preset("preset-four-realms")
+	var ws: EvoTypes.WorldState = main.world_state
+	var hud: EvoMainHud = main.hud
+	var wr: EvoWorldRenderer = main.world_renderer
+	r._assert(ws.demes.size() == 4, "preset-four-realms spawns 4 active realms")
+	r._assert(hud._four_realms_badge.visible and not hud._matchup_card.visible, "4-Realms preset switches top bar from 1v1 matchup to multipolar badge")
+	var slot_widgets: Dictionary = hud.get_meta("_stats_slot_widgets")
+	var visible_slot_cards := 0
+	for k in slot_widgets.keys():
+		if ((slot_widgets[k] as Dictionary)["box"] as Control).visible:
+			visible_slot_cards += 1
+	r._assert(visible_slot_cards == 4, "Stats Strip renders all 4 active faction slots for preset-four-realms")
+
+	# 2. Inspector "Why This Decision" (ethos, reason, plan, inbox), clickable Relations & newest-first social_memory
+	var d_keys: Array = ws.demes.keys()
+	var d0: EvoTypes.Deme = ws.demes[d_keys[0]]
+	var d1: EvoTypes.Deme = ws.demes[d_keys[1]]
+	d0.ethos = {"martial": 0.45, "mercantile": 0.80, "communal": -0.20}
+	d0.last_reason = "Secure central delta grain corridor before drought"
+	d0.current_plan = "Build alliance with canopy neighbors"
+	d0.inbox = [{"from_id": d1.id, "from_name": d1.name, "text": "Let us share the river trade!", "turn": 0}]
+	d0.social_memory = ["G2: Signed trade pact with " + d1.name, "G1: Repelled border raid"]
+	var rel: EvoTypes.Relation = EvoRelations.record(ws, d0, d1, 0.52, "Trade pact signed")
+	rel.pact_turns = 3
+	rel.vassal_of = d0.id
+	rel.vassal_turns = 4
+	rel.adjust_favor(d0.id, 0.35)
+
+	hud.select_deme(d0.id)
+	hud.refresh(ws)
+	var w: Dictionary = hud._insp_widgets
+	r._assert(hud._event_feed_pool.size() == EvoHudBannersToasts.POOL_SIZE, "Live Chronicle pre-allocates 30 pooled rows")
+	r._assert(not w.is_empty() and "Secure central delta" in (w["why_reason"] as Label).text, "Inspector Why-This-Decision card displays deme.last_reason")
+	r._assert("Build alliance" in (w["why_plan"] as Label).text, "Inspector displays deme.current_plan")
+	var inbox_lbls: Array = w["inbox_lbls"]
+	r._assert((inbox_lbls[0] as Label).visible and "river trade" in (inbox_lbls[0] as Label).text, "Inspector displays diplomatic inbox quote")
+	var merc_bar: ProgressBar = (w["ethos_mercantile"] as Dictionary)["bar"] as ProgressBar
+	r._assert(w.has("ethos_martial") and w.has("ethos_mercantile") and w.has("ethos_communal") and merc_bar.value > 80.0, "Inspector updates 3-axis ethos mini-bars")
+	var rel_btns: Array = w["rel_btns"]
+	var rel_btn: Button = rel_btns[0] as Button
+	var d1_short := EvoHudInspectorFormatters.format_short_deme_label(d1).split(" (")[0]
+	r._assert(rel_btn.visible and d1_short in rel_btn.text and "🤝" in rel_btn.text and "👑" in rel_btn.text and d1.name in rel_btn.tooltip_text, "Inspector renders clickable Relations row with pact/vassal badges and full tooltip")
+	var mem_lbl: Label = w["mem_lbl"] as Label
+	r._assert(mem_lbl.visible and "G2:" in mem_lbl.text, "Inspector renders newest-first social_memory")
+
+	# 3. Verify Zero queue_free() Widget Churn & Fast hud.refresh() (< 15 ms headless)
+	for i in range(25):
+		var ce := EvoTypes.ChronicleEntry.new()
+		ce.generation = i + 1
+		ce.event_type = "trade" if i % 2 == 0 else "raid"
+		ce.hex_id = d0.hex_id
+		ce.target_hex_id = d1.hex_id
+		ce.deme_id = d0.id
+		ce.actor_name = d0.name
+		ce.target_name = d1.name
+		ce.title = "Event %d" % i
+		ce.reason = "Reason %d" % i
+		ce.causal_explanation = "Causal detail %d" % i
+		ws.chronicle.append(ce)
+	hud.refresh(ws)
+
+	var feed_children_before := hud._event_feed_vbox.get_child_count()
+	var deme_children_before := hud._deme_sheet_vbox.get_child_count()
+	var pool_row0_id := hud._event_feed_pool[0].get_instance_id()
+	var why_reason_id := (w["why_reason"] as Label).get_instance_id()
+	var rel_row0_id := rel_btn.get_instance_id()
+
+	var t0 := Time.get_ticks_usec()
+	for _i in range(5):
+		ws.generation += 1
+		hud.refresh(ws)
+	var avg_refresh_ms := float(Time.get_ticks_usec() - t0) / 5000.0
+	r._assert(hud._event_feed_vbox.get_child_count() == feed_children_before and hud._event_feed_pool[0].get_instance_id() == pool_row0_id, "Pooled Chronicle preserves exact child count & widget instances across refreshes")
+	r._assert(hud._deme_sheet_vbox.get_child_count() == deme_children_before and (w["why_reason"] as Label).get_instance_id() == why_reason_id and (rel_btns[0] as Button).get_instance_id() == rel_row0_id, "Pooled Inspector preserves exact child count & widget instances across refreshes")
+	r._assert(avg_refresh_ms < 15.0, "Pooled hud.refresh() stays fast (< 15 ms headless; got %.2f ms)" % avg_refresh_ms)
+
+	# 4. 3-Beat Choreography FX, Single-Event Replay, Persistent Last-Turn Trail, Spotlighting, Intentions & Lenses
+	ws.turn_events = [
+		{"type": "offer_pact", "from_hex": d0.hex_id, "to_hex": d1.hex_id, "actor_name": d0.name, "target_name": d1.name, "envoy": "Peace!"},
+		{"type": "raid", "from_hex": d1.hex_id, "to_hex": d0.hex_id, "actor_name": d1.name, "target_name": d0.name, "amount": 18},
+		{"type": "cultural_schism", "from_hex": d0.hex_id, "to_hex": d0.hex_id, "actor_name": d0.name, "target_name": ""}
+	]
+	ws.last_turn_events = ws.turn_events.duplicate(true)
+	EvoEventFxRenderer.enqueue_turn(wr, ws, 1.0)
+	r._assert(not EvoEventFxRenderer.is_replay_complete(wr) and EvoEventFxRenderer.has_active_fx(wr), "3-beat enqueue_turn activates staged FX replay")
+	var b1_start := -1.0
+	var b2_start := -1.0
+	var b3_start := -1.0
+	for fx in wr._fx_active:
+		var b := int(fx["beat"])
+		if b == 1:
+			b1_start = float(fx["start"])
+		elif b == 2:
+			b2_start = float(fx["start"])
+		elif b == 3:
+			b3_start = float(fx["start"])
+	r._assert(b1_start >= 0.0 and b2_start > b1_start and b3_start > b2_start, "3-beat choreography schedules Beat 1 < Beat 2 < Beat 3 sequentially")
+	wr._anim_time += 4.0
+	r._assert(EvoEventFxRenderer.is_replay_complete(wr), "3-beat replay reports complete after beat window elapses")
+
+	EvoEventFxRenderer.replay_single_event(wr, {"type": "trade", "from_hex": d0.hex_id, "to_hex": d1.hex_id, "actor_name": d0.name, "target_name": d1.name})
+	r._assert(EvoEventFxRenderer.has_active_fx(wr), "replay_single_event spawns immediate spotlight replay FX")
+	wr.set_spotlight_event(d0.hex_id, d1.hex_id, "raid")
+	r._assert(EvoWorldOverlayRenderer._spotlight_from_hex == d0.hex_id and EvoWorldOverlayRenderer._spotlight_to_hex == d1.hex_id and EvoWorldOverlayRenderer._spotlight_event_type == "raid", "set_spotlight_event activates Chronicle-to-Map spotlight arc")
+	wr.clear_spotlight_event()
+	r._assert(EvoWorldOverlayRenderer._spotlight_from_hex == "" and EvoWorldOverlayRenderer._spotlight_to_hex == "", "clear_spotlight_event clears spotlight state")
+	wr.set_show_intentions(false)
+	r._assert(not EvoWorldOverlayRenderer._show_intentions, "set_show_intentions toggles Live Intentions overlay off")
+	wr.set_show_intentions(true)
+	r._assert(EvoWorldOverlayRenderer._show_intentions, "set_show_intentions toggles Live Intentions overlay on")
+
+	for lens_id in ["diplomacy", "food", "territory"]:
+		hud._on_lens_pressed(lens_id)
+		EvoHudHotbarDock.refresh_legend_for_hud(hud, ws, "en")
+		var legend_texts: Array[String] = []
+		_collect_label_texts(hud._legend_vbox, legend_texts)
+		var joined := " | ".join(legend_texts)
+		if lens_id == "diplomacy":
+			r._assert("Trust arc" in joined and "Vassalage" in joined, "Diplomacy legend matches trust-colored arcs & vassalage")
+		elif lens_id == "food":
+			r._assert("Adequacy % pill" in joined, "Food legend matches caloric adequacy % pill")
+		elif lens_id == "territory":
+			r._assert("Multipolar" in joined, "Territory legend adapts to 4-Realms multipolar map")
+
+	# 5. Notebook 5 Semantic Filters & Entry Spotlight Jump
+	var schism_ce := EvoTypes.ChronicleEntry.new()
+	schism_ce.generation = 9
+	schism_ce.event_type = "cultural_schism"
+	schism_ce.hex_id = d0.hex_id
+	schism_ce.target_hex_id = d1.hex_id
+	schism_ce.deme_id = d0.id
+	schism_ce.actor_name = d0.name
+	schism_ce.target_name = d1.name
+	schism_ce.title = "Cultural Schism"
+	schism_ce.reason = "Frontier ethos split"
+	schism_ce.causal_explanation = "Ethos diverged."
+	ws.chronicle.append(schism_ce)
+
+	var nb_clicks: Array[int] = [0]
+	hud.notebook_modal.entry_clicked.connect(func(_f, _t, _e, _reason): nb_clicks[0] += 1)
+	hud.open_notebook_modal()
+	r._assert(hud.notebook_modal.FILTER_KEYS == ["all", "war", "diplomacy", "health", "evolution"], "Notebook uses 5 semantic category filters")
+	hud.notebook_modal.set_filter("evolution")
+	r._assert(hud.notebook_modal._cards_vbox.get_child_count() >= 1, "Notebook evolution filter surfaces cultural_schism entries")
+	hud.notebook_modal._on_jump_pressed(schism_ce.hex_id, schism_ce.target_hex_id, schism_ce.deme_id, schism_ce.event_type, schism_ce.reason)
+	r._assert(nb_clicks[0] == 1 and not hud.notebook_modal.visible, "Notebook View-on-Map emits entry_clicked spotlight and closes modal")
+
+	# 6. TreeModal cultural_schism & Clickable Village Jump
+	var schism_lin := EvoTypes.LineageNode.new()
+	schism_lin.id = "lin-wave2-schism"
+	schism_lin.name = "Schism Branch"
+	schism_lin.parent_id = d0.lineage_id
+	schism_lin.founded_generation = 9
+	schism_lin.founder_hex_id = d0.hex_id
+	schism_lin.divergence_reason = "cultural_schism"
+	schism_lin.color = "#a855f7"
+	ws.lineage_tree[schism_lin.id] = schism_lin
+	var tree_jumps: Array[int] = [0]
+	hud.tree_modal.jump_to_hex_requested.connect(func(_h, _d): tree_jumps[0] += 1)
+	hud.open_tree_modal(d0.lineage_id)
+	var has_clickable_village_btn := false
+	for child in hud.tree_modal._detail_vbox.get_children():
+		if child is Button and d0.name in (child as Button).text:
+			has_clickable_village_btn = true
+			break
+	r._assert(has_clickable_village_btn, "TreeModal renders active villages as clickable jump buttons")
+	hud.tree_modal._on_village_jump_pressed(d0.hex_id, d0.id)
+	r._assert(tree_jumps[0] == 1 and not hud.tree_modal.visible, "TreeModal village button emits jump_to_hex_requested and closes modal")
+
+	# 7. Verifier visual polish regressions (glyphs, nameplate length, inspector bottom anchor, clean Chronicle title)
+	for dec_type in ["pay_tribute", "accept_pact", "accept_union", "unite", "conquer", "betray", "forage", "intensify", "innovate", "none"]:
+		r._assert(EvoEventFxRenderer.get_event_glyph(dec_type) != "•", "get_event_glyph('%s') returns a dedicated icon glyph" % dec_type)
+	var d_test := EvoTypes.Deme.new()
+	d_test.name = "Verdant Canopy Clan"
+	r._assert(EvoWorldOverlayRenderer._short_deme_name(d_test) == "Verdant Canopy", "Short deme name fits 'Verdant Canopy' without mid-word ellipsis")
+	d_test.name = "Obsidian Hearth Scholars"
+	r._assert(EvoWorldOverlayRenderer._short_deme_name(d_test) == "Obsidian Hearth", "Short deme name fits 'Obsidian Hearth' without mid-word ellipsis")
+	r._assert(hud._inspector_frame.anchor_bottom == 1.0 and hud._inspector_frame.offset_bottom == -16, "Inspector stretches cleanly to bottom-right margin")
+	var dup_ce := EvoTypes.ChronicleEntry.new()
+	dup_ce.actor_name = "Iron Ridge Horde (0,0)"
+	dup_ce.target_name = "Amber Delta Guild (1,0)"
+	dup_ce.title = "Iron Ridge Horde raided Amber Delta Guild"
+	r._assert(EvoHudBannersToasts._format_feed_row_title(dup_ce) == "Iron Ridge Horde raided Amber Delta Guild", "Chronicle row title strips coordinates before checking actor deduplication")
+
+	EvoWorldOverlayRenderer.invalidate_caches()
 	main.free()

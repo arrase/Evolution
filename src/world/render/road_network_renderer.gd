@@ -8,11 +8,13 @@ static func _flow_priority(flow_type: String) -> int:
 	match flow_type:
 		"betrayal", "siege":
 			return 90
+		"revolt":
+			return 85
 		"war", "raid", "raid_repelled":
 			return 80
 		"union", "merge", "colonize", "migration":
 			return 70
-		"tribute":
+		"tribute", "vassal":
 			return 60
 		"trade", "exchange", "aid", "cooperate":
 			return 50
@@ -57,20 +59,39 @@ static func collect_roads(r: Node2D) -> Array[Dictionary]:
 		return _flow_priority(a.flow_type) > _flow_priority(b.flow_type)
 	)
 
+	var unique_flows: Array[EvoTypes.HexEdgeFlow] = []
+	var seen_directed: Dictionary = {}
+	var pair_totals: Dictionary = {}
 	for flow in sorted_flows:
 		if not state.cells.has(flow.from_hex_id) or not state.cells.has(flow.to_hex_id):
 			continue
 		if flow.from_hex_id == flow.to_hex_id:
 			continue
+		var d_key := "%s>%s:%s" % [flow.from_hex_id, flow.to_hex_id, flow.flow_type]
+		if seen_directed.has(d_key):
+			continue
+		seen_directed[d_key] = true
+		unique_flows.append(flow)
+		var pk := make_pair_key(flow.from_hex_id, flow.to_hex_id)
+		pair_totals[pk] = int(pair_totals.get(pk, 0)) + 1
+
+	var pair_seen: Dictionary = {}
+	for flow in unique_flows:
 		var cell_a: EvoTypes.HexCell = state.cells[flow.from_hex_id]
 		var cell_b: EvoTypes.HexCell = state.cells[flow.to_hex_id]
 		var h_key := make_pair_key(flow.from_hex_id, flow.to_hex_id)
-		if handled_hex_pairs.has(h_key):
-			continue
+		var lane_idx := int(pair_seen.get(h_key, 0))
+		pair_seen[h_key] = lane_idx + 1
+		var arc_offset: float = 0.0
+		if int(pair_totals[h_key]) >= 2:
+			var side := 1.0 if (lane_idx % 2 == 0) else -1.0
+			var tier_mul := 1.0 + float(lane_idx / 2) * 0.7
+			var canon_sign := 1.0 if cell_a.id < cell_b.id else -1.0
+			arc_offset = 14.0 * side * tier_mul * canon_sign
 
 		var endpoints := resolve_road_endpoints(r, cell_a, cell_b, flow.from_deme_id, flow.to_deme_id)
-		var trim_a := 22.0 if (cell_a.deme_ids.is_empty() and cell_a.land_use in ["crops", "pasture"]) else get_cell_plaza_trim(cell_a)
-		var trim_b := 22.0 if (cell_b.deme_ids.is_empty() and cell_b.land_use in ["crops", "pasture"]) else get_cell_plaza_trim(cell_b)
+		var trim_a := 76.0 if (cell_a.deme_ids.is_empty() and cell_a.land_use in ["crops", "pasture"]) else get_cell_plaza_trim(cell_a)
+		var trim_b := 76.0 if (cell_b.deme_ids.is_empty() and cell_b.land_use in ["crops", "pasture"]) else get_cell_plaza_trim(cell_b)
 		var curve_f := 0.045
 		var is_prio: bool = (
 			cell_a.id == r.selected_hex_id
@@ -112,6 +133,7 @@ static func collect_roads(r: Node2D) -> Array[Dictionary]:
 			"z_b": endpoints["z_b"],
 			"trim_b": trim_b,
 			"curve_factor": curve_f,
+			"arc_offset": arc_offset,
 			"active_flow": true,
 			"flow_type": flow.flow_type,
 			"color": flow_color
@@ -119,8 +141,8 @@ static func collect_roads(r: Node2D) -> Array[Dictionary]:
 
 		var matched := true
 		match effective_type:
-			"war", "siege":
-				road["kind"] = effective_type
+			"war", "siege", "revolt":
+				road["kind"] = "siege" if effective_type == "siege" else "war"
 				project_road_entry(r, road, true)
 				var b_pos := sample_road_path(road, 0.5, 1.0)
 				road["show_badge"] = register_road_badge(r, b_pos, badge_positions, true)
@@ -132,7 +154,7 @@ static func collect_roads(r: Node2D) -> Array[Dictionary]:
 				var b_pos := sample_road_path(road, 0.5, 1.0)
 				road["show_badge"] = register_road_badge(r, b_pos, badge_positions, true)
 				road["show_traffic"] = true
-			"tribute":
+			"tribute", "vassal":
 				road["kind"] = "tribute"
 				road["color"] = Color("#f59e0b")
 				project_road_entry(r, road, true)
@@ -235,7 +257,7 @@ static func collect_roads(r: Node2D) -> Array[Dictionary]:
 							"trim_a": trim_a,
 							"world_b": world_b,
 							"z_b": z_b,
-							"trim_b": 22.0,
+							"trim_b": 76.0,
 							"curve_factor": 0.035,
 							"show_badge": false,
 							"show_traffic": false,
@@ -481,8 +503,6 @@ static func prune_redundant_triangle_chords(r: Node2D, roads: Array[Dictionary])
 								break
 					if has_triangle_bypass:
 						continue
-		if rd.has("color"):
-			rd["villager_textures"] = EvoPropFloraRenderer.get_villager_textures_for_color(r, rd["color"])
 		project_road_entry(r, rd, false)
 		result.append(rd)
 	return result
@@ -497,6 +517,7 @@ static func project_road_entry(r: Node2D, road: Dictionary, force_reproject: boo
 		var z_b := float(road["z_b"])
 		var trim_b := float(road["trim_b"])
 		var kind := str(road.get("kind", ""))
+		var arc_off := float(road.get("arc_offset", 0.0))
 		var w_diff := world_b - world_a
 		var w_len := w_diff.length()
 
@@ -507,6 +528,11 @@ static func project_road_entry(r: Node2D, road: Dictionary, force_reproject: boo
 			var p_rim_a: Vector2 = r._project(mid_w - w_dir * 6.0, z_a)
 			var p_rim_b: Vector2 = r._project(mid_w + w_dir * 6.0, z_b)
 			var p_b_center: Vector2 = r._project(world_b, z_b)
+			if absf(arc_off) > 0.01:
+				var p_diff := p_b_center - p_a_center
+				var p_perp := Vector2(-p_diff.y, p_diff.x).normalized() if p_diff.length() > 0.01 else Vector2.UP
+				p_rim_a += p_perp * arc_off
+				p_rim_b += p_perp * arc_off
 
 			var seg_a := p_rim_a - p_a_center
 			var len_a := seg_a.length()

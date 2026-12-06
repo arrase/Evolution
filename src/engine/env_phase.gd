@@ -69,13 +69,63 @@ static func _seasonal_gamma(biome: String, is_wet: bool) -> float:
 	return 1.20 if is_wet else 0.75
 
 
+static func _weather_regen_mult(phase: String) -> float:
+	match phase:
+		"drought":
+			return 0.65
+		"frost":
+			return 0.75
+		"wet_bloom":
+			return 1.25
+	return 1.0
+
+
+static func _pick_next_weather(current: String, preset_id: String, rng: RandomNumberGenerator) -> String:
+	var roll := rng.randf()
+	if current == "normal":
+		if preset_id == "preset-finite-island":
+			return "drought" if roll < 0.55 else ("wet_bloom" if roll < 0.80 else "frost")
+		if roll < 0.36:
+			return "wet_bloom"
+		if roll < 0.72:
+			return "drought"
+		return "frost"
+	if current == "wet_bloom":
+		return "normal" if roll < 0.60 else ("drought" if roll < 0.85 else "frost")
+	return "normal" if roll < 0.70 else "wet_bloom"
+
+
+static func _advance_weather_cycle(state: EvoTypes.WorldState, lang: String) -> void:
+	state.weather_turns_left -= 1
+	if state.weather_turns_left <= 0:
+		state.weather_phase = state.next_weather_phase if EvoTypes.WEATHER_PHASES.has(state.next_weather_phase) else "normal"
+		state.weather_turns_left = 2 if state.weather_phase in ["drought", "frost"] else 3
+		state.next_weather_phase = _pick_next_weather(state.weather_phase, state.preset_id, state.rng)
+		if state.weather_phase != "normal":
+			var phase_name := EvoI18n.t(lang, "weather." + state.weather_phase)
+			var params := {"phase": phase_name, "turns": str(state.weather_turns_left)}
+			var entry := EvoTypes.ChronicleEntry.new()
+			entry.id = "chronicle-weather-%d-%s" % [state.generation, state.weather_phase]
+			entry.generation = state.generation
+			entry.event_type = "weather"
+			entry.title = EvoI18n.t(lang, "chronicle_weather_title", params)
+			entry.causal_explanation = EvoI18n.t(lang, "chronicle_weather_desc", params)
+			entry.hex_id = "0,0"
+			state.chronicle.append(entry)
+			EvoTypes.push_event(state, "weather", "0,0", "0,0", "", "", float(state.weather_turns_left), 0)
+			if state.weather_phase in ["drought", "frost"]:
+				for d: EvoTypes.Deme in state.demes.values():
+					EvoRelations.add_social_memory(d, state, "A %s phase began (%d turns)." % [state.weather_phase.replace("_", " "), state.weather_turns_left])
+	state.season = "dry_cold" if state.weather_phase in ["drought", "frost"] else "wet_warm"
+
+
 static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "es") -> void:
 	_prune_stale_relations(state)
 
 	var prev_generation := state.generation
 	var next_generation := state.generation + 1
 	state.generation = next_generation
-	state.season = "dry_cold" if state.season == "wet_warm" else "wet_warm"
+	_advance_weather_cycle(state, lang)
 	var is_wet := state.season == "wet_warm"
 
 	var prev_exchange_conns: Array[Dictionary] = []
@@ -127,8 +177,22 @@ static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "
 	resolve_submerged_demes(state, lang)
 	_prune_stale_relations(state)
 
-	var delta_temp: float = 0.04 if state.season == "wet_warm" else -0.04
-	var delta_hum: float = 0.05 if state.season == "wet_warm" else -0.05
+	var delta_temp: float = 0.0
+	var delta_hum: float = 0.0
+	match state.weather_phase:
+		"drought":
+			delta_temp = 0.07
+			delta_hum = -0.09
+		"frost":
+			delta_temp = -0.09
+			delta_hum = -0.03
+		"wet_bloom":
+			delta_temp = 0.03
+			delta_hum = 0.08
+		_:
+			delta_temp = 0.02 if is_wet else -0.02
+			delta_hum = 0.03 if is_wet else -0.03
+	var weather_regen := _weather_regen_mult(state.weather_phase)
 
 	var collapsed_prev_gen_hexes: Dictionary = {}
 	for i in range(state.chronicle.size() - 1, -1, -1):
@@ -148,7 +212,7 @@ static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "
 		if biome_changed_hexes.has(cell.id):
 			continue
 
-		var cell_gamma := _seasonal_gamma(cell.biome, is_wet)
+		var cell_gamma := _seasonal_gamma(cell.biome, is_wet) * weather_regen
 		step_cell_seasonal_climate(cell, delta_temp, delta_hum, cell_gamma, collapsed_prev_gen_hexes.has(cell.id))
 
 	state.selective_pressure_points += state.selective_pressure_regen_per_turn

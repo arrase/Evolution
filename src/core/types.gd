@@ -37,12 +37,19 @@ const SPECIATION_PALETTE: Array[String] = [
 ]
 
 const EVENT_TYPES: Array[String] = [
-	"pact", "betrayal", "raid", "raid_repelled", "tribute", "pillage",
+	"pact", "break_pact", "betrayal", "raid", "raid_repelled", "tribute", "vassal", "revolt", "pillage",
 	"war", "war_repelled", "siege", "fortify", "walled_union",
-	"absorption", "colonize", "offer_pact", "offer_union", "demand_tribute",
+	"absorption", "colonize", "offer_pact", "offer_union", "demand_tribute", "proposal_rejected",
 	"aid", "trade", "epidemic", "epidemic_spread",
-	"epidemic_recovered", "famine", "extinction",
-	"allopatric_speciation", "cultural_innovation", "baldwin_trait", "symbiosis"
+	"epidemic_recovered", "famine", "extinction", "weather",
+	"allopatric_speciation", "cultural_innovation", "baldwin_trait", "cultural_schism", "symbiosis"
+]
+
+const WEATHER_PHASES: Array[String] = [
+	"normal",
+	"wet_bloom",
+	"drought",
+	"frost"
 ]
 
 const STATS_HISTORY_LIMIT: int = 200
@@ -198,10 +205,21 @@ class DecisionDef extends RefCounted:
 		return dec
 
 
-# Bilateral relationship between two settlements (keyed by `make_pair_key`).
+# Bilateral relationship between two settlements (keyed by `make_pair_key`, id_a < id_b).
 class Relation extends RefCounted:
+	var id_a: String = ""
+	var id_b: String = ""
 	var pact_turns: int = 0 # > 0 means an active alliance pact
-	var trust: float = 0.0 # [-1, 1]
+	var trust: float = 0.0 # [-1, 1], synced to mean of directed opinions
+	var opinion_a_to_b: float = 0.0 # [-1, 1]
+	var opinion_b_to_a: float = 0.0 # [-1, 1]
+	var grievance_a: float = 0.0 # [0, 1], resentment held by id_a toward id_b
+	var grievance_b: float = 0.0 # [0, 1], resentment held by id_b toward id_a
+	var favor_a: float = 0.0 # [0, 1], debt/gratitude owed by id_a to id_b
+	var favor_b: float = 0.0 # [0, 1], debt/gratitude owed by id_b to id_a
+	var vassal_of: String = "" # overlord deme_id if tributary
+	var vassal_turns: int = 0
+	var trade_count: int = 0
 	var feud_turns: int = 0 # > 0 means active hostility after raids, betrayals or wars
 	var truce_turns: int = 0 # > 0 after tribute was paid
 	var proposal_from: String = "" # deme id that made a pending proposal
@@ -210,10 +228,52 @@ class Relation extends RefCounted:
 	var proposal_gen: int = -1
 	var last_event: String = ""
 
+	func sync_trust() -> void:
+		trust = snappedf(clampf(0.5 * (opinion_a_to_b + opinion_b_to_a), -1.0, 1.0), 0.0001)
+
+	func get_opinion_from(deme_id: String) -> float:
+		return opinion_a_to_b if deme_id == id_a else opinion_b_to_a
+
+	func adjust_opinion(from_id: String, delta: float) -> void:
+		if from_id == id_a:
+			opinion_a_to_b = snappedf(clampf(opinion_a_to_b + delta, -1.0, 1.0), 0.0001)
+		else:
+			opinion_b_to_a = snappedf(clampf(opinion_b_to_a + delta, -1.0, 1.0), 0.0001)
+		sync_trust()
+
+	func get_grievance(deme_id: String) -> float:
+		return grievance_a if deme_id == id_a else grievance_b
+
+	func adjust_grievance(deme_id: String, delta: float) -> void:
+		if deme_id == id_a:
+			grievance_a = snappedf(clampf(grievance_a + delta, 0.0, 1.0), 0.0001)
+		else:
+			grievance_b = snappedf(clampf(grievance_b + delta, 0.0, 1.0), 0.0001)
+
+	func get_favor(deme_id: String) -> float:
+		return favor_a if deme_id == id_a else favor_b
+
+	func adjust_favor(deme_id: String, delta: float) -> void:
+		if deme_id == id_a:
+			favor_a = snappedf(clampf(favor_a + delta, 0.0, 1.0), 0.0001)
+		else:
+			favor_b = snappedf(clampf(favor_b + delta, 0.0, 1.0), 0.0001)
+
 	func to_dict() -> Dictionary:
 		return {
+			"idA": id_a,
+			"idB": id_b,
 			"pactTurns": pact_turns,
 			"trust": trust,
+			"opinionAToB": opinion_a_to_b,
+			"opinionBToA": opinion_b_to_a,
+			"grievanceA": grievance_a,
+			"grievanceB": grievance_b,
+			"favorA": favor_a,
+			"favorB": favor_b,
+			"vassalOf": vassal_of,
+			"vassalTurns": vassal_turns,
+			"tradeCount": trade_count,
 			"feudTurns": feud_turns,
 			"truceTurns": truce_turns,
 			"proposalFrom": proposal_from,
@@ -225,8 +285,19 @@ class Relation extends RefCounted:
 
 	static func from_dict(d: Dictionary) -> Relation:
 		var r := Relation.new()
+		r.id_a = str(d["idA"]) if d.has("idA") else ""
+		r.id_b = str(d["idB"]) if d.has("idB") else ""
 		r.pact_turns = int(d["pactTurns"])
 		r.trust = float(d["trust"])
+		r.opinion_a_to_b = float(d["opinionAToB"]) if d.has("opinionAToB") else r.trust
+		r.opinion_b_to_a = float(d["opinionBToA"]) if d.has("opinionBToA") else r.trust
+		r.grievance_a = float(d["grievanceA"]) if d.has("grievanceA") else 0.0
+		r.grievance_b = float(d["grievanceB"]) if d.has("grievanceB") else 0.0
+		r.favor_a = float(d["favorA"]) if d.has("favorA") else 0.0
+		r.favor_b = float(d["favorB"]) if d.has("favorB") else 0.0
+		r.vassal_of = str(d["vassalOf"]) if d.has("vassalOf") else ""
+		r.vassal_turns = int(d["vassalTurns"]) if d.has("vassalTurns") else 0
+		r.trade_count = int(d["tradeCount"]) if d.has("tradeCount") else 0
 		r.feud_turns = int(d["feudTurns"])
 		r.truce_turns = int(d["truceTurns"])
 		r.proposal_from = str(d["proposalFrom"])
@@ -245,6 +316,7 @@ class StrategyDef extends RefCounted:
 	var color: String = "#10B981"
 	var origin: String = "base" # "base" | "user"
 	var doctrine: String = "" # cultural persona given to the decision model
+	var initial_ethos: Dictionary = {"martial": 0.0, "mercantile": 0.0, "communal": 0.0}
 	var biological_trait_ids: Array[String] = []
 	var cultural_trait_ids: Array[String] = []
 
@@ -257,6 +329,7 @@ class StrategyDef extends RefCounted:
 		s.color = color
 		s.origin = origin
 		s.doctrine = doctrine
+		s.initial_ethos = initial_ethos.duplicate()
 		s.biological_trait_ids = biological_trait_ids.duplicate()
 		s.cultural_trait_ids = cultural_trait_ids.duplicate()
 		return s
@@ -270,6 +343,7 @@ class StrategyDef extends RefCounted:
 			"color": color,
 			"origin": origin,
 			"doctrine": doctrine,
+			"initial_ethos": initial_ethos.duplicate(),
 			"biological_trait_ids": biological_trait_ids.duplicate(),
 			"cultural_trait_ids": cultural_trait_ids.duplicate()
 		}
@@ -283,6 +357,13 @@ class StrategyDef extends RefCounted:
 		s.color = str(data["color"]) if data.has("color") else "#10B981"
 		s.origin = str(data["origin"]) if data.has("origin") else "base"
 		s.doctrine = str(data["doctrine"]) if data.has("doctrine") else ""
+		if data.has("initial_ethos") and data["initial_ethos"] is Dictionary:
+			var raw_ethos: Dictionary = data["initial_ethos"]
+			s.initial_ethos = {
+				"martial": clampf(float(raw_ethos["martial"]), -1.0, 1.0),
+				"mercantile": clampf(float(raw_ethos["mercantile"]), -1.0, 1.0),
+				"communal": clampf(float(raw_ethos["communal"]), -1.0, 1.0)
+			}
 		s.biological_trait_ids = []
 		for item in data["biological_trait_ids"]:
 			s.biological_trait_ids.append(str(item))
@@ -387,6 +468,15 @@ class Deme extends RefCounted:
 	var pending_raw_eval: Dictionary = {}
 	var last_outcome: String = ""
 	var memory: Array[String] = []
+	var ethos: Dictionary = {"martial": 0.0, "mercantile": 0.0, "communal": 0.0}
+	var social_memory: Array[String] = []
+	var current_plan: String = ""
+	var last_reason: String = ""
+	var last_envoy_sent: String = ""
+	var inbox: Array[Dictionary] = []
+	var under_siege_turns: int = 0
+	var besieged_by_id: String = ""
+	var casus_belli: Dictionary = {} # target_id -> int turns_remaining
 	var reputation: float = 0.0 # [-1, 1], visible to every neighbor
 	var defense_tier: int = 0
 	var merged_count: int = 0
@@ -432,6 +522,15 @@ class Deme extends RefCounted:
 		d.pending_raw_eval = pending_raw_eval.duplicate(true)
 		d.last_outcome = last_outcome
 		d.memory = memory.duplicate()
+		d.ethos = ethos.duplicate()
+		d.social_memory = social_memory.duplicate()
+		d.current_plan = current_plan
+		d.last_reason = last_reason
+		d.last_envoy_sent = last_envoy_sent
+		d.inbox = inbox.duplicate(true)
+		d.under_siege_turns = under_siege_turns
+		d.besieged_by_id = besieged_by_id
+		d.casus_belli = casus_belli.duplicate()
 		d.reputation = reputation
 		d.defense_tier = defense_tier
 		d.merged_count = merged_count
@@ -508,6 +607,15 @@ class Deme extends RefCounted:
 			"postureForecasts": posture_forecasts.duplicate(),
 			"lastOutcome": last_outcome,
 			"memory": memory.duplicate(),
+			"ethos": ethos.duplicate(),
+			"socialMemory": social_memory.duplicate(),
+			"currentPlan": current_plan,
+			"lastReason": last_reason,
+			"lastEnvoySent": last_envoy_sent,
+			"inbox": inbox.duplicate(true),
+			"underSiegeTurns": under_siege_turns,
+			"besiegedById": besieged_by_id,
+			"casusBelli": casus_belli.duplicate(),
 			"reputation": reputation,
 			"defenseTier": defense_tier,
 			"mergedCount": merged_count,
@@ -562,6 +670,32 @@ class Deme extends RefCounted:
 		d.memory = []
 		for item in dict_data["memory"]:
 			d.memory.append(str(item))
+		if dict_data.has("ethos") and dict_data["ethos"] is Dictionary:
+			var raw_e: Dictionary = dict_data["ethos"]
+			d.ethos = {
+				"martial": clampf(float(raw_e["martial"]), -1.0, 1.0),
+				"mercantile": clampf(float(raw_e["mercantile"]), -1.0, 1.0),
+				"communal": clampf(float(raw_e["communal"]), -1.0, 1.0)
+			}
+		d.social_memory = []
+		if dict_data.has("socialMemory"):
+			for item in dict_data["socialMemory"]:
+				d.social_memory.append(str(item))
+		d.current_plan = str(dict_data["currentPlan"]) if dict_data.has("currentPlan") else ""
+		d.last_reason = str(dict_data["lastReason"]) if dict_data.has("lastReason") else ""
+		d.last_envoy_sent = str(dict_data["lastEnvoySent"]) if dict_data.has("lastEnvoySent") else ""
+		d.inbox = []
+		if dict_data.has("inbox"):
+			for item in dict_data["inbox"]:
+				if item is Dictionary:
+					d.inbox.append((item as Dictionary).duplicate(true))
+		d.under_siege_turns = int(dict_data["underSiegeTurns"]) if dict_data.has("underSiegeTurns") else 0
+		d.besieged_by_id = str(dict_data["besiegedById"]) if dict_data.has("besiegedById") else ""
+		d.casus_belli = {}
+		if dict_data.has("casusBelli") and dict_data["casusBelli"] is Dictionary:
+			var raw_cb: Dictionary = dict_data["casusBelli"]
+			for k in raw_cb.keys():
+				d.casus_belli[str(k)] = int(raw_cb[k])
 		d.reputation = float(dict_data["reputation"])
 		d.defense_tier = int(dict_data["defenseTier"])
 		d.merged_count = int(dict_data["mergedCount"])
@@ -633,11 +767,16 @@ class LineageNode extends RefCounted:
 class ChronicleEntry extends RefCounted:
 	var id: String = ""
 	var generation: int = 0
-	var event_type: String = "" # "baldwin_trait" | "cultural_innovation" | "allopatric_speciation" | "extinction" | "tragedy_of_commons" | "symbiosis" | "cultural_loss" | "war" | "raid" | "pact" | "betrayal"
+	var event_type: String = "" # "baldwin_trait" | "cultural_innovation" | "allopatric_speciation" | "cultural_schism" | "extinction" | "tragedy_of_commons" | "symbiosis" | "war" | "raid" | "pact" | "break_pact" | "betrayal" | "vassal" | "revolt" | "siege"
 	var title: String = ""
 	var causal_explanation: String = ""
 	var hex_id: String = "0,0"
+	var target_hex_id: String = ""
 	var deme_id: String = ""
+	var target_deme_id: String = ""
+	var actor_name: String = ""
+	var target_name: String = ""
+	var reason: String = ""
 	var lineage_id: String = ""
 	var trait_id: String = ""
 
@@ -649,7 +788,12 @@ class ChronicleEntry extends RefCounted:
 			"title": title,
 			"causal_explanation": causal_explanation,
 			"hexId": hex_id,
+			"targetHexId": target_hex_id,
 			"demeId": deme_id,
+			"targetDemeId": target_deme_id,
+			"actorName": actor_name,
+			"targetName": target_name,
+			"reason": reason,
 			"lineageId": lineage_id,
 			"traitId": trait_id
 		}
@@ -662,7 +806,12 @@ class ChronicleEntry extends RefCounted:
 		e.title = str(d["title"])
 		e.causal_explanation = str(d["causal_explanation"])
 		e.hex_id = str(d["hexId"])
+		e.target_hex_id = str(d["targetHexId"]) if d.has("targetHexId") else ""
 		e.deme_id = str(d["demeId"]) if d.has("demeId") else ""
+		e.target_deme_id = str(d["targetDemeId"]) if d.has("targetDemeId") else ""
+		e.actor_name = str(d["actorName"]) if d.has("actorName") else ""
+		e.target_name = str(d["targetName"]) if d.has("targetName") else ""
+		e.reason = str(d["reason"]) if d.has("reason") else ""
 		e.lineage_id = str(d["lineageId"]) if d.has("lineageId") else ""
 		e.trait_id = str(d["traitId"]) if d.has("traitId") else ""
 		return e
@@ -702,6 +851,9 @@ class WorldState extends RefCounted:
 	var world_name: String = "The Rift and the Savanna"
 	var generation: int = 0
 	var season: String = "wet_warm" # "wet_warm" | "dry_cold"
+	var weather_phase: String = "normal" # "normal" | "wet_bloom" | "drought" | "frost"
+	var weather_turns_left: int = 2
+	var next_weather_phase: String = "normal"
 	var map_radius: int = 5
 	var sea_level: float = 0.12
 	var glacial_sea_level_cycle: bool = false
@@ -732,6 +884,8 @@ class WorldState extends RefCounted:
 	var macro_outcome_title: String = ""
 	var macro_outcome_summary: String = ""
 	var turn_events: Array[Dictionary] = []
+	var last_turn_events: Array[Dictionary] = []
+	var last_turn_flows: Array[Dictionary] = []
 	var stats_history: Array[Dictionary] = []
 
 	func to_dict() -> Dictionary:
@@ -767,6 +921,9 @@ class WorldState extends RefCounted:
 			"worldName": world_name,
 			"generation": generation,
 			"season": season,
+			"weatherPhase": weather_phase,
+			"weatherTurnsLeft": weather_turns_left,
+			"nextWeatherPhase": next_weather_phase,
 			"mapRadius": map_radius,
 			"seaLevel": sea_level,
 			"glacialSeaLevelCycle": glacial_sea_level_cycle,
@@ -796,6 +953,8 @@ class WorldState extends RefCounted:
 			"macroOutcomeType": macro_outcome_type,
 			"macroOutcomeTitle": macro_outcome_title,
 			"macroOutcomeSummary": macro_outcome_summary,
+			"lastTurnEvents": last_turn_events.duplicate(true),
+			"lastTurnFlows": last_turn_flows.duplicate(true),
 			"statsHistory": stats_history.duplicate(true)
 		}
 
@@ -805,6 +964,9 @@ class WorldState extends RefCounted:
 		s.world_name = str(d["worldName"])
 		s.generation = int(d["generation"])
 		s.season = str(d["season"])
+		s.weather_phase = str(d["weatherPhase"]) if d.has("weatherPhase") else "normal"
+		s.weather_turns_left = int(d["weatherTurnsLeft"]) if d.has("weatherTurnsLeft") else 2
+		s.next_weather_phase = str(d["nextWeatherPhase"]) if d.has("nextWeatherPhase") else "normal"
 		s.map_radius = int(d["mapRadius"])
 		s.sea_level = float(d["seaLevel"])
 		s.glacial_sea_level_cycle = bool(d["glacialSeaLevelCycle"])
@@ -853,7 +1015,14 @@ class WorldState extends RefCounted:
 		s.relations = {}
 		var raw_relations: Dictionary = d["relations"]
 		for k in raw_relations.keys():
-			s.relations[str(k)] = Relation.from_dict(raw_relations[k])
+			var pk := str(k)
+			var rel := Relation.from_dict(raw_relations[k])
+			if rel.id_a == "":
+				var parts := pk.split("__")
+				if parts.size() == 2:
+					rel.id_a = parts[0]
+					rel.id_b = parts[1]
+			s.relations[pk] = rel
 		s.next_deme_seq = int(d["nextDemeSeq"])
 		s.rng_seed = int(d["rngSeed"])
 		s.rng.seed = s.rng_seed
@@ -879,6 +1048,16 @@ class WorldState extends RefCounted:
 		s.macro_outcome_type = str(d["macroOutcomeType"]) if d.has("macroOutcomeType") else ""
 		s.macro_outcome_title = str(d["macroOutcomeTitle"]) if d.has("macroOutcomeTitle") else ""
 		s.macro_outcome_summary = str(d["macroOutcomeSummary"]) if d.has("macroOutcomeSummary") else ""
+		s.last_turn_events = []
+		if d.has("lastTurnEvents"):
+			for item in d["lastTurnEvents"]:
+				if item is Dictionary:
+					s.last_turn_events.append((item as Dictionary).duplicate(true))
+		s.last_turn_flows = []
+		if d.has("lastTurnFlows"):
+			for item in d["lastTurnFlows"]:
+				if item is Dictionary:
+					s.last_turn_flows.append((item as Dictionary).duplicate(true))
 		s.stats_history = []
 		for item in d["statsHistory"]:
 			s.stats_history.append((item as Dictionary).duplicate(true))
@@ -941,35 +1120,28 @@ static func _is_side_b_deme(state: WorldState, d: Deme) -> bool:
 	return d.id.begins_with("deme-rift-east") or d.id.begins_with("deme-darwin-rival") or d.id.begins_with("deme-island-2")
 
 
+static func _new_slot_stats(strat_id: String) -> Dictionary:
+	return {
+		"strategy_id": strat_id,
+		"villages": 0,
+		"population": 0,
+		"pop_delta": 0,
+		"reserves": 0.0,
+		"food_intake": 0.0,
+		"food_need": 0.0,
+		"food_ratio": 1.0,
+		"salubrity_avg": 1.0,
+		"infected": 0,
+		"starving": 0,
+		"rural_hexes": 0
+	}
+
+
 static func compute_world_stats(state: WorldState) -> Dictionary:
-	var side_a := {
-		"strategy_id": state.strategy_a_id,
-		"villages": 0,
-		"population": 0,
-		"pop_delta": 0,
-		"reserves": 0.0,
-		"food_intake": 0.0,
-		"food_need": 0.0,
-		"food_ratio": 1.0,
-		"salubrity_avg": 1.0,
-		"infected": 0,
-		"starving": 0,
-		"rural_hexes": 0
-	}
-	var side_b := {
-		"strategy_id": state.strategy_b_id,
-		"villages": 0,
-		"population": 0,
-		"pop_delta": 0,
-		"reserves": 0.0,
-		"food_intake": 0.0,
-		"food_need": 0.0,
-		"food_ratio": 1.0,
-		"salubrity_avg": 1.0,
-		"infected": 0,
-		"starving": 0,
-		"rural_hexes": 0
-	}
+	var side_a := _new_slot_stats(state.strategy_a_id)
+	var side_b := _new_slot_stats(state.strategy_b_id)
+	var by_slot: Dictionary = {}
+	var sal_sum_by_slot: Dictionary = {}
 	var sal_sum_a: float = 0.0
 	var sal_sum_b: float = 0.0
 	var unions_count: int = 0
@@ -979,28 +1151,58 @@ static func compute_world_stats(state: WorldState) -> Dictionary:
 			continue
 		if d.urban_hex_ids.size() > 1:
 			unions_count += 1
-		var is_b := _is_side_b_deme(state, d)
-		var target: Dictionary = side_b if is_b else side_a
-		target["villages"] = int(target["villages"]) + 1
-		target["population"] = int(target["population"]) + d.population
-		target["pop_delta"] = int(target["pop_delta"]) + d.last_population_delta
-		target["reserves"] = float(target["reserves"]) + d.energy_reserves
-		target["food_intake"] = float(target["food_intake"]) + d.last_food_intake
-		target["food_need"] = float(target["food_need"]) + d.last_food_need
+		var slot := d.faction_slot if d.faction_slot != "" else ("B" if _is_side_b_deme(state, d) else "A")
+		if not by_slot.has(slot):
+			by_slot[slot] = _new_slot_stats(d.strategy_id)
+			sal_sum_by_slot[slot] = 0.0
+		var st: Dictionary = by_slot[slot]
+		st["villages"] = int(st["villages"]) + 1
+		st["population"] = int(st["population"]) + d.population
+		st["pop_delta"] = int(st["pop_delta"]) + d.last_population_delta
+		st["reserves"] = float(st["reserves"]) + d.energy_reserves
+		st["food_intake"] = float(st["food_intake"]) + d.last_food_intake
+		st["food_need"] = float(st["food_need"]) + d.last_food_need
 		if d.infection_turns > 0:
-			target["infected"] = int(target["infected"]) + 1
+			st["infected"] = int(st["infected"]) + 1
 		if d.get_vital_status() == "starving":
-			target["starving"] = int(target["starving"]) + 1
-		if is_b:
-			sal_sum_b += d.salubrity
-		else:
-			sal_sum_a += d.salubrity
+			st["starving"] = int(st["starving"]) + 1
+		sal_sum_by_slot[slot] = float(sal_sum_by_slot[slot]) + d.salubrity
+
+		if slot == "A" or slot == "B":
+			var is_b := slot == "B"
+			var target: Dictionary = side_b if is_b else side_a
+			target["villages"] = int(target["villages"]) + 1
+			target["population"] = int(target["population"]) + d.population
+			target["pop_delta"] = int(target["pop_delta"]) + d.last_population_delta
+			target["reserves"] = float(target["reserves"]) + d.energy_reserves
+			target["food_intake"] = float(target["food_intake"]) + d.last_food_intake
+			target["food_need"] = float(target["food_need"]) + d.last_food_need
+			if d.infection_turns > 0:
+				target["infected"] = int(target["infected"]) + 1
+			if d.get_vital_status() == "starving":
+				target["starving"] = int(target["starving"]) + 1
+			if is_b:
+				sal_sum_b += d.salubrity
+			else:
+				sal_sum_a += d.salubrity
 
 	for c: HexCell in state.cells.values():
 		if c.owner_deme_id != "" and (c.land_use == "crops" or c.land_use == "pasture") and state.demes.has(c.owner_deme_id):
 			var owner: Deme = state.demes[c.owner_deme_id]
-			var target: Dictionary = side_b if _is_side_b_deme(state, owner) else side_a
-			target["rural_hexes"] = int(target["rural_hexes"]) + 1
+			var slot := owner.faction_slot if owner.faction_slot != "" else ("B" if _is_side_b_deme(state, owner) else "A")
+			if by_slot.has(slot):
+				(by_slot[slot] as Dictionary)["rural_hexes"] = int((by_slot[slot] as Dictionary)["rural_hexes"]) + 1
+			if slot == "A":
+				side_a["rural_hexes"] = int(side_a["rural_hexes"]) + 1
+			elif slot == "B":
+				side_b["rural_hexes"] = int(side_b["rural_hexes"]) + 1
+
+	for slot in by_slot.keys():
+		var st: Dictionary = by_slot[slot]
+		var vc := int(st["villages"])
+		var nd := float(st["food_need"])
+		st["food_ratio"] = clampf(float(st["food_intake"]) / maxf(1.0, nd), 0.0, 2.0) if nd > 0.0 else (1.0 if vc > 0 else 0.0)
+		st["salubrity_avg"] = (float(sal_sum_by_slot[slot]) / float(vc)) if vc > 0 else 0.0
 
 	var v_a := int(side_a["villages"])
 	var v_b := int(side_b["villages"])
@@ -1022,13 +1224,14 @@ static func compute_world_stats(state: WorldState) -> Dictionary:
 
 	var wars_count: int = 0
 	for ev in state.turn_events:
-		if str(ev["type"]) in ["war", "war_repelled", "siege", "raid", "raid_repelled", "betrayal"]:
+		if str(ev["type"]) in ["war", "war_repelled", "siege", "raid", "raid_repelled", "betrayal", "revolt"]:
 			wars_count += 1
 
 	return {
 		"generation": state.generation,
 		"a": side_a,
 		"b": side_b,
+		"by_slot": by_slot,
 		"pacts": pacts_count,
 		"vendettas": vendettas_count,
 		"unions": unions_count,
@@ -1061,9 +1264,19 @@ static func is_vendetta_active(state: WorldState, id_a: String, id_b: String) ->
 
 
 static func get_relation(state: WorldState, id_a: String, id_b: String) -> Relation:
-	var key := make_pair_key(id_a, id_b)
+	var low := id_a if id_a < id_b else id_b
+	var high := id_b if id_a < id_b else id_a
+	var key := low + "__" + high
 	if not state.relations.has(key):
-		state.relations[key] = Relation.new()
+		var r := Relation.new()
+		r.id_a = low
+		r.id_b = high
+		state.relations[key] = r
+	else:
+		var existing: Relation = state.relations[key]
+		if existing.id_a == "":
+			existing.id_a = low
+			existing.id_b = high
 	return state.relations[key]
 
 

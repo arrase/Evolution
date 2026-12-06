@@ -6,13 +6,28 @@ const DEFAULT_OLLAMA_PORT: int = 11434
 const STATUS_TIMEOUT_MS: int = 1500
 const EVAL_TIMEOUT_MS: int = 60000
 const PULL_STALL_TIMEOUT_MS: int = 60000
-const MAX_CONCURRENT_JOBS: int = 4
-const MAX_CONCURRENT_PER_MODEL: int = 2
+const SYSTEMONE_BATCH_DEMES: int = 4
+
+const PREFERRED_CHAT_MODELS: Array[String] = [
+	"gemma4:e4b-it-qat",
+	"ornith-1.5:9b",
+	"gemma4:12b-it-qat",
+	"ornith:9b",
+	"gemma4:e2b"
+]
+const PREFERRED_DECISION_MODELS: Array[String] = [
+	"tev1:4b",
+	"d3:4b",
+	"d3:9b",
+	"nimble:9b",
+	"nimble:latest"
+]
 
 static var _mutex := Mutex.new()
 static var _cached_ollama_status: Dictionary = {}
 static var _results_by_deme: Dictionary = {}
 static var _pending_jobs: Array[Dictionary] = []
+static var _pending_shared_state: String = ""
 static var _cache_epoch: int = 0
 static var _active_worker_epoch: int = -1
 static var _worker_task_id: int = -1
@@ -24,6 +39,10 @@ static var _status_task_id: int = -1
 static var _shutdown_requested: bool = false
 static var _completed_revision: int = 0
 static var _newly_completed: Dictionary = {}
+static var _eval_total: int = 0
+static var _eval_done: int = 0
+static var _ping_pong_flip: bool = false
+static var _reapable_task_ids: Array[int] = []
 
 static var _pull_task_id: int = -1
 static var _pull_running: bool = false
@@ -39,23 +58,44 @@ static var _pull_state: Dictionary = {
 }
 
 
+static func _reap_completed_tasks_nonblocking() -> void:
+	var still_running: Array[int] = []
+	for tid in _reapable_task_ids:
+		if tid == -1:
+			continue
+		if WorkerThreadPool.is_task_completed(tid):
+			WorkerThreadPool.wait_for_task_completion(tid)
+		else:
+			still_running.append(tid)
+	_reapable_task_ids = still_running
+
+
+static func _retire_task_id(tid: int) -> void:
+	if tid != -1:
+		_reapable_task_ids.append(tid)
+	_reap_completed_tasks_nonblocking()
+
+
 static func _default_ollama_status() -> Dictionary:
-	var p_tag := EvoUserSettings.primary_model
-	var s_tag := EvoUserSettings.secondary_model
+	var p_tag := EvoUserSettings.get_active_model("A")
+	var s_tag := EvoUserSettings.get_active_model("B") if EvoUserSettings.dual_model_duel else p_tag
 	var missing_cmds: Array[String] = ["ollama pull " + p_tag]
 	var missing_mods: Array[String] = [p_tag]
-	if s_tag != p_tag:
+	if EvoUserSettings.dual_model_duel and s_tag != p_tag:
 		missing_cmds.append("ollama pull " + s_tag)
 		missing_mods.append(s_tag)
 	var dec_models: Array[String] = []
+	var chat_models: Array[String] = []
 	return {
 		"probed": false,
 		"connected": false,
+		"cognitive_mode": EvoUserSettings.cognitive_mode,
 		"primary_ready": false,
 		"secondary_ready": false,
 		"both_ready": false,
 		"primary_tag": p_tag,
 		"secondary_tag": s_tag,
+		"chat_models": chat_models,
 		"decision_models": dec_models,
 		"missing_models": missing_mods,
 		"missing_commands": missing_cmds
@@ -68,23 +108,132 @@ static func clear_cache() -> void:
 	_completed_revision = 0
 	_results_by_deme.clear()
 	_pending_jobs.clear()
+	_pending_shared_state = ""
 	_newly_completed.clear()
+	_eval_total = 0
+	_eval_done = 0
 	_mutex.unlock()
 
 
+static func get_available_chat_models() -> Array[String]:
+	_mutex.lock()
+	var out: Array[String] = []
+	if _cached_ollama_status.has("chat_models"):
+		for m in (_cached_ollama_status["chat_models"] as Array):
+			out.append(str(m))
+	_mutex.unlock()
+	return out
+
+
+static func get_available_decision_models() -> Array[String]:
+	_mutex.lock()
+	var out: Array[String] = []
+	if _cached_ollama_status.has("decision_models"):
+		for m in (_cached_ollama_status["decision_models"] as Array):
+			out.append(str(m))
+	_mutex.unlock()
+	return out
+
+
+static func get_eval_progress() -> Dictionary:
+	_mutex.lock()
+	var pending := not _pending_jobs.is_empty() or (_worker_running and _active_worker_epoch == _cache_epoch)
+	var snap := {
+		"done": _eval_done,
+		"total": _eval_total,
+		"pending": pending
+	}
+	_mutex.unlock()
+	return snap
+
+
+static func _to_string_array(arr: Array) -> Array[String]:
+	var out: Array[String] = []
+	for item in arr:
+		out.append(str(item))
+	return out
+
+
+static func _build_status_for_active_mode(
+	connected: bool,
+	probed: bool,
+	chat_models: Array[String],
+	decision_models: Array[String]
+) -> Dictionary:
+	var mode_str := EvoUserSettings.cognitive_mode
+	var is_chat := mode_str == EvoUserSettings.MODE_CHAT_JSON
+	var duel := EvoUserSettings.dual_model_duel
+	var desired_primary := EvoUserSettings.get_active_model("A")
+	var desired_secondary := EvoUserSettings.get_active_model("B") if duel else desired_primary
+	var pool: Array[String] = chat_models if is_chat else decision_models
+
+	var primary_ready := false
+	var secondary_ready := false
+	var primary_tag := desired_primary
+	var secondary_tag := desired_secondary
+
+	if pool.has(desired_primary):
+		primary_ready = true
+		primary_tag = desired_primary
+	elif not pool.is_empty():
+		primary_ready = true
+		primary_tag = pool[0]
+
+	if duel:
+		if pool.has(desired_secondary):
+			secondary_ready = true
+			secondary_tag = desired_secondary
+		elif not pool.is_empty():
+			secondary_ready = true
+			secondary_tag = pool[0]
+	else:
+		secondary_ready = primary_ready
+		secondary_tag = primary_tag
+
+	var missing_models: Array[String] = []
+	var missing_commands: Array[String] = []
+	if not primary_ready:
+		missing_models.append(desired_primary)
+		missing_commands.append("ollama pull " + desired_primary)
+	if duel and not secondary_ready and desired_secondary != desired_primary:
+		missing_models.append(desired_secondary)
+		missing_commands.append("ollama pull " + desired_secondary)
+
+	return {
+		"probed": probed,
+		"connected": connected,
+		"cognitive_mode": mode_str,
+		"primary_ready": primary_ready,
+		"secondary_ready": secondary_ready,
+		"both_ready": connected and primary_ready and (secondary_ready if duel else true),
+		"primary_tag": primary_tag,
+		"secondary_tag": secondary_tag,
+		"chat_models": chat_models,
+		"decision_models": decision_models,
+		"missing_models": missing_models,
+		"missing_commands": missing_commands
+	}
+
+
 static func check_ollama_status(force_refresh: bool = false) -> Dictionary:
-	var task_to_reap: int = -1
+	var task_to_retire: int = -1
 	_mutex.lock()
 	if _cached_ollama_status.is_empty():
 		_cached_ollama_status = _default_ollama_status()
 	else:
-		_cached_ollama_status["primary_tag"] = EvoUserSettings.primary_model
-		_cached_ollama_status["secondary_tag"] = EvoUserSettings.secondary_model
+		var c_models := _to_string_array(_cached_ollama_status["chat_models"] as Array) if _cached_ollama_status.has("chat_models") else ([] as Array[String])
+		var d_models := _to_string_array(_cached_ollama_status["decision_models"] as Array) if _cached_ollama_status.has("decision_models") else ([] as Array[String])
+		_cached_ollama_status = _build_status_for_active_mode(
+			bool(_cached_ollama_status.get("connected", false)),
+			_status_probed,
+			c_models,
+			d_models
+		)
 	var should_launch := (not _status_probed or force_refresh) and not _status_probe_running and not _shutdown_requested
 	if should_launch:
 		_status_probe_running = true
 		_status_reprobe_requested = false
-		task_to_reap = _status_task_id
+		task_to_retire = _status_task_id
 		_status_task_id = -1
 	elif force_refresh and _status_probe_running and not _shutdown_requested:
 		_status_reprobe_requested = true
@@ -92,8 +241,7 @@ static func check_ollama_status(force_refresh: bool = false) -> Dictionary:
 	_mutex.unlock()
 
 	if should_launch:
-		if task_to_reap != -1:
-			WorkerThreadPool.wait_for_task_completion(task_to_reap)
+		_retire_task_id(task_to_retire)
 		var new_task_id := WorkerThreadPool.add_task(Callable(EvoOllamaClient, "_probe_ollama_status_worker"))
 		_mutex.lock()
 		_status_task_id = new_task_id
@@ -110,6 +258,20 @@ static func _probe_ollama_status_worker() -> void:
 	_probe_ollama_status_sync()
 
 
+static func _sort_preferred(models: Array[String], preferred: Array[String]) -> Array[String]:
+	var sorted: Array[String] = []
+	for p in preferred:
+		if models.has(p) and not sorted.has(p):
+			sorted.append(p)
+	var rest: Array[String] = []
+	for m in models:
+		if not sorted.has(m):
+			rest.append(m)
+	rest.sort()
+	sorted.append_array(rest)
+	return sorted
+
+
 static func filter_decision_models_from_tags(models: Array) -> Array[String]:
 	var decision_models: Array[String] = []
 	for m in models:
@@ -119,23 +281,27 @@ static func filter_decision_models_from_tags(models: Array) -> Array[String]:
 				var caps: Array = m["capabilities"]
 				if caps.has("decision") and not decision_models.has(mname):
 					decision_models.append(mname)
-	return decision_models
+	return _sort_preferred(decision_models, PREFERRED_DECISION_MODELS)
+
+
+static func filter_chat_models_from_tags(models: Array) -> Array[String]:
+	var chat_models: Array[String] = []
+	for m in models:
+		if typeof(m) == TYPE_DICTIONARY and m.has("name"):
+			var mname := str(m["name"])
+			if m.has("capabilities") and typeof(m["capabilities"]) == TYPE_ARRAY:
+				var caps: Array = m["capabilities"]
+				if caps.has("completion") and not chat_models.has(mname):
+					chat_models.append(mname)
+	return _sort_preferred(chat_models, PREFERRED_CHAT_MODELS)
 
 
 static func _probe_ollama_status_sync() -> Dictionary:
 	var status: Dictionary = {}
 	while true:
-		_mutex.lock()
-		var desired_primary: String = EvoUserSettings.primary_model
-		var desired_secondary: String = EvoUserSettings.secondary_model
-		_mutex.unlock()
-		var primary_tag: String = desired_primary
-		var secondary_tag: String = desired_secondary
-		var primary_ready: bool = false
-		var secondary_ready: bool = false
-		var connected: bool = false
+		var connected := false
 		var decision_models: Array[String] = []
-		var all_model_names: Array[String] = []
+		var chat_models: Array[String] = []
 
 		if not _shutdown_requested:
 			var client := HTTPClient.new()
@@ -173,40 +339,10 @@ static func _probe_ollama_status_sync() -> Dictionary:
 								connected = true
 								var models: Array = parsed["models"]
 								decision_models = filter_decision_models_from_tags(models)
-								for m in models:
-									if typeof(m) == TYPE_DICTIONARY and m.has("name"):
-										all_model_names.append(str(m["name"]))
+								chat_models = filter_chat_models_from_tags(models)
 			client.close()
 
-		for mname in all_model_names:
-			if mname == desired_primary:
-				primary_ready = true
-				primary_tag = mname
-			if mname == desired_secondary:
-				secondary_ready = true
-				secondary_tag = mname
-
-		var missing_models: Array[String] = []
-		var missing_commands: Array[String] = []
-		if not primary_ready:
-			missing_models.append(desired_primary)
-			missing_commands.append("ollama pull " + desired_primary)
-		if not secondary_ready and desired_secondary != desired_primary:
-			missing_models.append(desired_secondary)
-			missing_commands.append("ollama pull " + desired_secondary)
-
-		status = {
-			"probed": true,
-			"connected": connected,
-			"primary_ready": primary_ready,
-			"secondary_ready": secondary_ready,
-			"both_ready": connected and primary_ready and secondary_ready,
-			"primary_tag": primary_tag,
-			"secondary_tag": secondary_tag,
-			"decision_models": decision_models,
-			"missing_models": missing_models,
-			"missing_commands": missing_commands
-		}
+		status = _build_status_for_active_mode(connected, true, chat_models, decision_models)
 
 		_mutex.lock()
 		_cached_ollama_status = status
@@ -224,7 +360,7 @@ static func _probe_ollama_status_sync() -> Dictionary:
 static func start_pull_models(models: Array[String]) -> void:
 	if models.is_empty():
 		return
-	var task_to_reap: int = -1
+	var task_to_retire: int = -1
 	_mutex.lock()
 	if _pull_running:
 		_mutex.unlock()
@@ -240,12 +376,11 @@ static func start_pull_models(models: Array[String]) -> void:
 		"status_text": "Starting download...",
 		"percent": 0.0
 	}
-	task_to_reap = _pull_task_id
+	task_to_retire = _pull_task_id
 	_pull_task_id = -1
 	_mutex.unlock()
 
-	if task_to_reap != -1:
-		WorkerThreadPool.wait_for_task_completion(task_to_reap)
+	_retire_task_id(task_to_retire)
 	var new_task_id := WorkerThreadPool.add_task(Callable(EvoOllamaClient, "_run_pull_worker"))
 	_mutex.lock()
 	_pull_task_id = new_task_id
@@ -381,18 +516,22 @@ static func _pull_single_model_sync(model_name: String, model_idx: int, total_mo
 
 
 static func _resolve_ollama_model_for_tag(desired: String, status: Dictionary) -> String:
-	var p_tag := str(status["primary_tag"]) if status.has("primary_tag") else EvoUserSettings.primary_model
-	var s_tag := str(status["secondary_tag"]) if status.has("secondary_tag") else EvoUserSettings.secondary_model
-	var p_ready := bool(status["primary_ready"]) if status.has("primary_ready") else false
-	var s_ready := bool(status["secondary_ready"]) if status.has("secondary_ready") else false
-
-	if desired == s_tag:
-		if s_ready:
-			return s_tag
-		return p_tag
-	if p_ready:
-		return p_tag
-	return s_tag
+	var use_chat := EvoUserSettings.is_chat_json_mode()
+	var pool_key := "chat_models" if use_chat else "decision_models"
+	var pool: Array = status[pool_key] if status.has(pool_key) else []
+	var active_p := EvoUserSettings.get_active_model("A")
+	var active_s := EvoUserSettings.get_active_model("B") if EvoUserSettings.dual_model_duel else active_p
+	if not pool.is_empty():
+		if desired != "" and pool.has(desired):
+			return desired
+		if pool.has(active_p):
+			return active_p
+		if EvoUserSettings.dual_model_duel and pool.has(active_s):
+			return active_s
+		return str(pool[0])
+	if desired != "":
+		return desired
+	return active_p
 
 
 static func _can_enqueue_locked() -> bool:
@@ -400,18 +539,22 @@ static func _can_enqueue_locked() -> bool:
 		return false
 	if not _status_probed:
 		return true
+	if str(_cached_ollama_status.get("cognitive_mode", "")) != EvoUserSettings.cognitive_mode:
+		return true
 	return bool(_cached_ollama_status["connected"]) and (
 		bool(_cached_ollama_status["primary_ready"])
 		or bool(_cached_ollama_status["secondary_ready"])
 	)
 
 
-## Each job: {deme_id, preferred_tag, briefing, posture_instructions, posture_criteria, domestic_instructions, domestic_criteria, instructions, criteria}.
-static func enqueue_jobs(jobs: Array[Dictionary]) -> void:
+static func enqueue_jobs(jobs: Array[Dictionary], shared_world_state: String = "") -> void:
 	_mutex.lock()
 	var can_enqueue := _can_enqueue_locked()
 	if can_enqueue:
 		_pending_jobs.append_array(jobs)
+		if shared_world_state != "":
+			_pending_shared_state = shared_world_state
+		_eval_total += jobs.size()
 	_mutex.unlock()
 	if can_enqueue:
 		_start_worker_if_needed()
@@ -440,27 +583,49 @@ static func pop_newly_completed(last_seen_rev: int) -> Dictionary:
 
 
 static func _start_worker_if_needed() -> void:
-	var task_to_reap: int = -1
+	var task_to_retire: int = -1
 	_mutex.lock()
 	var should_start := not _shutdown_requested and not _worker_running and not _pending_jobs.is_empty()
 	if should_start:
 		_worker_running = true
 		_active_worker_epoch = _cache_epoch
-		task_to_reap = _worker_task_id
+		task_to_retire = _worker_task_id
 		_worker_task_id = -1
 	_mutex.unlock()
 
 	if should_start:
-		if task_to_reap != -1:
-			WorkerThreadPool.wait_for_task_completion(task_to_reap)
+		_retire_task_id(task_to_retire)
 		var new_task_id := WorkerThreadPool.add_task(Callable(EvoOllamaClient, "_run_ollama_worker"))
 		_mutex.lock()
 		_worker_task_id = new_task_id
 		_mutex.unlock()
 
 
+static func _is_cancelled(batch_epoch: int) -> bool:
+	_mutex.lock()
+	var cancelled := _shutdown_requested or (batch_epoch >= 0 and _cache_epoch != batch_epoch)
+	_mutex.unlock()
+	return cancelled
+
+
+static func _publish_results(batch_epoch: int, entries: Dictionary) -> void:
+	if entries.is_empty():
+		return
+	_mutex.lock()
+	if _cache_epoch == batch_epoch:
+		for deme_id in entries.keys():
+			_results_by_deme[deme_id] = entries[deme_id]
+			_newly_completed[deme_id] = entries[deme_id]
+			_eval_done += 1
+		_completed_revision += 1
+	_mutex.unlock()
+
+
 static func _run_ollama_worker() -> void:
-	if not _status_probed:
+	_mutex.lock()
+	var needs_probe := not _status_probed or str(_cached_ollama_status.get("cognitive_mode", "")) != EvoUserSettings.cognitive_mode
+	_mutex.unlock()
+	if needs_probe:
 		_probe_ollama_status_sync()
 	while not _shutdown_requested:
 		_mutex.lock()
@@ -473,33 +638,58 @@ static func _run_ollama_worker() -> void:
 		var status := _cached_ollama_status.duplicate(true)
 		var batch_epoch := _cache_epoch
 		_active_worker_epoch = batch_epoch
-		var batch: Array[Dictionary] = []
-		var remaining: Array[Dictionary] = []
-		var model_counts: Dictionary = {}
-		for item in _pending_jobs:
-			var resolved_tag := _resolve_ollama_model_for_tag(str(item["preferred_tag"]), status)
-			var count: int = int(model_counts[resolved_tag]) if model_counts.has(resolved_tag) else 0
-			if batch.size() < MAX_CONCURRENT_JOBS and count < MAX_CONCURRENT_PER_MODEL:
-				batch.append(item)
-				model_counts[resolved_tag] = count + 1
-			else:
-				remaining.append(item)
-		_pending_jobs = remaining
+		var all_jobs := _pending_jobs.duplicate()
+		var shared_state := _pending_shared_state
+		_pending_jobs.clear()
+		var use_chat := EvoUserSettings.is_chat_json_mode()
+		var flip := _ping_pong_flip
+		_ping_pong_flip = not _ping_pong_flip
 		_mutex.unlock()
 
-		var batch_results := _evaluate_job_batch_with_ollama(batch, status)
-		_mutex.lock()
-		if _cache_epoch == batch_epoch:
-			for deme_id in batch_results.keys():
-				_results_by_deme[deme_id] = batch_results[deme_id]
-				_newly_completed[deme_id] = batch_results[deme_id]
-			_completed_revision += 1
-		_mutex.unlock()
+		# Group strictly by resolved model tag so we never interleave models in VRAM.
+		var by_model: Dictionary = {}
+		var model_order: Array[String] = []
+		for item in all_jobs:
+			var mtag := _resolve_ollama_model_for_tag(str(item["preferred_tag"]), status)
+			if not by_model.has(mtag):
+				by_model[mtag] = []
+				model_order.append(mtag)
+			(by_model[mtag] as Array).append(item)
+
+		if model_order.size() > 1 and flip:
+			model_order.reverse()
+
+		for mtag in model_order:
+			if _is_cancelled(batch_epoch):
+				break
+			var group_raw: Array = by_model[mtag]
+			var group: Array[Dictionary] = []
+			for g in group_raw:
+				group.append(g as Dictionary)
+			if use_chat:
+				_run_chat_json_group(group, mtag, batch_epoch)
+			else:
+				_run_systemone_batched_group(group, shared_state, mtag, batch_epoch)
 
 	_mutex.lock()
 	_worker_running = false
 	_active_worker_epoch = -1
 	_mutex.unlock()
+
+
+static func build_chat_payload(job: Dictionary, model_tag: String) -> Dictionary:
+	return {
+		"model": model_tag,
+		"keep_alive": "30m",
+		"stream": false,
+		"think": false,
+		"format": job["chat_schema"],
+		"options": EvoActionPolicy.CHAT_OPTIONS,
+		"messages": [
+			{"role": "system", "content": EvoActionPolicy.CHAT_SYSTEM_PROMPT},
+			{"role": "user", "content": str(job["chat_user_prompt"])}
+		]
+	}
 
 
 static func build_payload(job: Dictionary, model_tag: String) -> Dictionary:
@@ -527,6 +717,39 @@ static func build_payload(job: Dictionary, model_tag: String) -> Dictionary:
 	}
 
 
+static func build_batched_systemone_payload(
+	group_jobs: Array[Dictionary],
+	shared_state: String,
+	model_tag: String
+) -> Dictionary:
+	var questions: Dictionary = {}
+	for job in group_jobs:
+		var did := str(job["deme_id"])
+		questions[did + "__posture"] = {
+			"type": "choice",
+			"instructions": str(job["posture_instructions"]),
+			"criteria": job["posture_criteria"]
+		}
+		questions[did + "__domestic"] = {
+			"type": "choice",
+			"instructions": str(job["domestic_instructions"]),
+			"criteria": job["domestic_criteria"]
+		}
+		if (job["criteria"] as Dictionary).size() > 1:
+			questions[did + "__decision"] = {
+				"type": "choice",
+				"instructions": str(job["instructions"]),
+				"criteria": job["criteria"]
+			}
+	var state_text := shared_state if shared_state != "" else str(group_jobs[0]["briefing"])
+	return {
+		"model": model_tag,
+		"keep_alive": "30m",
+		"state": state_text,
+		"questions": questions
+	}
+
+
 static func normalize_probabilities(raw: Dictionary, keys: Array) -> Dictionary:
 	var total := 0.0
 	var clean: Dictionary = {}
@@ -541,90 +764,137 @@ static func normalize_probabilities(raw: Dictionary, keys: Array) -> Dictionary:
 	return clean
 
 
-static func _evaluate_job_batch_with_ollama(
-	batch: Array[Dictionary],
-	status: Dictionary
-) -> Dictionary:
-	var results_by_deme: Dictionary = {}
-	var active_jobs: Array[Dictionary] = []
-	for item in batch:
-		var model_tag := _resolve_ollama_model_for_tag(str(item["preferred_tag"]), status)
-		var client := HTTPClient.new()
-		var err := client.connect_to_host(DEFAULT_OLLAMA_HOST, DEFAULT_OLLAMA_PORT)
-		active_jobs.append({
-			"deme_id": str(item["deme_id"]),
-			"keys": (item["criteria"] as Dictionary).keys(),
-			"domestic_keys": (item["domestic_criteria"] as Dictionary).keys(),
-			"posture_keys": (item["posture_criteria"] as Dictionary).keys(),
-			"client": client,
-			"body": JSON.stringify(build_payload(item, model_tag)),
-			"stage": "connecting" if err == OK else "failed",
-			"rb": PackedByteArray()
-		})
+static func _http_post_json(path: String, body_str: String, batch_epoch: int) -> Dictionary:
+	var client := HTTPClient.new()
+	var err := client.connect_to_host(DEFAULT_OLLAMA_HOST, DEFAULT_OLLAMA_PORT)
+	if err != OK:
+		client.close()
+		return {}
 
 	var start_ms := Time.get_ticks_msec()
 	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
-	while not _shutdown_requested and Time.get_ticks_msec() - start_ms <= EVAL_TIMEOUT_MS:
-		var any_active := false
-		for job in active_jobs:
-			var stage := str(job["stage"])
-			if stage in ["done", "failed"]:
-				continue
-			any_active = true
-			var client: HTTPClient = job["client"]
-			client.poll()
-			var st := client.get_status()
-			if stage == "connecting":
-				if st == HTTPClient.STATUS_CONNECTED:
-					job["stage"] = "requesting" if client.request(HTTPClient.METHOD_POST, "/v1/systemone", headers, str(job["body"])) == OK else "failed"
-				elif st not in [HTTPClient.STATUS_CONNECTING, HTTPClient.STATUS_RESOLVING]:
-					job["stage"] = "failed"
-			elif st == HTTPClient.STATUS_BODY:
-				if client.get_response_code() != 200:
-					job["stage"] = "failed"
-					continue
-				var chunk := client.read_response_body_chunk()
-				if chunk.size() > 0:
-					var rb: PackedByteArray = job["rb"]
-					rb.append_array(chunk)
-					job["rb"] = rb
-				if client.get_status() != HTTPClient.STATUS_BODY:
-					job["stage"] = "done" if (job["rb"] as PackedByteArray).size() > 0 else "failed"
-			elif st != HTTPClient.STATUS_REQUESTING:
-				job["stage"] = "done" if (job["rb"] as PackedByteArray).size() > 0 else "failed"
-		if not any_active:
+	var stage := "connecting"
+	var rb := PackedByteArray()
+
+	while Time.get_ticks_msec() - start_ms <= EVAL_TIMEOUT_MS:
+		if _is_cancelled(batch_epoch):
+			client.close()
+			return {}
+		client.poll()
+		var st := client.get_status()
+		if stage == "connecting":
+			if st == HTTPClient.STATUS_CONNECTED:
+				if client.request(HTTPClient.METHOD_POST, path, headers, body_str) == OK:
+					stage = "requesting"
+				else:
+					break
+			elif st not in [HTTPClient.STATUS_CONNECTING, HTTPClient.STATUS_RESOLVING]:
+				break
+		elif st == HTTPClient.STATUS_BODY:
+			if client.get_response_code() != 200:
+				break
+			var chunk := client.read_response_body_chunk()
+			if chunk.size() > 0:
+				rb.append_array(chunk)
+			if client.get_status() != HTTPClient.STATUS_BODY:
+				stage = "done"
+				break
+		elif st != HTTPClient.STATUS_REQUESTING:
+			if rb.size() > 0:
+				stage = "done"
 			break
 		OS.delay_msec(2)
 
-	for job in active_jobs:
-		(job["client"] as HTTPClient).close()
-		if str(job["stage"]) != "done":
+	client.close()
+	if stage != "done" or rb.is_empty():
+		return {}
+	var parsed = JSON.parse_string(rb.get_string_from_utf8())
+	return parsed as Dictionary if typeof(parsed) == TYPE_DICTIONARY else {}
+
+
+static func _run_chat_json_group(group: Array[Dictionary], model_tag: String, batch_epoch: int) -> void:
+	for job in group:
+		if _is_cancelled(batch_epoch):
+			return
+		var payload := build_chat_payload(job, model_tag)
+		var resp := _http_post_json("/api/chat", JSON.stringify(payload), batch_epoch)
+		if resp.is_empty() or not resp.has("message"):
 			continue
-		var body_str := (job["rb"] as PackedByteArray).get_string_from_utf8()
-		if body_str.is_empty():
+		var msg: Dictionary = resp["message"]
+		if not msg.has("content"):
 			continue
-		var parsed = JSON.parse_string(body_str)
-		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("answers"):
+		var parsed = JSON.parse_string(str(msg["content"]))
+		if typeof(parsed) != TYPE_DICTIONARY:
 			continue
-		var answers: Dictionary = parsed["answers"]
-		if not answers.has("posture") or not answers.has("domestic") or not answers.has("decision"):
+		var obj := parsed as Dictionary
+		if not obj.has("action") or not obj.has("domestic") or not obj.has("posture"):
 			continue
-		var decision_answer: Dictionary = answers["decision"]
-		var domestic_answer: Dictionary = answers["domestic"]
-		var posture_answer: Dictionary = answers["posture"]
-		var probabilities := normalize_probabilities(decision_answer["probabilities"], job["keys"])
-		var domestic_probabilities := normalize_probabilities(domestic_answer["probabilities"], job["domestic_keys"])
-		var posture_probabilities := normalize_probabilities(posture_answer["probabilities"], job["posture_keys"])
-		if probabilities.is_empty() or domestic_probabilities.is_empty() or posture_probabilities.is_empty():
-			continue
-		var conf_answer: Dictionary = domestic_answer if (job["keys"] as Array).size() <= 1 else decision_answer
-		results_by_deme[job["deme_id"]] = {
-			"probabilities": probabilities,
-			"domestic_probabilities": domestic_probabilities,
-			"posture_probabilities": posture_probabilities,
-			"confidence": clampf(float(conf_answer["confidence"]), 0.0, 1.0)
+		var entry := {
+			"mode": EvoUserSettings.MODE_CHAT_JSON,
+			"chosen_action_key": str(obj["action"]),
+			"domestic_action": str(obj["domestic"]),
+			"defense_posture": str(obj["posture"]),
+			"reason": str(obj.get("reason", "")),
+			"envoy": str(obj.get("envoy", "")),
+			"plan": str(obj.get("plan", "")),
+			"confidence": 0.88
 		}
-	return results_by_deme
+		_publish_results(batch_epoch, {str(job["deme_id"]): entry})
+
+
+static func _run_systemone_batched_group(
+	group: Array[Dictionary],
+	shared_state: String,
+	model_tag: String,
+	batch_epoch: int
+) -> void:
+	var idx := 0
+	while idx < group.size():
+		if _is_cancelled(batch_epoch):
+			return
+		var end_idx := mini(group.size(), idx + SYSTEMONE_BATCH_DEMES)
+		var chunk: Array[Dictionary] = []
+		for i in range(idx, end_idx):
+			chunk.append(group[i])
+		idx = end_idx
+
+		var payload := build_batched_systemone_payload(chunk, shared_state, model_tag)
+		var resp := _http_post_json("/v1/systemone", JSON.stringify(payload), batch_epoch)
+		if resp.is_empty() or not resp.has("answers"):
+			continue
+		var answers: Dictionary = resp["answers"]
+		var chunk_results: Dictionary = {}
+		for job in chunk:
+			var did := str(job["deme_id"])
+			var p_key := did + "__posture"
+			var d_key := did + "__domestic"
+			var a_key := did + "__decision"
+			if not answers.has(p_key) or not answers.has(d_key):
+				continue
+			var posture_ans: Dictionary = answers[p_key]
+			var dom_ans: Dictionary = answers[d_key]
+			var posture_probs := normalize_probabilities(posture_ans["probabilities"], (job["posture_criteria"] as Dictionary).keys())
+			var dom_probs := normalize_probabilities(dom_ans["probabilities"], (job["domestic_criteria"] as Dictionary).keys())
+			var action_keys := (job["criteria"] as Dictionary).keys()
+			var action_probs: Dictionary = {}
+			var conf := float(dom_ans["confidence"])
+			if action_keys.size() <= 1:
+				if not action_keys.is_empty():
+					action_probs[action_keys[0]] = 1.0
+			elif answers.has(a_key):
+				var dec_ans: Dictionary = answers[a_key]
+				action_probs = normalize_probabilities(dec_ans["probabilities"], action_keys)
+				conf = float(dec_ans["confidence"])
+			if action_probs.is_empty() or dom_probs.is_empty() or posture_probs.is_empty():
+				continue
+			chunk_results[did] = {
+				"mode": EvoUserSettings.MODE_SYSTEMONE_BATCHED,
+				"probabilities": action_probs,
+				"domestic_probabilities": dom_probs,
+				"posture_probabilities": posture_probs,
+				"confidence": clampf(conf, 0.0, 1.0)
+			}
+		_publish_results(batch_epoch, chunk_results)
 
 
 static func has_pending_jobs() -> bool:
@@ -638,13 +908,16 @@ static func wait_for_workers() -> void:
 	_mutex.lock()
 	_shutdown_requested = true
 	_pull_cancel_requested = true
+	_cache_epoch += 1
 	_pending_jobs.clear()
 	var s_task := _status_task_id
 	var w_task := _worker_task_id
 	var p_task := _pull_task_id
+	var extra_tasks := _reapable_task_ids.duplicate()
 	_status_task_id = -1
 	_worker_task_id = -1
 	_pull_task_id = -1
+	_reapable_task_ids.clear()
 	_mutex.unlock()
 
 	if s_task != -1:
@@ -653,6 +926,9 @@ static func wait_for_workers() -> void:
 		WorkerThreadPool.wait_for_task_completion(w_task)
 	if p_task != -1:
 		WorkerThreadPool.wait_for_task_completion(p_task)
+	for tid in extra_tasks:
+		if tid != -1:
+			WorkerThreadPool.wait_for_task_completion(tid)
 
 	_mutex.lock()
 	_status_probe_running = false

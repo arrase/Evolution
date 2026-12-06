@@ -9,9 +9,11 @@ signal play_pause_toggled(is_playing: bool)
 signal step_generation_requested()
 signal speed_changed(speed_index: int)
 signal follow_events_toggled(enabled: bool)
+signal intentions_toggled(enabled: bool)
 signal language_changed(lang: String)
 signal settings_changed(auto_pause: bool, unlimited_pressure: bool, free_sandbox: bool)
 signal decision_models_changed()
+signal cognitive_settings_changed()
 signal camera_preset_requested(action: String, value: float)
 signal tool_changed(tool_id: String, sub_mode: String, brush_radius: int)
 signal sea_level_change_requested(delta: float)
@@ -21,6 +23,9 @@ signal hex_jump_requested(hex_id: String, deme_id: String)
 signal lineage_highlight_requested(lineage_id: String)
 signal inject_trait_requested(deme_id: String, trait_id: String)
 signal catalog_item_saved(item_type: String, item_data: Dictionary)
+signal chronicle_entry_hovered(from_hex: String, to_hex: String, event_type: String)
+signal chronicle_entry_unhovered()
+signal chronicle_entry_clicked(from_hex: String, to_hex: String, event_type: String, reason: String)
 signal quit_requested()
 
 const PRESET_LIST: Array[String] = EvoHudTopBar.PRESET_LIST
@@ -32,6 +37,7 @@ var _lang: String = "es"
 var _is_playing: bool = false
 var _speed_index: int = 1
 var _suppress_strategy_signal: bool = false
+var _suppress_cognitive_signal: bool = false
 
 var _active_tool: String = "inspect"
 var _active_sub_mode: String = "savanna"
@@ -42,8 +48,15 @@ var _selected_hex_id: String = "0,0"
 var _selected_deme_id: String = ""
 var _highlighted_lineage_id: String = ""
 
+var _thinking_active: bool = false
+var _thinking_done: int = 0
+var _thinking_total: int = 0
+
 # Top-Left Valley Sign, Strategy Matchup Selector & Artifacts
 var _preset_option: OptionButton
+var _matchup_card: PanelContainer
+var _four_realms_badge: PanelContainer
+var _four_realms_lbl: Label
 var strategy_a_swatch: ColorRect
 var strategy_a_option: OptionButton
 var matchup_vs_label: Label
@@ -65,12 +78,15 @@ var _last_hotbar_visual_key: String = ""
 # Top-Right Clock & Cognitive Engine Widget
 var _season_portrait: EvoHudTopBar.SeasonTidePortrait
 var _gen_label: Label
+var _thinking_badge_lbl: Label
 var _season_label: Label
+var _weather_badge_lbl: Label
 var _sea_level_label: Label
 var _play_btn: Button
 var _step_btn: Button
 var _speed_btn: Button
 var _follow_events_btn: Button
+var _intentions_btn: Button
 var _pressure_bar: ProgressBar
 var _pressure_label: Label
 var _settings_btn: Button
@@ -78,11 +94,16 @@ var _settings_btn: Button
 # Settings, Camera & Ollama Models Diagnostic Popup
 var _settings_popup: PanelContainer
 var _models_diag_lbl: Label
+var _cognitive_mode_lbl: Label
+var _cognitive_mode_opt: OptionButton
 var _primary_model_lbl: Label
 var _primary_model_opt: OptionButton
-var _refresh_models_btn: Button
+var _kv_hint_lbl: Label
+var _dual_duel_check: CheckBox
+var _secondary_row: HBoxContainer
 var _secondary_model_lbl: Label
 var _secondary_model_opt: OptionButton
+var _refresh_models_btn: Button
 var _lang_es_btn: Button
 var _lang_en_btn: Button
 var _auto_pause_check: CheckBox
@@ -120,20 +141,23 @@ var _inspector_scroll: ScrollContainer
 var _deme_sheet_vbox: VBoxContainer
 var _traits_sheet_vbox: VBoxContainer
 var _hex_sheet_vbox: VBoxContainer
+var _insp_widgets: Dictionary = {}
 
-# Top-Center A-vs-B Stats Strip & History Chart
+# Top-Center Multi-Faction Stats Strip & History Chart
 var _stats_strip_panel: PanelContainer
 var _stats_chart_panel: PanelContainer
 var _stats_chart_toggle_btn: Button
 var _stats_chart_metric: String = "population"
 
-# Banners & Live Chronicle Feed
+# Banners & Pooled Live Chronicle Feed
 var _milestone_banner: PanelContainer
 var _banner_title_lbl: Label
 var _banner_summary_lbl: Label
 var _last_shown_macro_outcome: String = ""
 var _event_feed_panel: PanelContainer
 var _event_feed_vbox: VBoxContainer
+var _event_feed_pool: Array[Button] = []
+var _event_feed_empty_lbl: Label
 var _event_feed_filter: String = "all"
 var _event_feed_collapsed: bool = false
 var _missing_models_modal: Control
@@ -167,6 +191,19 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	_poll_ollama_startup_and_download()
+
+
+func get_selected_deme_id() -> String:
+	return _selected_deme_id
+
+
+func set_thinking_progress(done: int, total: int, active: bool) -> void:
+	if _thinking_done == done and _thinking_total == total and _thinking_active == active:
+		return
+	_thinking_done = done
+	_thinking_total = total
+	_thinking_active = active
+	EvoHudTopBar.update_thinking_badge(self)
 
 
 func _set_startup_blocked(blocked: bool) -> void:
@@ -285,12 +322,14 @@ func _build_modals() -> void:
 	notebook_modal.visible = false
 	notebook_modal.z_index = 40
 	notebook_modal.jump_to_hex_requested.connect(_on_modal_jump_to_hex)
+	notebook_modal.entry_clicked.connect(_on_chronicle_entry_clicked)
 	add_child(notebook_modal)
 
 	tree_modal = EvoTreeModal.new()
 	tree_modal.visible = false
 	tree_modal.z_index = 40
 	tree_modal.lineage_highlight_requested.connect(_on_lineage_highlight_from_modal)
+	tree_modal.jump_to_hex_requested.connect(_on_modal_jump_to_hex)
 	add_child(tree_modal)
 
 	lab_modal = EvoLabModal.new()
@@ -561,7 +600,8 @@ func _on_toggle_inspector_minimize() -> void:
 	_inspector_minimized = not _inspector_minimized
 	_inspector_body_vbox.visible = not _inspector_minimized
 	_inspector_minimize_btn.text = "▸" if _inspector_minimized else "▾"
-	_inspector_frame.offset_bottom = 172 if _inspector_minimized else 696
+	_inspector_frame.anchor_bottom = 0.0 if _inspector_minimized else 1.0
+	_inspector_frame.offset_bottom = 172 if _inspector_minimized else -16
 	if not _inspector_minimized:
 		_rebuild_active_inspector_sheet()
 
@@ -648,6 +688,13 @@ func _on_follow_events_toggled(toggled_on: bool) -> void:
 	follow_events_toggled.emit(toggled_on)
 
 
+func _on_intentions_toggled(toggled_on: bool) -> void:
+	EvoUserSettings.show_intentions_overlay = toggled_on
+	EvoUserSettings.save_settings()
+	EvoUiStyle.apply_button_active(_intentions_btn, toggled_on)
+	intentions_toggled.emit(toggled_on)
+
+
 func _on_tree_btn_pressed() -> void:
 	open_tree_modal()
 
@@ -659,26 +706,63 @@ func _on_settings_btn_pressed() -> void:
 		EvoHudTopBar.refresh_decision_model_selectors(self)
 
 
+func _on_cognitive_mode_selected(index: int) -> void:
+	if _suppress_cognitive_signal or _cognitive_mode_opt == null or index < 0 or index >= _cognitive_mode_opt.item_count:
+		return
+	var mode_id := str(_cognitive_mode_opt.get_item_metadata(index))
+	if mode_id == "" or mode_id == EvoUserSettings.cognitive_mode:
+		return
+	EvoUserSettings.cognitive_mode = mode_id
+	EvoUserSettings.save_settings()
+	EvoHudTopBar.refresh_decision_model_selectors(self)
+	_notify_cognitive_settings_changed()
+
+
+func _on_dual_duel_toggled(toggled_on: bool) -> void:
+	if _suppress_cognitive_signal:
+		return
+	EvoUserSettings.dual_model_duel = toggled_on
+	EvoUserSettings.save_settings()
+	if _secondary_row != null:
+		_secondary_row.visible = toggled_on
+	_notify_cognitive_settings_changed()
+
+
 func _on_primary_model_selected(index: int) -> void:
-	if _primary_model_opt == null or index < 0 or index >= _primary_model_opt.item_count:
+	if _suppress_cognitive_signal or _primary_model_opt == null or index < 0 or index >= _primary_model_opt.item_count:
 		return
 	var selected_tag := str(_primary_model_opt.get_item_metadata(index))
-	if selected_tag == "" or selected_tag == EvoUserSettings.primary_model:
+	if selected_tag == "":
 		return
-	EvoUserSettings.primary_model = selected_tag
+	if EvoUserSettings.is_chat_json_mode():
+		if selected_tag == EvoUserSettings.primary_model:
+			return
+		EvoUserSettings.primary_model = selected_tag
+	else:
+		if selected_tag == EvoUserSettings.systemone_model:
+			return
+		EvoUserSettings.systemone_model = selected_tag
 	EvoUserSettings.save_settings()
-	_apply_decision_models_update()
+	_notify_cognitive_settings_changed()
 
 
 func _on_secondary_model_selected(index: int) -> void:
-	if _secondary_model_opt == null or index < 0 or index >= _secondary_model_opt.item_count:
+	if _suppress_cognitive_signal or _secondary_model_opt == null or index < 0 or index >= _secondary_model_opt.item_count:
 		return
 	var selected_tag := str(_secondary_model_opt.get_item_metadata(index))
 	if selected_tag == "" or selected_tag == EvoUserSettings.secondary_model:
 		return
 	EvoUserSettings.secondary_model = selected_tag
 	EvoUserSettings.save_settings()
-	_apply_decision_models_update()
+	_notify_cognitive_settings_changed()
+
+
+func _notify_cognitive_settings_changed() -> void:
+	if cognitive_settings_changed.get_connections().is_empty():
+		_apply_decision_models_update()
+	else:
+		_update_static_labels()
+		cognitive_settings_changed.emit()
 
 
 func _on_refresh_models_pressed() -> void:
@@ -810,6 +894,10 @@ func _on_modal_jump_to_hex(hex_id: String, deme_id: String) -> void:
 	else:
 		select_hex(hex_id)
 	hex_jump_requested.emit(hex_id, deme_id)
+
+
+func _on_chronicle_entry_clicked(from_hex: String, to_hex: String, event_type: String, reason: String) -> void:
+	chronicle_entry_clicked.emit(from_hex, to_hex, event_type, reason)
 
 
 func _on_lineage_highlight_from_modal(lineage_id: String) -> void:

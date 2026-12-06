@@ -2,6 +2,7 @@ class_name EvoTreeModal
 extends Control
 
 signal lineage_highlight_requested(lineage_id: String)
+signal jump_to_hex_requested(hex_id: String, deme_id: String)
 
 var _world_state: EvoTypes.WorldState = null
 var _lang: String = "es"
@@ -124,7 +125,7 @@ class TreeCanvas extends Control:
 				parent_scroll.scroll_vertical -= int(event.relative.y)
 
 	func _draw() -> void:
-		var font := ThemeDB.fallback_font
+		var font := EvoUiStyle.get_ui_font()
 		if world_state == null or node_rects.is_empty():
 			var msg := EvoUiStyle.tr_text(lang, "Sin linajes registrados.", "No lineages recorded.")
 			draw_string(font, Vector2(40, 60), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, EvoUiStyle.COLOR_SEPIA)
@@ -142,26 +143,29 @@ class TreeCanvas extends Control:
 					continue
 				var c_rect: Rect2 = node_rects[k_id]
 				var finish := Vector2(c_rect.position.x, c_rect.position.y + c_rect.size.y * 0.5)
-				_draw_branch_curve(start, finish)
+				var c_node: EvoTypes.LineageNode = world_state.lineage_tree[k_id]
+				_draw_branch_curve(start, finish, c_node.divergence_reason == "cultural_schism")
 
 		# Draw nodes
 		for l_id in node_rects.keys():
 			var rect: Rect2 = node_rects[l_id]
 			var node: EvoTypes.LineageNode = world_state.lineage_tree[l_id]
 			var is_sel: bool = (str(l_id) == selected_id)
+			var is_schism: bool = (node.divergence_reason == "cultural_schism")
 			var lin_color := Color.from_string(node.color, Color("#E07A5F"))
-			var bg := Color("#fef3c7") if is_sel else Color("#fbf2de")
-			var border := EvoUiStyle.COLOR_GOLD_BRIGHT if is_sel else EvoUiStyle.COLOR_WOOD_BG
+			var schism_violet := Color("#a855f7")
+			var bg := Color("#fef3c7") if is_sel else (Color("#f5ebff") if is_schism else Color("#fbf2de"))
+			var border := EvoUiStyle.COLOR_GOLD_BRIGHT if is_sel else (schism_violet if is_schism else EvoUiStyle.COLOR_WOOD_BG)
 
 			# Shadow & card body
 			draw_rect(Rect2(rect.position + Vector2(2, 3), rect.size), Color(0.15, 0.08, 0.02, 0.20), true)
 			draw_rect(rect, bg, true)
-			draw_rect(Rect2(rect.position, Vector2(8.0, rect.size.y)), lin_color, true)
-			draw_rect(rect, border, false, 3.0 if is_sel else 2.0)
+			draw_rect(Rect2(rect.position, Vector2(8.0, rect.size.y)), schism_violet if is_schism else lin_color, true)
+			draw_rect(rect, border, false, 3.0 if (is_sel or is_schism) else 2.0)
 
 			# Lineage emblem circle
 			var emblem_center := rect.position + Vector2(24.0, 22.0)
-			draw_circle(emblem_center, 9.0, EvoUiStyle.COLOR_WOOD_DARK)
+			draw_circle(emblem_center, 9.0, schism_violet if is_schism else EvoUiStyle.COLOR_WOOD_DARK)
 			draw_circle(emblem_center, 7.0, lin_color)
 
 			# Title + Founded Gen
@@ -175,7 +179,9 @@ class TreeCanvas extends Control:
 
 			# Divergence reason
 			var reason_str := EvoUiStyle.get_divergence_reason_label(node.divergence_reason, lang)
-			draw_string(font, rect.position + Vector2(16.0, 44.0), reason_str, HORIZONTAL_ALIGNMENT_LEFT, NODE_W - 24.0, 12, EvoUiStyle.COLOR_SEPIA)
+			if is_schism:
+				reason_str = "⚡ " + reason_str
+			draw_string(font, rect.position + Vector2(16.0, 44.0), reason_str, HORIZONTAL_ALIGNMENT_LEFT, NODE_W - 24.0, 12, Color("#7e22ce") if is_schism else EvoUiStyle.COLOR_SEPIA)
 
 			# Living vs extinct status
 			var alive_cnt: int = int(living_counts.get(l_id, 0))
@@ -197,7 +203,7 @@ class TreeCanvas extends Control:
 			)
 			draw_string(font, rect.position + Vector2(16.0, 88.0), footer_str, HORIZONTAL_ALIGNMENT_LEFT, NODE_W - 24.0, 11, EvoUiStyle.COLOR_MUTED)
 
-	func _draw_branch_curve(start: Vector2, finish: Vector2) -> void:
+	func _draw_branch_curve(start: Vector2, finish: Vector2, is_schism: bool = false) -> void:
 		var pts := PackedVector2Array()
 		var steps := 16
 		var c1 := Vector2((start.x + finish.x) * 0.5, start.y)
@@ -207,9 +213,10 @@ class TreeCanvas extends Control:
 			var omt := 1.0 - t
 			var p := (omt * omt * omt) * start + (3.0 * omt * omt * t) * c1 + (3.0 * omt * t * t) * c2 + (t * t * t) * finish
 			pts.append(p)
-		draw_polyline(pts, EvoUiStyle.COLOR_WOOD_BG, 2.5, true)
-		draw_circle(start, 3.5, EvoUiStyle.COLOR_GOLD_BEVEL)
-		draw_circle(finish, 3.5, EvoUiStyle.COLOR_WOOD_BG)
+		var line_col := Color("#a855f7") if is_schism else EvoUiStyle.COLOR_WOOD_BG
+		draw_polyline(pts, line_col, 3.0 if is_schism else 2.5, true)
+		draw_circle(start, 3.5, Color("#c084fc") if is_schism else EvoUiStyle.COLOR_GOLD_BEVEL)
+		draw_circle(finish, 3.5, line_col)
 
 
 func _ready() -> void:
@@ -468,13 +475,19 @@ func _rebuild_detail_panel() -> void:
 
 		var pop_unit := "pop" if _lang == "en" else "hab"
 		for d in living_demes:
-			var dl := Label.new()
+			var btn := Button.new()
 			var d_coords := ") · (".join(d.urban_hex_ids) if d.is_multi_hex() else d.hex_id
-			dl.text = "• %s [%s · %d %s · 🧠 %s · (%s)]" % [d.name, d.get_village_roman(), d.population, pop_unit, d.decision_model_tag, d_coords]
-			dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			dl.add_theme_font_size_override("font_size", 12)
-			dl.add_theme_color_override("font_color", EvoUiStyle.COLOR_GREEN_OK)
-			_detail_vbox.add_child(dl)
+			btn.text = "📍 %s [%s · %d %s · (%s)]" % [d.name, d.get_village_roman(), d.population, pop_unit, d_coords]
+			btn.tooltip_text = EvoUiStyle.tr_text(_lang, "Ir a %s en el mapa" % d.name, "Jump to %s on map" % d.name)
+			btn.flat = true
+			btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.add_theme_font_size_override("font_size", 12)
+			btn.add_theme_color_override("font_color", EvoUiStyle.COLOR_GREEN_OK)
+			btn.add_theme_color_override("font_hover_color", EvoUiStyle.COLOR_WOOD_DARK)
+			btn.pressed.connect(_on_village_jump_pressed.bind(d.hex_id, d.id))
+			_detail_vbox.add_child(btn)
 
 
 func _add_kv_row(key_str: String, val_str: String) -> void:
@@ -510,6 +523,11 @@ func _on_highlight_pressed() -> void:
 
 func _on_clear_highlight_pressed() -> void:
 	lineage_highlight_requested.emit("")
+	close_modal()
+
+
+func _on_village_jump_pressed(hex_id: String, deme_id: String) -> void:
+	jump_to_hex_requested.emit(hex_id, deme_id)
 	close_modal()
 
 

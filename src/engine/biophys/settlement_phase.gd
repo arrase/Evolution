@@ -100,6 +100,10 @@ static func _new_daughter(parent: EvoTypes.Deme, marker: String, hex: EvoTypes.H
 	daughter.urban_hex_ids = [hex.id]
 	daughter.biological_trait_ids = parent.biological_trait_ids.duplicate()
 	daughter.cultural_trait_ids = parent.cultural_trait_ids.duplicate()
+	daughter.ethos = parent.ethos.duplicate()
+	if marker == "m":
+		for axis in ["martial", "mercantile", "communal"]:
+			EvoCulture.evolve_ethos(daughter, axis, state.rng.randf_range(-0.06, 0.06))
 	daughter.decision_model_tag = parent.decision_model_tag
 	daughter.reputation = parent.reputation
 	daughter.salubrity = parent.salubrity
@@ -112,7 +116,7 @@ static func _new_daughter(parent: EvoTypes.Deme, marker: String, hex: EvoTypes.H
 	return daughter
 
 
-static func resolve_settling(state: EvoTypes.WorldState) -> void:
+static func resolve_settling(state: EvoTypes.WorldState, lang: String = "es") -> void:
 	for did in state.demes.keys():
 		if not state.demes.has(did):
 			continue
@@ -124,11 +128,11 @@ static func resolve_settling(state: EvoTypes.WorldState) -> void:
 		if deme.population < EvoPayoffs.settle_min_pop(deme) or deme.energy_reserves < EvoPayoffs.settle_min_reserves(deme) or valid_targets.is_empty():
 			deme.last_outcome = "Your settlers could not leave: the land at %s is no longer free or you lack people/food." % target_id
 			continue
-		var daughter := found_camp(deme, valid_targets[0], state)
+		var daughter := found_camp(deme, valid_targets[0], state, lang)
 		deme.last_outcome = "You founded a camp at %s with %d settlers." % [target_id, daughter.population]
 
 
-static func found_camp(deme: EvoTypes.Deme, hex: EvoTypes.HexCell, state: EvoTypes.WorldState) -> EvoTypes.Deme:
+static func found_camp(deme: EvoTypes.Deme, hex: EvoTypes.HexCell, state: EvoTypes.WorldState, lang: String = "es") -> EvoTypes.Deme:
 	var n := EvoPayoffs.settlers(deme)
 	var food := deme.energy_reserves * float(n) / float(deme.population)
 	var origin_hex := _closest_urban_hex_to_cell(deme, hex, state)
@@ -138,13 +142,31 @@ static func found_camp(deme: EvoTypes.Deme, hex: EvoTypes.HexCell, state: EvoTyp
 	deme.population -= n
 	deme.energy_reserves -= food
 	var rel := EvoTypes.get_relation(state, deme.id, daughter.id)
-	rel.trust = 0.55
+	rel.opinion_a_to_b = 0.55
+	rel.opinion_b_to_a = 0.55
+	rel.sync_trust()
 	rel.pact_turns = 1
 	rel.truce_turns = 3
 	EvoRelations.remember(deme, state, "You founded a colony at %s (%d settlers)%s." % [hex.id, n, EvoRelations.posture_tag(deme)])
 	EvoRelations.remember(daughter, state, "Founded by settlers from %s." % deme.name)
+	EvoRelations.add_social_memory(deme, state, "Founded daughter colony %s at (%s)." % [daughter.name, hex.id])
+	EvoRelations.add_social_memory(daughter, state, "Founded as a colony of %s." % deme.name)
 	_push_flow(state, origin_hex, hex.id, "migration", 0.6, deme.id, daughter.id)
 	EvoTypes.push_event(state, "colonize", origin_hex, hex.id, deme.id, daughter.id, float(n), 0)
+	var params := {"actor": deme.name, "target": daughter.name, "settlers": str(n), "hex": hex.id}
+	chronicle(
+		state,
+		"chronicle-colonize-%d-%s" % [state.generation, daughter.id],
+		"colonize",
+		lang,
+		"chronicle_colonize",
+		params,
+		origin_hex,
+		deme,
+		hex.id,
+		daughter,
+		deme.last_reason
+	)
 	return daughter
 
 
@@ -211,6 +233,12 @@ static func occupy_conquered_hex(
 	warband.defense_tier = captured_tier
 	for field in captured_fields:
 		field.owner_deme_id = warband.id
+	var w_rel := EvoTypes.get_relation(state, attacker.id, warband.id)
+	w_rel.opinion_a_to_b = 0.65
+	w_rel.opinion_b_to_a = 0.65
+	w_rel.sync_trust()
+	w_rel.pact_turns = 1
+	w_rel.truce_turns = 3
 	if defender.urban_hex_ids.size() > 1:
 		revalidate_walled_unions(state)
 	return warband
@@ -231,16 +259,56 @@ static func _merge_traits_and_relations(host: EvoTypes.Deme, joiner: EvoTypes.De
 			continue
 		var j_rel: EvoTypes.Relation = state.relations[pk]
 		var h_key := EvoTypes.make_pair_key(host.id, partner)
+		var low := host.id if host.id < partner else partner
+		var high := partner if host.id < partner else host.id
 		if not state.relations.has(h_key):
 			var copied := EvoTypes.Relation.from_dict(j_rel.to_dict())
+			copied.id_a = low
+			copied.id_b = high
+			var joiner_op := j_rel.get_opinion_from(joiner.id)
+			var partner_op := j_rel.get_opinion_from(partner)
+			var joiner_gr := j_rel.get_grievance(joiner.id)
+			var partner_gr := j_rel.get_grievance(partner)
+			var joiner_fv := j_rel.get_favor(joiner.id)
+			var partner_fv := j_rel.get_favor(partner)
+			if low == host.id:
+				copied.opinion_a_to_b = joiner_op
+				copied.opinion_b_to_a = partner_op
+				copied.grievance_a = joiner_gr
+				copied.grievance_b = partner_gr
+				copied.favor_a = joiner_fv
+				copied.favor_b = partner_fv
+			else:
+				copied.opinion_a_to_b = partner_op
+				copied.opinion_b_to_a = joiner_op
+				copied.grievance_a = partner_gr
+				copied.grievance_b = joiner_gr
+				copied.favor_a = partner_fv
+				copied.favor_b = joiner_fv
+			copied.sync_trust()
 			if copied.proposal_from == joiner.id:
 				copied.proposal_from = host.id
+			if copied.vassal_of == joiner.id:
+				copied.vassal_of = host.id
 			state.relations[h_key] = copied
 		else:
 			var h_rel: EvoTypes.Relation = state.relations[h_key]
+			h_rel.id_a = low
+			h_rel.id_b = high
 			h_rel.pact_turns = maxi(h_rel.pact_turns, j_rel.pact_turns)
-			h_rel.trust = maxf(h_rel.trust, j_rel.trust)
+			var best_h := maxf(h_rel.get_opinion_from(host.id), j_rel.get_opinion_from(joiner.id))
+			var best_p := maxf(h_rel.get_opinion_from(partner), j_rel.get_opinion_from(partner))
+			if low == host.id:
+				h_rel.opinion_a_to_b = best_h
+				h_rel.opinion_b_to_a = best_p
+			else:
+				h_rel.opinion_a_to_b = best_p
+				h_rel.opinion_b_to_a = best_h
+			h_rel.sync_trust()
 			h_rel.truce_turns = maxi(h_rel.truce_turns, j_rel.truce_turns)
+			if h_rel.vassal_of == "" and j_rel.vassal_of == joiner.id:
+				h_rel.vassal_of = host.id
+				h_rel.vassal_turns = j_rel.vassal_turns
 			if h_rel.pact_turns > 0:
 				h_rel.feud_turns = 0
 	for fl in state.active_flows:
@@ -308,9 +376,10 @@ static func unite(
 		_push_flow(state, joiner_hex, host_hex, "merge", 0.9, host.id, host.id)
 		host.last_outcome = "You fused walls with %s into a %d-hex city (%d people)." % [joiner_name, host.urban_hex_ids.size(), host.population]
 		EvoRelations.remember(host, state, "Fused permanently with %s into a %d-hex walled city (%d people)." % [joiner_name, host.urban_hex_ids.size(), host.population])
+		EvoRelations.add_social_memory(host, state, "Fused with %s into a %d-hex walled city." % [joiner_name, host.urban_hex_ids.size()])
 		var params := {"deme_a": host.name, "deme_b": joiner_name, "hex": "%s <-> %s" % [host_hex, joiner_hex]}
 		_chronicle(state, "chronicle-union-%d-%s-%s" % [state.generation, host.id, joiner.id], "merge",
-			EvoI18n.t(lang, "chronicle_walled_union_title", params), EvoI18n.t(lang, "chronicle_walled_union_desc", params), host_hex, host)
+			EvoI18n.t(lang, "chronicle_walled_union_title", params), EvoI18n.t(lang, "chronicle_walled_union_desc", params), host_hex, host, joiner_hex, joiner, host.last_reason)
 		return
 
 	var a_hosts := a.get_village_tier() > b.get_village_tier() or (a.get_village_tier() == b.get_village_tier() and a.population >= b.population)
@@ -371,8 +440,9 @@ static func merge_into(
 	_push_flow(state, joiner_cell.id, host_cell.id, "merge", 0.85, host.id, host.id)
 	host.last_outcome = "%s united into your city (%d people)." % [joiner_name, host.population]
 	EvoRelations.remember(host, state, "%s joined your settlement (%d people)." % [joiner_name, host.population])
+	EvoRelations.add_social_memory(host, state, "%s merged into your settlement." % joiner_name)
 	_chronicle(state, "chronicle-merge-%d-%s-%s" % [state.generation, host.id, joiner.id], "merge",
-		EvoI18n.t(lang, "chronicle_merge_title", params), EvoI18n.t(lang, "chronicle_merge_desc", params), host_cell.id, host)
+		EvoI18n.t(lang, "chronicle_merge_title", params), EvoI18n.t(lang, "chronicle_merge_desc", params), host_cell.id, host, joiner_cell.id, joiner, host.last_reason)
 
 
 static func remove_extinct(state: EvoTypes.WorldState, lang: String) -> void:
@@ -393,6 +463,7 @@ static func remove_extinct(state: EvoTypes.WorldState, lang: String) -> void:
 				ucell.has_ruins = true
 				ucell.ruin_turns = 3
 		EvoTypes.push_event(state, "extinction", deme.hex_id, deme.hex_id, deme.id, "", 0.0, deme.population)
+		EvoRelations.record_ally_destroyed(state, deme)
 		EvoTypes.erase_deme_relations(state, deme.id)
 		state.demes.erase(deme.id)
 		if not state.recent_extinction_hexes.has(deme.hex_id):
@@ -521,7 +592,9 @@ static func revalidate_walled_unions(state: EvoTypes.WorldState) -> void:
 			d.energy_reserves -= split_food
 			var rel := EvoTypes.get_relation(state, d.id, sister.id)
 			rel.pact_turns = 3
-			rel.trust = 0.6
+			rel.opinion_a_to_b = 0.6
+			rel.opinion_b_to_a = 0.6
+			rel.sync_trust()
 
 
 static func _push_flow(state: EvoTypes.WorldState, from_hex: String, to_hex: String, flow_type: String, intensity: float, from_deme: String, to_deme: String) -> void:
@@ -541,7 +614,18 @@ static func push_flow(state: EvoTypes.WorldState, a: EvoTypes.Deme, b: EvoTypes.
 	_push_flow(state, from_hex, to_hex, flow_type, intensity, a.id, b.id)
 
 
-static func _chronicle(state: EvoTypes.WorldState, entry_id: String, event_type: String, title: String, desc: String, hex_id: String, deme: EvoTypes.Deme) -> void:
+static func _chronicle(
+	state: EvoTypes.WorldState,
+	entry_id: String,
+	event_type: String,
+	title: String,
+	desc: String,
+	hex_id: String,
+	deme: EvoTypes.Deme,
+	target_hex_id: String = "",
+	target_deme: EvoTypes.Deme = null,
+	reason: String = ""
+) -> void:
 	var entry := EvoTypes.ChronicleEntry.new()
 	entry.id = entry_id
 	entry.generation = state.generation
@@ -549,10 +633,39 @@ static func _chronicle(state: EvoTypes.WorldState, entry_id: String, event_type:
 	entry.title = title
 	entry.causal_explanation = desc
 	entry.hex_id = hex_id
+	entry.target_hex_id = target_hex_id
 	entry.deme_id = deme.id
+	entry.actor_name = deme.name
+	if target_deme != null:
+		entry.target_deme_id = target_deme.id
+		entry.target_name = target_deme.name
+	entry.reason = reason
 	entry.lineage_id = deme.lineage_id
 	state.chronicle.append(entry)
 
 
-static func chronicle(state: EvoTypes.WorldState, entry_id: String, event_type: String, lang: String, key: String, params: Dictionary, hex_id: String, deme: EvoTypes.Deme) -> void:
-	_chronicle(state, entry_id, event_type, EvoI18n.t(lang, key + "_title", params), EvoI18n.t(lang, key + "_desc", params), hex_id, deme)
+static func chronicle(
+	state: EvoTypes.WorldState,
+	entry_id: String,
+	event_type: String,
+	lang: String,
+	key: String,
+	params: Dictionary,
+	hex_id: String,
+	deme: EvoTypes.Deme,
+	target_hex_id: String = "",
+	target_deme: EvoTypes.Deme = null,
+	reason: String = ""
+) -> void:
+	_chronicle(
+		state,
+		entry_id,
+		event_type,
+		EvoI18n.t(lang, key + "_title", params),
+		EvoI18n.t(lang, key + "_desc", params),
+		hex_id,
+		deme,
+		target_hex_id,
+		target_deme,
+		reason
+	)

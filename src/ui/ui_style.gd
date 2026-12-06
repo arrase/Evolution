@@ -38,8 +38,28 @@ const COLOR_BLUE_INFO := Color("#1d4ed8")
 const COLOR_PURPLE_CULTURE := Color("#7e22ce")
 
 static var _cached_theme: Theme = null
+static var _cached_ui_font: Font = null
 static var _icon_cache: Dictionary = {}
 static var _stylebox_cache: Dictionary = {}
+
+
+static func get_ui_font() -> Font:
+	if _cached_ui_font != null:
+		return _cached_ui_font
+	var fallback := SystemFont.new()
+	fallback.font_names = PackedStringArray([
+		"Noto Color Emoji",
+		"Apple Color Emoji",
+		"Segoe UI Emoji",
+		"DejaVu Sans",
+		"sans-serif"
+	])
+	var font := FontVariation.new()
+	font.base_font = ThemeDB.fallback_font
+	var fallbacks: Array[Font] = [fallback]
+	font.fallbacks = fallbacks
+	_cached_ui_font = font
+	return _cached_ui_font
 
 
 static func tr_text(lang: String, es_text: String, en_text: String) -> String:
@@ -55,6 +75,7 @@ static func get_theme() -> Theme:
 
 static func build_theme() -> Theme:
 	var theme := Theme.new()
+	theme.default_font = get_ui_font()
 
 	var btn_normal := make_button_style(COLOR_BTN_NORMAL, COLOR_WOOD_BG, 1, 5, 2)
 	var btn_hover := make_button_style(COLOR_BTN_HOVER, COLOR_GOLD_BEVEL, 1, 5, 2)
@@ -227,6 +248,9 @@ static func make_hotbar_slot_style(is_active: bool, is_hover: bool = false) -> S
 
 
 static func apply_hotbar_slot_style(btn: Button, is_active: bool) -> void:
+	if btn.has_meta("_evo_hotbar_active") and bool(btn.get_meta("_evo_hotbar_active")) == is_active:
+		return
+	btn.set_meta("_evo_hotbar_active", is_active)
 	btn.add_theme_stylebox_override("normal", make_hotbar_slot_style(is_active, false))
 	btn.add_theme_stylebox_override("hover", make_hotbar_slot_style(is_active, true))
 	btn.add_theme_stylebox_override("pressed", make_hotbar_slot_style(true, false))
@@ -301,6 +325,9 @@ static func make_active_button_style(padding_h: int = 5, padding_v: int = 2) -> 
 
 
 static func apply_button_active(btn: Button, is_active: bool) -> void:
+	if btn.has_meta("_evo_active") and bool(btn.get_meta("_evo_active")) == is_active:
+		return
+	btn.set_meta("_evo_active", is_active)
 	if is_active:
 		var active_box := make_active_button_style()
 		btn.add_theme_stylebox_override("normal", active_box)
@@ -332,24 +359,36 @@ static func make_badge_style(bg_color: Color, border_color: Color = Color.TRANSP
 
 
 static func make_progress_bg() -> StyleBoxFlat:
+	var key := "progress_bg"
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color("#d8be94", 0.90)
 	box.border_color = Color("#7c4d25")
 	box.set_border_width_all(1)
 	box.set_corner_radius_all(3)
+	_stylebox_cache[key] = box
 	return box
 
 
 static func make_progress_fill(fill_color: Color) -> StyleBoxFlat:
+	var key := "progress_fill:%s" % fill_color.to_html()
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
 	var box := StyleBoxFlat.new()
 	box.bg_color = fill_color
 	box.border_color = fill_color.lightened(0.22)
 	box.set_border_width_all(1)
 	box.set_corner_radius_all(3)
+	_stylebox_cache[key] = box
 	return box
 
 
 static func style_progress_bar(bar: ProgressBar, fill_color: Color) -> void:
+	var key := fill_color.to_html()
+	if bar.has_meta("_evo_progress_color") and str(bar.get_meta("_evo_progress_color")) == key:
+		return
+	bar.set_meta("_evo_progress_color", key)
 	bar.add_theme_stylebox_override("background", make_progress_bg())
 	bar.add_theme_stylebox_override("fill", make_progress_fill(fill_color))
 

@@ -7,14 +7,62 @@ const COST_ADJUST_CAPACITY: int = 10
 const COST_ADJUST_SEA_LEVEL: int = 25
 
 
+static func _deliver_envoys(state: EvoTypes.WorldState) -> void:
+	for d: EvoTypes.Deme in state.demes.values():
+		var fresh: Array[Dictionary] = []
+		for msg in d.inbox:
+			if state.generation - int(msg["turn"]) <= 2:
+				fresh.append(msg)
+		d.inbox = fresh
+
+	for d: EvoTypes.Deme in state.demes.values():
+		var text := d.last_envoy_sent.strip_edges()
+		if text == "":
+			continue
+		var target_id := str(d.chosen_action["target"])
+		if not state.demes.has(target_id):
+			continue
+		var target: EvoTypes.Deme = state.demes[target_id]
+		if not target.inbox.is_empty() and str(target.inbox[0]["from_id"]) == d.id and str(target.inbox[0]["text"]) == text:
+			continue
+		target.inbox.push_front({
+			"from_id": d.id,
+			"from_name": d.name,
+			"text": text,
+			"turn": state.generation
+		})
+		if target.inbox.size() > 4:
+			target.inbox.resize(4)
+
+
+static func _annotate_turn_events_and_snapshot(state: EvoTypes.WorldState) -> void:
+	for ev in state.turn_events:
+		var fid := str(ev["from_deme"])
+		if state.demes.has(fid):
+			var actor: EvoTypes.Deme = state.demes[fid]
+			if actor.last_reason != "":
+				ev["reason"] = actor.last_reason
+			if actor.last_envoy_sent != "" and str(ev["to_deme"]) == str(actor.chosen_action["target"]):
+				ev["envoy"] = actor.last_envoy_sent
+
+	state.last_turn_events = []
+	for ev in state.turn_events:
+		state.last_turn_events.append((ev as Dictionary).duplicate(true))
+	state.last_turn_flows = []
+	for fl in state.active_flows:
+		state.last_turn_flows.append(fl.to_dict())
+
+
 static func advance_generation(state: EvoTypes.WorldState, lang: String = "es") -> Dictionary:
 	var prev_chronicle_count := state.chronicle.size()
 
 	EvoDecisionModel.apply_completed_live_results(state, lang, -1)
 	EvoDecisionModel.finalize_turn_decisions(state)
 	EvoEnvPhase.run_environmental_phase(state, lang)
+	_deliver_envoys(state)
 	EvoBiophysPhase.run_biophysical_phase(state, lang)
 	EvoMilestonePhase.run_milestone_phase(state, lang)
+	_annotate_turn_events_and_snapshot(state)
 	EvoTypes.record_turn_stats(state)
 	EvoDecisionModel.evaluate_all_demes(state, lang, true)
 
@@ -27,7 +75,7 @@ static func advance_generation(state: EvoTypes.WorldState, lang: String = "es") 
 	for i in range(prev_chronicle_count, state.chronicle.size()):
 		var entry := state.chronicle[i]
 		new_entries.append(entry)
-		if entry.event_type in ["baldwin_trait", "cultural_innovation", "allopatric_speciation"]:
+		if entry.event_type in ["baldwin_trait", "cultural_innovation", "allopatric_speciation", "cultural_schism"]:
 			has_milestone = true
 			milestone_entry = entry
 		elif entry.event_type in ["total_extinction", "single_survivor", "ecological_equilibrium"]:
@@ -87,7 +135,8 @@ static func apply_set_biome(
 	state: EvoTypes.WorldState,
 	hex_ids: Array[String],
 	target_biome: String,
-	lang: String = "es"
+	lang: String = "es",
+	reevaluate: bool = true
 ) -> bool:
 	if hex_ids.is_empty() or not EvoTypes.BIOME_CLIMATE_DEFAULTS.has(target_biome):
 		return false
@@ -123,7 +172,8 @@ static func apply_set_biome(
 		return false
 	_spend_points(state, COST_SET_BIOME)
 	EvoEnvPhase.resolve_submerged_demes(state, lang)
-	EvoDecisionModel.evaluate_all_demes(state, lang, true)
+	if reevaluate:
+		EvoDecisionModel.evaluate_all_demes(state, lang, true)
 	return true
 
 
@@ -131,7 +181,8 @@ static func apply_adjust_altitude(
 	state: EvoTypes.WorldState,
 	hex_ids: Array[String],
 	delta: float,
-	lang: String = "es"
+	lang: String = "es",
+	reevaluate: bool = true
 ) -> bool:
 	if hex_ids.is_empty() or not _can_afford(state, COST_ADJUST_ALTITUDE):
 		return false
@@ -185,7 +236,8 @@ static func apply_adjust_altitude(
 		return false
 	_spend_points(state, COST_ADJUST_ALTITUDE)
 	EvoEnvPhase.resolve_submerged_demes(state, lang)
-	EvoDecisionModel.evaluate_all_demes(state, lang, true)
+	if reevaluate:
+		EvoDecisionModel.evaluate_all_demes(state, lang, true)
 	return true
 
 
@@ -193,7 +245,8 @@ static func apply_adjust_carrying_capacity(
 	state: EvoTypes.WorldState,
 	hex_ids: Array[String],
 	factor_delta: float,
-	lang: String = "es"
+	lang: String = "es",
+	reevaluate: bool = true
 ) -> bool:
 	if hex_ids.is_empty() or not _can_afford(state, COST_ADJUST_CAPACITY):
 		return false
@@ -227,14 +280,16 @@ static func apply_adjust_carrying_capacity(
 	if not changed:
 		return false
 	_spend_points(state, COST_ADJUST_CAPACITY)
-	EvoDecisionModel.evaluate_all_demes(state, lang, true)
+	if reevaluate:
+		EvoDecisionModel.evaluate_all_demes(state, lang, true)
 	return true
 
 
 static func apply_adjust_sea_level(
 	state: EvoTypes.WorldState,
 	delta: float,
-	lang: String = "es"
+	lang: String = "es",
+	reevaluate: bool = true
 ) -> bool:
 	if not _can_afford(state, COST_ADJUST_SEA_LEVEL):
 		return false
@@ -250,5 +305,6 @@ static func apply_adjust_sea_level(
 		EvoEnvPhase.apply_cell_sea_level_transition(cell, next_sea_level)
 
 	EvoEnvPhase.resolve_submerged_demes(state, lang)
-	EvoDecisionModel.evaluate_all_demes(state, lang, true)
+	if reevaluate:
+		EvoDecisionModel.evaluate_all_demes(state, lang, true)
 	return true

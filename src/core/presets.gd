@@ -42,6 +42,9 @@ static func create_preset_world(
 	state.world_name = EvoI18n.preset_title(lang, preset_id)
 	state.generation = 0
 	state.season = "wet_warm"
+	state.weather_phase = "normal"
+	state.weather_turns_left = 2
+	state.next_weather_phase = "drought" if preset_id == "preset-finite-island" else "wet_bloom"
 	state.selective_pressure_points = 30
 	state.selective_pressure_regen_per_turn = 15
 	state.unlimited_pressure_mode = false
@@ -64,6 +67,8 @@ static func create_preset_world(
 		_build_darwin_archipelago(state, is_en)
 	elif preset_id == "preset-finite-island":
 		_build_finite_island(state, is_en)
+	elif preset_id == "preset-four-realms":
+		_build_four_realms(state, is_en)
 	else:
 		_build_rift_savanna(state, lang, is_en)
 
@@ -85,7 +90,8 @@ static func _spawn_founder_deme(
 	hex_id: String,
 	pop: int,
 	reserves: float,
-	last_delta: float
+	last_delta: float,
+	explicit_strategy_id: String = ""
 ) -> void:
 	var lin := EvoTypes.LineageNode.new()
 	lin.id = lin_id
@@ -102,7 +108,7 @@ static func _spawn_founder_deme(
 	deme.name = deme_name
 	deme.lineage_id = lin.id
 	deme.faction_slot = slot
-	deme.strategy_id = state.strategy_a_id if slot == "A" else state.strategy_b_id
+	deme.strategy_id = explicit_strategy_id if explicit_strategy_id != "" else (state.strategy_a_id if slot == "A" else state.strategy_b_id)
 	deme.hex_id = hex_id
 	deme.urban_hex_ids = [hex_id]
 	deme.population = pop
@@ -129,19 +135,19 @@ static func _build_darwin_archipelago(state: EvoTypes.WorldState, is_en: bool) -
 	for coord in HexMath.generate_hex_spiral(state.map_radius):
 		var cid := HexMath.make_id(coord.x, coord.y)
 		if cid == "0,0":
-			state.cells[cid] = _make_cell(coord.x, coord.y, "tropical_forest", 0.20, 0.75, 0.42, 350.0, 390.0, 430.0, 0.24)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "tropical_forest", 0.20, 0.75, 0.42, 280.0, 310.0, 350.0, 0.22)
 		elif central_duel_ids.has(cid):
-			state.cells[cid] = _make_cell(coord.x, coord.y, "tropical_forest", 0.22, 0.75, 0.52, 270.0, 310.0, 340.0, 0.24)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "tropical_forest", 0.22, 0.75, 0.52, 230.0, 265.0, 300.0, 0.21)
 		elif bridge_ids.has(cid):
-			state.cells[cid] = _make_cell(coord.x, coord.y, "coastal_shallows", 0.15, 0.65, 0.18, 200.0, 230.0, 260.0, 0.22)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "coastal_shallows", 0.15, 0.65, 0.18, 175.0, 205.0, 240.0, 0.20)
 		elif north_ids.has(cid):
-			state.cells[cid] = _make_cell(coord.x, coord.y, "tundra", -0.55, 0.40, 0.55, 300.0, 330.0, 370.0, 0.22)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "tundra", -0.55, 0.40, 0.55, 230.0, 265.0, 300.0, 0.18)
 		elif south_ids.has(cid):
-			state.cells[cid] = _make_cell(coord.x, coord.y, "tropical_forest", 0.55, 0.85, 0.45, 320.0, 360.0, 400.0, 0.26)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "tropical_forest", 0.55, 0.85, 0.45, 250.0, 290.0, 330.0, 0.22)
 		elif east_ids.has(cid):
-			state.cells[cid] = _make_cell(coord.x, coord.y, "arid_steppe", 0.65, 0.25, 0.45, 270.0, 310.0, 350.0, 0.20)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "arid_steppe", 0.65, 0.25, 0.45, 210.0, 250.0, 290.0, 0.17)
 		elif west_ids.has(cid):
-			state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.45, 0.45, 0.45, 270.0, 310.0, 350.0, 0.20)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.45, 0.45, 0.45, 220.0, 260.0, 300.0, 0.18)
 		else:
 			state.cells[cid] = _make_cell(coord.x, coord.y, "ocean", 0.10, 0.90, 0.05, 0.0, 20.0, 60.0, 0.05)
 
@@ -151,7 +157,7 @@ static func _build_darwin_archipelago(state: EvoTypes.WorldState, is_en: bool) -
 		"Western Island Founders" if is_en else "Fundadores Insulares del Oeste",
 		"lineage-darwin-a",
 		"Western Archipelago Lineage" if is_en else "Linaje Occidental del Archipiélago",
-		"A", "-2,1", 95, 120.0, 12.0
+		"A", "-1,0", 105, 90.0, 10.0
 	)
 	_spawn_founder_deme(
 		state,
@@ -159,7 +165,7 @@ static func _build_darwin_archipelago(state: EvoTypes.WorldState, is_en: bool) -
 		"Eastern Island Rivals" if is_en else "Rivales Insulares del Este",
 		"lineage-darwin-b",
 		"Eastern Archipelago Lineage" if is_en else "Linaje Oriental del Archipiélago",
-		"B", "2,-1", 95, 120.0, 10.0
+		"B", "1,0", 105, 90.0, 10.0
 	)
 
 
@@ -172,11 +178,11 @@ static func _build_finite_island(state: EvoTypes.WorldState, is_en: bool) -> voi
 		var cid := HexMath.make_id(coord.x, coord.y)
 		var dist := HexMath.hex_distance(0, 0, coord.x, coord.y)
 		if dist <= 1:
-			state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.30, 0.55, 0.42, 380.0, 420.0, 440.0, 0.14)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.30, 0.55, 0.42, 270.0, 300.0, 330.0, 0.14)
 		elif dist == 2:
-			state.cells[cid] = _make_cell(coord.x, coord.y, "arid_steppe", 0.45, 0.30, 0.48, 220.0, 260.0, 290.0, 0.12)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "arid_steppe", 0.45, 0.30, 0.48, 180.0, 210.0, 240.0, 0.11)
 		elif dist == 3 and int(abs(coord.x - coord.y)) % 2 == 0:
-			state.cells[cid] = _make_cell(coord.x, coord.y, "coastal_shallows", 0.22, 0.65, 0.24, 180.0, 210.0, 240.0, 0.15)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "coastal_shallows", 0.22, 0.65, 0.24, 155.0, 185.0, 215.0, 0.14)
 		else:
 			state.cells[cid] = _make_cell(coord.x, coord.y, "ocean", 0.15, 0.90, 0.05, 0.0, 20.0, 60.0, 0.05)
 
@@ -186,7 +192,7 @@ static func _build_finite_island(state: EvoTypes.WorldState, is_en: bool) -> voi
 		"Northern Quarry Clan" if is_en else "Clan de la Cantera Norte",
 		"lineage-island-1",
 		"Northern Quarry Lineage" if is_en else "Linaje de la Cantera Norte",
-		"A", "-2,1", 95, 120.0, 8.0
+		"A", "-1,1", 110, 90.0, 8.0
 	)
 	_spawn_founder_deme(
 		state,
@@ -194,7 +200,75 @@ static func _build_finite_island(state: EvoTypes.WorldState, is_en: bool) -> voi
 		"Southern Timber Clan" if is_en else "Clan Maderero del Sur",
 		"lineage-island-2",
 		"Southern Timber Lineage" if is_en else "Linaje Maderero del Sur",
-		"B", "1,1", 95, 120.0, 8.0
+		"B", "1,0", 110, 90.0, 8.0
+	)
+
+
+static func _build_four_realms(state: EvoTypes.WorldState, is_en: bool) -> void:
+	state.map_radius = 5
+	state.sea_level = 0.12
+	state.glacial_sea_level_cycle = false
+
+	var delta_shallows := {"1,-1": true, "-1,1": true, "2,1": true, "1,2": true, "2,2": true, "0,3": true}
+	var ridge_peaks := {"3,-3": true, "4,-3": true, "3,-2": true}
+	var coast_ocean := {"2,3": true, "3,2": true, "1,4": true, "0,5": true}
+
+	for coord in HexMath.generate_hex_spiral(state.map_radius):
+		var cid := HexMath.make_id(coord.x, coord.y)
+		var dist := HexMath.hex_distance(0, 0, coord.x, coord.y)
+		if cid == "0,0":
+			state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.30, 0.60, 0.38, 320.0, 360.0, 400.0, 0.22)
+		elif coast_ocean.has(cid):
+			state.cells[cid] = _make_cell(coord.x, coord.y, "ocean", 0.15, 0.90, 0.05, 0.0, 20.0, 60.0, 0.05)
+		elif ridge_peaks.has(cid):
+			state.cells[cid] = _make_cell(coord.x, coord.y, "high_mountain", -0.35, 0.25, 0.88, 65.0, 100.0, 120.0, 0.08)
+		elif delta_shallows.has(cid):
+			state.cells[cid] = _make_cell(coord.x, coord.y, "coastal_shallows", 0.24, 0.72, 0.22, 235.0, 270.0, 310.0, 0.22)
+		elif dist == 1:
+			state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.32, 0.55, 0.38, 270.0, 305.0, 345.0, 0.20)
+		elif coord.x <= 0 and coord.y < 0:
+			state.cells[cid] = _make_cell(coord.x, coord.y, "tropical_forest", 0.42, 0.82, 0.40, 245.0, 285.0, 325.0, 0.22)
+		elif coord.x > 0 and coord.y <= 0:
+			state.cells[cid] = _make_cell(coord.x, coord.y, "arid_steppe", 0.55, 0.28, 0.48, 215.0, 255.0, 295.0, 0.16)
+		elif coord.x >= 0 and coord.y > 0:
+			state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.38, 0.58, 0.36, 245.0, 285.0, 325.0, 0.20)
+		else:
+			if dist >= 4:
+				state.cells[cid] = _make_cell(coord.x, coord.y, "tundra", -0.45, 0.38, 0.56, 195.0, 230.0, 270.0, 0.14)
+			else:
+				state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.35, 0.45, 0.46, 235.0, 275.0, 315.0, 0.18)
+
+	_spawn_founder_deme(
+		state,
+		"deme-realm-forest",
+		"Verdant Canopy Clan" if is_en else "Clan del Dosel Verde",
+		"lineage-realm-forest",
+		"Verdant Canopy Lineage" if is_en else "Linaje del Dosel Verde",
+		"A", "-1,-1", 110, 90.0, 10.0, "strat-cooperation"
+	)
+	_spawn_founder_deme(
+		state,
+		"deme-realm-steppe",
+		"Iron Ridge Horde" if is_en else "Horda de la Cresta de Hierro",
+		"lineage-realm-steppe",
+		"Iron Ridge Lineage" if is_en else "Linaje de la Cresta de Hierro",
+		"B", "2,-1", 110, 90.0, 10.0, "strat-war"
+	)
+	_spawn_founder_deme(
+		state,
+		"deme-realm-delta",
+		"Amber Delta Guild" if is_en else "Gremio del Delta Ámbar",
+		"lineage-realm-delta",
+		"Amber Delta Lineage" if is_en else "Linaje del Delta Ámbar",
+		"C", "1,1", 110, 90.0, 10.0, "strat-trade"
+	)
+	_spawn_founder_deme(
+		state,
+		"deme-realm-hills",
+		"Obsidian Hearth Scholars" if is_en else "Eruditos del Hogar Obsidiana",
+		"lineage-realm-hills",
+		"Obsidian Hearth Lineage" if is_en else "Linaje del Hogar Obsidiana",
+		"D", "-2,1", 110, 90.0, 10.0, "strat-innovation"
 	)
 
 
@@ -208,19 +282,19 @@ static func _build_rift_savanna(state: EvoTypes.WorldState, lang: String, is_en:
 	for coord in HexMath.generate_hex_spiral(state.map_radius):
 		var cid := HexMath.make_id(coord.x, coord.y)
 		if coord.x == 0 and (coord.y == 0 or abs(coord.y) == 2):
-			state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.25, 0.45, 0.50, 380.0, 420.0, 460.0, 0.22)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.25, 0.45, 0.50, 280.0, 315.0, 355.0, 0.21)
 		elif coord.x == 0:
-			state.cells[cid] = _make_cell(coord.x, coord.y, "high_mountain", -0.35, 0.25, 0.88, 70.0, 108.0, 120.0, 0.08)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "high_mountain", -0.35, 0.25, 0.88, 65.0, 100.0, 120.0, 0.08)
 		elif coord.x == -1:
-			state.cells[cid] = _make_cell(coord.x, coord.y, "tropical_forest", 0.45, 0.85, 0.38, 360.0, 420.0, 460.0, 0.22)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "tropical_forest", 0.45, 0.85, 0.38, 260.0, 300.0, 340.0, 0.21)
 		elif coord.x <= -2:
-			state.cells[cid] = _make_cell(coord.x, coord.y, "tropical_forest", 0.45, 0.85, 0.35, 260.0, 320.0, 360.0, 0.20)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "tropical_forest", 0.45, 0.85, 0.35, 220.0, 260.0, 300.0, 0.19)
 		elif coord.x == 1:
-			state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.55, 0.35, 0.42, 320.0, 360.0, 400.0, 0.18)
+			state.cells[cid] = _make_cell(coord.x, coord.y, "savanna", 0.55, 0.35, 0.42, 245.0, 285.0, 325.0, 0.17)
 		else:
 			var is_savanna := int(abs(coord.x + coord.y)) % 2 == 1
 			var b := "savanna" if is_savanna else "arid_steppe"
-			state.cells[cid] = _make_cell(coord.x, coord.y, b, 0.60, 0.30, 0.42, 220.0, 270.0, 310.0, 0.15)
+			state.cells[cid] = _make_cell(coord.x, coord.y, b, 0.60, 0.30, 0.42, 195.0, 235.0, 275.0, 0.14)
 
 	_spawn_founder_deme(
 		state,
@@ -228,7 +302,7 @@ static func _build_rift_savanna(state: EvoTypes.WorldState, lang: String, is_en:
 		"Western Forest Hominids" if is_en else "Homínidos del Bosque Occidental",
 		"lineage-rift-west",
 		"Western Rift Lineage" if is_en else "Linaje Occidental del Rift",
-		"A", "-2,1", 95, 120.0, 12.0
+		"A", "-1,0", 110, 90.0, 10.0
 	)
 	_spawn_founder_deme(
 		state,
@@ -236,5 +310,5 @@ static func _build_rift_savanna(state: EvoTypes.WorldState, lang: String, is_en:
 		"Eastern Savanna Hominids" if is_en else "Homínidos de la Sabana Oriental",
 		"lineage-rift-east",
 		"Eastern Rift Lineage" if is_en else "Linaje Oriental del Rift",
-		"B", "2,-1", 95, 120.0, 8.0
+		"B", "1,0", 110, 90.0, 8.0
 	)

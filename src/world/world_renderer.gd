@@ -8,6 +8,7 @@ const Prop = EvoPropFloraRenderer.Prop
 
 signal hex_clicked(hex_id: String, button_index: int)
 signal hex_dragged(hex_id: String)
+signal brush_drag_ended()
 signal deme_clicked(deme_id: String, hex_id: String)
 
 const MAX_COLUMN_HEIGHT_PX: float = 96.0
@@ -30,11 +31,11 @@ var _ocean_shader_mat := ShaderMaterial.new()
 var _world_layer := Node2D.new()
 var _terrain_layer := Node2D.new()
 var _network_layer := Node2D.new()
+var _static_props_layer := Node2D.new()
 var _anim_layer := Node2D.new()
 var _overlay_layer := Node2D.new()
 
 var _anim_time: float = 0.0
-var _fx_accum: float = 0.0
 var _walker_accum: float = 0.0
 var _last_vp_size: Vector2 = Vector2.ZERO
 var _dirty: bool = true
@@ -49,14 +50,12 @@ var _hex_uvs := PackedVector2Array()
 var _hex_corner_offsets := PackedVector2Array()
 
 var _columns: Dictionary = {}
-var _water_fx: Dictionary = {}
 var _sorted_hex_ids: Array[String] = []
 var _hex_polys: Dictionary = {}
 var _hex_centers: Dictionary = {}
 var _coast_dirs: Dictionary = {}
 var _diff_biome_dirs: Dictionary = {}
-var _animated_fx_ids: Array[String] = []
-var _ocean_ids: Array[String] = []
+var _coast_hex_ids: Array[String] = []
 var _brush_hexes: Array[String] = []
 var _roads: Array[Dictionary] = []
 var _villages: Array[Dictionary] = []
@@ -67,11 +66,12 @@ var _deme_hit_rects: Array[Dictionary] = []
 var _column_state_cache: Dictionary = {}
 var _last_sort_signature: Array = []
 var _cell_flora_cache: Dictionary = {}
-var _last_season: String = ""
-var _last_network_cull_rect: Rect2 = Rect2()
+var _last_lighting_key: String = ""
+var _lighting_tween: Tween = null
 
 var _press_pos: Vector2 = Vector2.ZERO
 var _is_left_down: bool = false
+var _did_brush_drag: bool = false
 var _last_dragged_hex_id: String = ""
 var _particles: Array[Dictionary] = []
 var _visible_world_rect: Rect2 = Rect2(-4000, -4000, 8000, 8000)
@@ -82,6 +82,7 @@ var _villager_tex_sets: Dictionary = {}
 var _fx_active: Array[Dictionary] = []
 var _fx_last_gen: int = -1
 var replay_seconds: float = 2.0
+var replay_speed_scale: float = 1.0
 
 
 func _init() -> void:
@@ -89,6 +90,7 @@ func _init() -> void:
 	_world_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_terrain_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_network_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_static_props_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_anim_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_overlay_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
@@ -108,9 +110,11 @@ func _init() -> void:
 	add_child(_world_layer)
 	_world_layer.add_child(_terrain_layer)
 	_world_layer.add_child(_network_layer)
+	_world_layer.add_child(_static_props_layer)
 	_world_layer.add_child(_anim_layer)
 	add_child(_overlay_layer)
 	_network_layer.draw.connect(_draw_network)
+	_static_props_layer.draw.connect(_draw_static_props)
 	_anim_layer.draw.connect(_draw_animated)
 	_overlay_layer.draw.connect(_draw_overlay)
 
@@ -136,17 +140,19 @@ func _process(delta: float) -> void:
 
 	if _dirty:
 		_rebuild()
-	elif camera.yaw_deg != _built_yaw or camera.pitch_deg != _built_pitch:
+	elif (
+		camera.yaw_deg != _built_yaw
+		or absf(camera.pitch_deg - _built_pitch) > 0.35
+		or (camera.pitch_deg != _built_pitch and is_equal_approx(camera.pitch_deg, camera._target_pitch_deg))
+	):
 		_reproject()
 
 	var vp_size := get_viewport_rect().size if is_inside_tree() else Vector2(1600.0, 960.0)
-	var vp_changed := vp_size != _last_vp_size
-	if vp_changed:
+	if vp_size != _last_vp_size:
 		_overlay_dirty = true
 	_last_vp_size = vp_size
 	_backdrop_rect.size = vp_size
-	if world_state.season != _last_season:
-		_update_ocean_shader_season()
+	_update_seasonal_lighting()
 	_world_layer.position = vp_size * 0.5 + camera.pan_offset
 	var zoom_val := camera.zoom_level
 	_world_layer.scale = Vector2(zoom_val, zoom_val)
@@ -163,31 +169,17 @@ func _process(delta: float) -> void:
 	if is_inside_tree() and _world_layer.transform != _last_world_transform:
 		_last_world_transform = _world_layer.transform
 		_overlay_dirty = true
-		if _last_network_cull_rect.size == Vector2.ZERO or not _last_network_cull_rect.encloses(_visible_world_rect):
-			_network_layer.queue_redraw()
-
-	_fx_accum += delta
-	var step_fx := false
-	if _fx_accum >= 0.083:
-		_fx_accum = fposmod(_fx_accum, 0.083)
-		step_fx = true
 
 	_walker_accum += delta
-	var step_walker := false
-	if _walker_accum >= 0.05:
-		_walker_accum = fposmod(_walker_accum, 0.05)
-		step_walker = true
+	var step_anim := false
+	if _walker_accum >= 0.033:
+		_walker_accum = fposmod(_walker_accum, 0.033)
+		step_anim = true
 
-	if step_fx or step_walker or zoom_changed:
-		_bob_ocean_columns()
+	if step_anim or zoom_changed:
 		_anim_layer.queue_redraw()
-		if not _fx_active.is_empty() or active_lens == "health":
+		if EvoEventFxRenderer.has_active_fx(self) or active_lens == "health":
 			_overlay_dirty = true
-
-	if step_fx or vp_changed:
-		for hex_id in _animated_fx_ids:
-			if _visible_world_rect.has_point(_hex_centers[hex_id]):
-				_water_fx[hex_id].queue_redraw()
 
 	if _overlay_dirty:
 		_overlay_layer.queue_redraw()
@@ -197,8 +189,45 @@ func set_world_state(p_state: EvoTypes.WorldState) -> void:
 	world_state = p_state
 	_fx_last_gen = p_state.generation if p_state != null else -1
 	_fx_active.clear()
+	_last_lighting_key = ""
+	EvoWorldOverlayRenderer.invalidate_caches()
 	_create_columns()
 	_rebuild()
+
+
+func set_spotlight_event(from_hex: String, to_hex: String, event_type: String = "") -> void:
+	EvoWorldOverlayRenderer.set_spotlight_event(from_hex, to_hex, event_type)
+	_overlay_dirty = true
+	_overlay_layer.queue_redraw()
+
+
+func clear_spotlight_event() -> void:
+	EvoWorldOverlayRenderer.clear_spotlight_event()
+	_overlay_dirty = true
+	_overlay_layer.queue_redraw()
+
+
+func set_show_intentions(enabled: bool) -> void:
+	EvoWorldOverlayRenderer.set_show_intentions(enabled)
+	_overlay_dirty = true
+	_overlay_layer.queue_redraw()
+
+
+func replay_single_event(ev: Dictionary) -> void:
+	EvoEventFxRenderer.replay_single_event(self, ev)
+	_overlay_dirty = true
+	_overlay_layer.queue_redraw()
+
+
+func is_turn_replay_complete() -> bool:
+	return EvoEventFxRenderer.is_replay_complete(self)
+
+
+func get_hex_world_pos(hex_id: String) -> Vector2:
+	if world_state == null or not world_state.cells.has(hex_id):
+		return Vector2.ZERO
+	var cell: EvoTypes.HexCell = world_state.cells[hex_id]
+	return HexMath.axial_to_world(cell.q, cell.r)
 
 
 func set_camera(p_camera: CameraController) -> void:
@@ -216,14 +245,21 @@ func refresh_overlay(state: EvoTypes.WorldState = null) -> void:
 	if state != null:
 		world_state = state
 	_brush_hexes = _compute_brush_hexes()
+	var dimming_changed := false
 	for village in _villages:
 		var deme: EvoTypes.Deme = village["deme"]
 		var is_dimmed: bool = highlighted_lineage_id != "" and deme.lineage_id != highlighted_lineage_id
-		village["is_dimmed"] = is_dimmed
 		var base_mod: Color = Color(1.0, 0.72, 0.68, 1.0) if deme.get_vital_status() == "starving" else Color.WHITE
 		if is_dimmed:
 			base_mod.a = 0.42
-		village["modulate"] = base_mod
+		if bool(village["is_dimmed"]) != is_dimmed or (village["modulate"] as Color) != base_mod:
+			village["is_dimmed"] = is_dimmed
+			village["modulate"] = base_mod
+			dimming_changed = true
+	if dimming_changed:
+		_static_props = EvoPropFloraRenderer.collect_static_props(self)
+		_network_layer.queue_redraw()
+		_static_props_layer.queue_redraw()
 	_overlay_dirty = true
 	_overlay_layer.queue_redraw()
 
@@ -241,15 +277,45 @@ func update_hover(screen_pos: Vector2) -> void:
 		_overlay_dirty = true
 
 
-func _update_ocean_shader_season() -> void:
+func _update_seasonal_lighting(instant: bool = false) -> void:
 	if world_state == null:
 		return
-	_last_season = world_state.season
-	var is_wet := _last_season == "wet_warm"
-	_ocean_shader_mat.set_shader_parameter("deep_color", Vector4(0.055, 0.20, 0.32, 1.0) if is_wet else Vector4(0.043, 0.157, 0.251, 1.0))
-	_ocean_shader_mat.set_shader_parameter("mid_color", Vector4(0.095, 0.34, 0.51, 1.0) if is_wet else Vector4(0.075, 0.27, 0.42, 1.0))
+	var key := "%s|%s|%s" % [world_state.season, world_state.weather_phase, active_lens]
+	if key == _last_lighting_key:
+		return
+	var had_prev := _last_lighting_key != ""
+	_last_lighting_key = key
+
+	var is_warm_ocean := world_state.weather_phase in ["wet_bloom", "drought"] or (world_state.weather_phase == "normal" and world_state.season == "wet_warm")
+	_ocean_shader_mat.set_shader_parameter("deep_color", Vector4(0.055, 0.20, 0.32, 1.0) if is_warm_ocean else Vector4(0.043, 0.157, 0.251, 1.0))
+	_ocean_shader_mat.set_shader_parameter("mid_color", Vector4(0.095, 0.34, 0.51, 1.0) if is_warm_ocean else Vector4(0.075, 0.27, 0.42, 1.0))
+
+	var target_mod := Color.WHITE
 	if active_lens == "biome":
-		_terrain_layer.modulate = Color(1.03, 0.99, 0.94, 1.0) if is_wet else Color(0.90, 0.95, 1.03, 1.0)
+		match world_state.weather_phase:
+			"drought":
+				target_mod = Color(1.06, 0.96, 0.85, 1.0)
+			"frost":
+				target_mod = Color(0.87, 0.94, 1.06, 1.0)
+			"wet_bloom":
+				target_mod = Color(1.02, 1.04, 0.95, 1.0)
+			_:
+				target_mod = Color(0.92, 0.96, 1.02, 1.0) if world_state.season == "dry_cold" else Color(1.03, 0.99, 0.94, 1.0)
+
+	if _lighting_tween != null and _lighting_tween.is_valid():
+		_lighting_tween.kill()
+		_lighting_tween = null
+	if instant or not had_prev or not is_inside_tree():
+		_terrain_layer.modulate = target_mod
+	else:
+		_lighting_tween = create_tween()
+		_lighting_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_lighting_tween.tween_property(_terrain_layer, "modulate", target_mod, 0.6)
+
+	var prop_mod := Color.WHITE if active_lens == "biome" else Color(1.0, 1.0, 1.0, 0.94)
+	_static_props_layer.modulate = prop_mod
+	_anim_layer.modulate = prop_mod
+	_network_layer.modulate = Color.WHITE if active_lens == "biome" else Color(1.0, 1.0, 1.0, 0.90)
 	_anim_layer.queue_redraw()
 
 
@@ -258,10 +324,14 @@ func refresh_village_decisions() -> void:
 	var any_overlay_changed := false
 	for village in _villages:
 		var deme: EvoTypes.Deme = village["deme"]
+		var new_style := EvoPropFloraRenderer.resolve_architecture_style(deme)
+		if str(village.get("arch_style", "")) != new_style:
+			village["arch_style"] = new_style
+			any_arch_changed = true
 		var new_arch := _get_deme_dominant_archetype(deme)
 		if village["archetype"] != new_arch:
 			village["archetype"] = new_arch
-			any_arch_changed = true
+			any_overlay_changed = true
 		if village["posture"] != deme.defense_posture:
 			village["posture"] = deme.defense_posture
 			any_arch_changed = true
@@ -273,6 +343,7 @@ func refresh_village_decisions() -> void:
 	if any_arch_changed:
 		_static_props = EvoPropFloraRenderer.collect_static_props(self)
 		_network_layer.queue_redraw()
+		_static_props_layer.queue_redraw()
 	if any_arch_changed or any_overlay_changed:
 		_overlay_dirty = true
 		_overlay_layer.queue_redraw()
@@ -286,6 +357,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		update_hover(mm.position)
 		if _is_left_down and active_tool != "inspect" and hovered_hex_id != "" and hovered_hex_id != _last_dragged_hex_id:
 			_last_dragged_hex_id = hovered_hex_id
+			_did_brush_drag = true
 			hex_dragged.emit(hovered_hex_id)
 
 	elif event is InputEventMouseButton:
@@ -294,14 +366,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				_press_pos = mb.position
 				_is_left_down = true
+				_did_brush_drag = false
 				var hit_hex := _pick_hex_at(mb.position)
 				_last_dragged_hex_id = hit_hex
 				if active_tool != "inspect" and hit_hex != "":
+					_did_brush_drag = true
 					hex_clicked.emit(hit_hex, MOUSE_BUTTON_LEFT)
 			else:
+				var was_brush := _did_brush_drag and active_tool != "inspect"
 				_is_left_down = false
+				_did_brush_drag = false
 				_last_dragged_hex_id = ""
-				if mb.position.distance_to(_press_pos) < 10.0 and active_tool == "inspect":
+				if was_brush:
+					brush_drag_ended.emit()
+				elif mb.position.distance_to(_press_pos) < 10.0 and active_tool == "inspect":
 					var hit_deme := _pick_deme_at(mb.position)
 					if not hit_deme.is_empty():
 						var hit_deme_id := str(hit_deme.get("deme_id", ""))
@@ -334,7 +412,6 @@ func _create_columns() -> void:
 	for column in _columns.values():
 		column.free()
 	_columns.clear()
-	_water_fx.clear()
 	_hex_polys.clear()
 	_hex_centers.clear()
 	_coast_dirs.clear()
@@ -345,12 +422,8 @@ func _create_columns() -> void:
 	for hex_id in world_state.cells:
 		var column := Node2D.new()
 		column.draw.connect(_draw_hex_column.bind(column, hex_id))
-		var fx := Node2D.new()
-		fx.draw.connect(_draw_water_fx.bind(fx, hex_id))
-		column.add_child(fx)
 		_terrain_layer.add_child(column)
 		_columns[hex_id] = column
-		_water_fx[hex_id] = fx
 
 
 func _rebuild() -> void:
@@ -360,7 +433,7 @@ func _rebuild() -> void:
 	_built_pitch = camera.pitch_deg
 	_ground = camera.ground_transform()
 	_lift = camera.height_scale()
-	_update_ocean_shader_season()
+	_update_seasonal_lighting()
 	_brush_hexes = _compute_brush_hexes()
 	_rebuild_cell_topology()
 	_layout_columns()
@@ -369,8 +442,9 @@ func _rebuild() -> void:
 	_static_props = EvoPropFloraRenderer.collect_static_props(self)
 	if world_state != null and world_state.generation != _fx_last_gen:
 		_fx_last_gen = world_state.generation
-		EvoEventFxRenderer.enqueue_turn(self, world_state.turn_events, replay_seconds)
+		EvoEventFxRenderer.enqueue_turn(self, world_state, replay_speed_scale)
 	_network_layer.queue_redraw()
+	_static_props_layer.queue_redraw()
 	_anim_layer.queue_redraw()
 	_overlay_layer.queue_redraw()
 
@@ -391,6 +465,7 @@ func _reproject() -> void:
 		prop.project(_ground, _lift)
 	_static_props.sort_custom(func(a: Prop, b: Prop) -> bool: return a.y < b.y)
 	_network_layer.queue_redraw()
+	_static_props_layer.queue_redraw()
 	_anim_layer.queue_redraw()
 	_overlay_layer.queue_redraw()
 
@@ -403,16 +478,13 @@ func _rebuild_cell_topology() -> void:
 	if _cell_flora_cache.has("__topo_sig__") and (_cell_flora_cache["__topo_sig__"] as Array) == topo_sig:
 		return
 	_cell_flora_cache["__topo_sig__"] = topo_sig
-	_animated_fx_ids.clear()
-	_ocean_ids.clear()
+	_coast_hex_ids.clear()
 	for hex_id in world_state.cells:
 		var cell: EvoTypes.HexCell = world_state.cells[hex_id]
 		var is_water := _is_water(cell)
 		var coast := PackedInt32Array()
 		var diff_biome := PackedInt32Array()
-		if is_water:
-			_ocean_ids.append(hex_id)
-		else:
+		if not is_water:
 			for dir_idx in range(6):
 				var nid := _neighbor_id(cell, dir_idx)
 				if not world_state.cells.has(nid) or _is_water(world_state.cells[nid]):
@@ -421,8 +493,8 @@ func _rebuild_cell_topology() -> void:
 					diff_biome.append(dir_idx)
 		_coast_dirs[hex_id] = coast
 		_diff_biome_dirs[hex_id] = diff_biome
-		if is_water or cell.biome == "coastal_shallows" or not coast.is_empty():
-			_animated_fx_ids.append(hex_id)
+		if not is_water and not coast.is_empty():
+			_coast_hex_ids.append(hex_id)
 
 
 func _layout_columns() -> void:
@@ -458,21 +530,10 @@ func _layout_columns() -> void:
 			if column.get_index() != i:
 				_terrain_layer.move_child(column, i)
 
-	if active_lens == "biome":
-		_terrain_layer.modulate = Color(0.90, 0.95, 1.03, 1.0) if world_state.season == "dry_cold" else Color(1.03, 0.99, 0.94, 1.0)
-		_anim_layer.modulate = Color.WHITE
-		_network_layer.modulate = Color.WHITE
-	else:
-		_terrain_layer.modulate = Color.WHITE
-		_anim_layer.modulate = Color(1.0, 1.0, 1.0, 0.94)
-		_network_layer.modulate = Color(1.0, 1.0, 1.0, 0.90)
-
 	for i in range(_sorted_hex_ids.size()):
 		var hex_id := _sorted_hex_ids[i]
 		var cell: EvoTypes.HexCell = world_state.cells[hex_id]
 		var is_ocean := _is_water(cell)
-		if not is_ocean:
-			_columns[hex_id].position = Vector2.ZERO
 		var eff_biome: String = "ocean" if is_ocean else cell.biome
 		var top_z := _get_cell_top_z(cell)
 		var k_ratio: float = clampf(cell.carrying_capacity / maxf(1.0, cell.carrying_capacity_max), 0.0, 1.0)
@@ -497,7 +558,6 @@ func _layout_columns() -> void:
 		if not _column_state_cache.has(hex_id) or _column_state_cache[hex_id] != col_key:
 			_column_state_cache[hex_id] = col_key
 			_columns[hex_id].queue_redraw()
-			_water_fx[hex_id].queue_redraw()
 
 
 func _compute_lens_band(cell: EvoTypes.HexCell) -> int:
@@ -529,16 +589,6 @@ func _update_brush() -> void:
 	_brush_hexes = _compute_brush_hexes()
 	_overlay_dirty = true
 	_overlay_layer.queue_redraw()
-
-
-func _bob_ocean_columns() -> void:
-	var sea_z := _sea_z()
-	for hex_id in _ocean_ids:
-		if not _visible_world_rect.has_point(_hex_centers[hex_id]):
-			continue
-		var cell: EvoTypes.HexCell = world_state.cells[hex_id]
-		var wave := sin(_anim_time * 2.4 + float(cell.q) * 0.7 + float(cell.r) * 0.9) * 1.2
-		_columns[hex_id].position.y = -(maxf(0.0, sea_z + wave) - sea_z) * _lift
 
 
 # ============================================================================
@@ -597,22 +647,22 @@ func _get_top_tint(cell: EvoTypes.HexCell, is_ocean: bool) -> Color:
 	return EvoHexColumnRenderer.get_top_tint(self, cell, is_ocean)
 
 
-func _draw_water_fx(fx: Node2D, hex_id: String) -> void:
-	EvoHexColumnRenderer.draw_water_fx(self, fx, hex_id)
-
-
 # ============================================================================
-# DELEGATED LAYERS: NETWORK, ANIMATED PROPS & OVERLAY
+# DELEGATED LAYERS: NETWORK, STATIC PROPS, ANIMATED PROPS & OVERLAY
 # ============================================================================
 
 func _draw_network() -> void:
-	_last_network_cull_rect = _visible_world_rect.grow(HexMath.HEX_SIZE * 1.5) if _visible_world_rect.size != Vector2.ZERO else Rect2()
 	for village in _villages:
 		EvoPropFloraRenderer.draw_village_plaza(self, village)
 	EvoRoadNetworkRenderer.draw_network_roads(self)
 
 
+func _draw_static_props() -> void:
+	EvoPropFloraRenderer.draw_static_props(self)
+
+
 func _draw_animated() -> void:
+	EvoHexColumnRenderer.draw_coastal_foam_batch(self, _anim_layer)
 	EvoRoadNetworkRenderer.draw_animated_roads(self)
 
 	if highlighted_lineage_id != "":
@@ -629,7 +679,7 @@ func _draw_animated() -> void:
 				var beam_w := 44.0
 				_anim_layer.draw_rect(Rect2(v_pos.x - beam_w * 0.5, v_pos.y - 180.0, beam_w, 180.0), beam_col, true)
 
-	EvoPropFloraRenderer.draw_props(self)
+	EvoPropFloraRenderer.draw_animated_props(self)
 	if world_state == null or _villages.is_empty():
 		return
 

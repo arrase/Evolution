@@ -499,32 +499,27 @@ static func _draw_dashed_hex_border(column: Node2D, pts: PackedVector2Array, col
 	column.draw_multiline(dashes, col, width)
 
 
-static func draw_water_fx(r: Node2D, fx: Node2D, hex_id: String) -> void:
-	var cell: EvoTypes.HexCell = r.world_state.cells[hex_id]
-	var center: Vector2 = r._hex_centers[hex_id]
-	if r._is_water(cell) or cell.biome == "coastal_shallows":
-		var phase: float = r._anim_time * 2.4 + float(cell.q) * 1.1 + float(cell.r) * 0.8
-		var wave_offset := Vector2(sin(phase) * 7.5, cos(phase) * 3.8)
-		fx.draw_line(center + wave_offset + Vector2(-24, -10), center + wave_offset + Vector2(24, -10), C_RIPPLE, 2.0)
-		fx.draw_line(center - wave_offset + Vector2(-18, 12), center - wave_offset + Vector2(20, 12), C_RIPPLE, 1.6)
-
-	var top_pts: PackedVector2Array = r._hex_polys[hex_id]
-	for dir_idx in r._coast_dirs[hex_id]:
-		var edge_idx: int = EDGE_DIR_MAP[dir_idx]
-		var surf_pulse := 0.5 + 0.5 * sin(r._anim_time * 3.2 + float(dir_idx + cell.q))
-		var inset_inner := 0.05 + surf_pulse * 0.03
-		var inset_outer := -0.05 - surf_pulse * 0.03
-		var c0 := top_pts[edge_idx]
-		var c1 := top_pts[(edge_idx + 1) % 6]
-		fx.draw_line(
-			c0.lerp(center, inset_inner),
-			c1.lerp(center, inset_inner),
-			C_SURF,
-			2.4 + surf_pulse
-		)
-		fx.draw_line(
-			c0.lerp(center, inset_outer),
-			c1.lerp(center, inset_outer),
-			C_RIPPLE,
-			1.6 + surf_pulse * 0.6
-		)
+static func draw_coastal_foam_batch(r: Node2D, ci: Node2D) -> void:
+	var vis_rect: Rect2 = r._visible_world_rect
+	var surf_lines := PackedVector2Array()
+	var ripple_lines := PackedVector2Array()
+	var t: float = r._anim_time * 3.0
+	for hex_id in r._coast_hex_ids:
+		var center: Vector2 = r._hex_centers[hex_id]
+		if not vis_rect.has_point(center):
+			continue
+		var cell: EvoTypes.HexCell = r.world_state.cells[hex_id]
+		var top_pts: PackedVector2Array = r._hex_polys[hex_id]
+		var coast: PackedInt32Array = r._coast_dirs[hex_id]
+		for dir_idx in coast:
+			var edge_idx: int = EDGE_DIR_MAP[dir_idx]
+			var pulse := 0.5 + 0.5 * sin(t + float(dir_idx + cell.q))
+			var c0 := top_pts[edge_idx]
+			var c1 := top_pts[(edge_idx + 1) % 6]
+			surf_lines.append(c0.lerp(center, 0.05 + pulse * 0.03))
+			surf_lines.append(c1.lerp(center, 0.05 + pulse * 0.03))
+			ripple_lines.append(c0.lerp(center, -0.05 - pulse * 0.03))
+			ripple_lines.append(c1.lerp(center, -0.05 - pulse * 0.03))
+	if not surf_lines.is_empty():
+		ci.draw_multiline(surf_lines, C_SURF, 2.4)
+		ci.draw_multiline(ripple_lines, C_RIPPLE, 1.6)

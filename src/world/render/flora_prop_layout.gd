@@ -39,6 +39,10 @@ const BIOME_FLORA_PALETTES: Dictionary = {
 const DEFAULT_FLORA_PALETTE: Array[String] = ["tree_savanna", "wildflowers", "tall_grass"]
 
 
+static func _sort_props_by_y(a: Prop, b: Prop) -> bool:
+	return a.y < b.y
+
+
 static func compute_cell_flora_key(r: Node2D, cell: EvoTypes.HexCell, top_z: float) -> Array:
 	var state: EvoTypes.WorldState = r.world_state
 	var k_ratio: float = clampf(cell.carrying_capacity / maxf(1.0, cell.carrying_capacity_max), 0.0, 1.0)
@@ -97,14 +101,7 @@ static func collect_static_props(r: Node2D) -> Array[Prop]:
 			for cp in cell_props:
 				cp.hex_id = hex_id
 				cp.project(r._ground, r._lift)
-			for i in range(1, cell_props.size()):
-				var kp: Prop = cell_props[i]
-				var ky: float = kp.y
-				var j: int = i - 1
-				while j >= 0 and cell_props[j].y > ky:
-					cell_props[j + 1] = cell_props[j]
-					j -= 1
-				cell_props[j + 1] = kp
+			cell_props.sort_custom(_sort_props_by_y)
 			r._cell_flora_cache[hex_id] = {"key": flora_key, "props": cell_props}
 
 	var flora_sorted: Array[Prop] = []
@@ -115,14 +112,7 @@ static func collect_static_props(r: Node2D) -> Array[Prop]:
 				continue
 			if r._cell_flora_cache.has(hex_id):
 				flora_sorted.append_array(r._cell_flora_cache[hex_id]["props"] as Array[Prop])
-		for i in range(1, flora_sorted.size()):
-			var key_prop: Prop = flora_sorted[i]
-			var key_y: float = key_prop.y
-			var j: int = i - 1
-			while j >= 0 and flora_sorted[j].y > key_y:
-				flora_sorted[j + 1] = flora_sorted[j]
-				j -= 1
-			flora_sorted[j + 1] = key_prop
+		flora_sorted.sort_custom(_sort_props_by_y)
 		r._cell_flora_cache["__sorted_flora__"] = flora_sorted
 		r._cell_flora_cache["__flora_cam__"] = cam_vec
 	elif not changed_hexes.is_empty():
@@ -131,14 +121,7 @@ static func collect_static_props(r: Node2D) -> Array[Prop]:
 		for ch_id in changed_hexes.keys():
 			if r._cell_flora_cache.has(ch_id):
 				added_props.append_array(r._cell_flora_cache[ch_id]["props"] as Array[Prop])
-		for i in range(1, added_props.size()):
-			var kp: Prop = added_props[i]
-			var ky: float = kp.y
-			var j: int = i - 1
-			while j >= 0 and added_props[j].y > ky:
-				added_props[j + 1] = added_props[j]
-				j -= 1
-			added_props[j + 1] = kp
+		added_props.sort_custom(_sort_props_by_y)
 		var p_idx := 0
 		var a_idx := 0
 		var p_len := prev_sorted.size()
@@ -172,14 +155,7 @@ static func collect_static_props(r: Node2D) -> Array[Prop]:
 
 	for village in r._villages:
 		EvoPropFloraRenderer.collect_village_building_props(state, village, dyn_props)
-	for i in range(1, dyn_props.size()):
-		var key_dp: Prop = dyn_props[i]
-		var key_dy: float = key_dp.y
-		var j: int = i - 1
-		while j >= 0 and dyn_props[j].y > key_dy:
-			dyn_props[j + 1] = dyn_props[j]
-			j -= 1
-		dyn_props[j + 1] = key_dp
+	dyn_props.sort_custom(_sort_props_by_y)
 
 	var props: Array[Prop] = []
 	var f_idx := 0

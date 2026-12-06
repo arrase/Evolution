@@ -16,10 +16,10 @@ static func format_salubrity_status(d: EvoTypes.Deme, lang: String) -> Dictionar
 	var sal_badge := EvoUiStyle.tr_text(lang, "✓ Sano", "✓ Healthy")
 	var sal_col := EvoUiStyle.COLOR_GREEN_OK
 	if d.infection_turns > 0:
-		sal_badge = EvoUiStyle.tr_text(lang, "☣ Infectado (%dt)" % d.infection_turns, "☣ Infected (%dt)" % d.infection_turns)
+		sal_badge = EvoUiStyle.tr_text(lang, "☣ Inf. (%dt)" % d.infection_turns, "☣ Inf. (%dt)" % d.infection_turns)
 		sal_col = EvoUiStyle.COLOR_RED_DANGER
 	elif d.immunity_turns > 0:
-		sal_badge = EvoUiStyle.tr_text(lang, "🛡️ Inmune (%dt)" % d.immunity_turns, "🛡️ Immune (%dt)" % d.immunity_turns)
+		sal_badge = EvoUiStyle.tr_text(lang, "🛡 Inm. (%dt)" % d.immunity_turns, "🛡 Imm. (%dt)" % d.immunity_turns)
 		sal_col = Color("#06b6d4")
 	elif d.salubrity < 0.40:
 		sal_col = EvoUiStyle.COLOR_RED_DANGER
@@ -37,10 +37,23 @@ static func format_food_intake_status(d: EvoTypes.Deme) -> Dictionary:
 	var food_pct := int(round(food_ratio * 100.0))
 	var food_col := EvoUiStyle.COLOR_GREEN_OK if food_ratio >= 0.95 else (EvoUiStyle.COLOR_AMBER_WARN if food_ratio >= 0.70 else EvoUiStyle.COLOR_RED_DANGER)
 	return {
-		"right_text": "%.1f / %.1f (%d%%)" % [d.last_food_intake, d.last_food_need, food_pct],
-		"pct": clampf(food_ratio * 100.0, 0.0, 1.0 * 100.0),
+		"right_text": "%d%% (%.0f/%.0f)" % [food_pct, d.last_food_intake, d.last_food_need],
+		"pct": clampf(food_ratio * 100.0, 0.0, 100.0),
 		"color": food_col
 	}
+
+
+static func opinion_word(val: float, lang: String) -> String:
+	var is_en := lang == "en"
+	if val >= 0.55:
+		return "Devoted" if is_en else "Aliado"
+	if val >= 0.25:
+		return "Friendly" if is_en else "Amistoso"
+	if val > -0.20:
+		return "Neutral" if is_en else "Neutral"
+	if val > -0.50:
+		return "Wary" if is_en else "Receloso"
+	return "Hostile" if is_en else "Hostil"
 
 
 static func populate_traits_sheet(hud: Control, d: EvoTypes.Deme) -> void:
@@ -170,281 +183,148 @@ static func build_deme_relations_lines(world_state: EvoTypes.WorldState, lang: S
 	if world_state == null:
 		return lines
 
-	var mentioned_deme_ids: Dictionary = {}
-	var pact_list: Array[String] = []
-	var pact_hex := ""
-	var pact_deme := ""
-	var vendetta_list: Array[String] = []
-	var vendetta_hex := ""
-	var vendetta_deme := ""
+	var related_ids: Array[String] = []
+	var seen: Dictionary = {d.id: true}
+
+	# 1. Include all demes with an explicit relation record
+	for pk_var in world_state.relations.keys():
+		var partner_id := EvoTypes.pair_partner(str(pk_var), d.id)
+		if partner_id != "" and not seen.has(partner_id) and world_state.demes.has(partner_id):
+			var od: EvoTypes.Deme = world_state.demes[partner_id]
+			if od.population > 0:
+				seen[partner_id] = true
+				related_ids.append(partner_id)
+
+	# 2. Include all demes currently in social contact
 	for other_id in world_state.demes.keys():
-		if other_id == d.id:
+		if seen.has(other_id):
 			continue
-		var od_pact: EvoTypes.Deme = world_state.demes[other_id]
-		if od_pact.population <= 0:
-			continue
-		if EvoTypes.is_pact_active(world_state, d.id, other_id):
-			pact_list.append(format_short_deme_label(od_pact))
-			if pact_hex == "":
-				pact_hex = od_pact.hex_id
-				pact_deme = od_pact.id
-			mentioned_deme_ids[other_id] = true
-		elif EvoTypes.is_vendetta_active(world_state, d.id, other_id):
-			vendetta_list.append(format_short_deme_label(od_pact))
-			if vendetta_hex == "":
-				vendetta_hex = od_pact.hex_id
-				vendetta_deme = od_pact.id
-			mentioned_deme_ids[other_id] = true
+		var od: EvoTypes.Deme = world_state.demes[other_id]
+		if od.population > 0 and EvoActionMenu.has_social_contact(d, od, world_state):
+			seen[other_id] = true
+			related_ids.append(other_id)
 
-	var war_list: Array[String] = []
-	var war_hex := ""
-	var war_deme := ""
-	var siege_list: Array[String] = []
-	var siege_hex := ""
-	var siege_deme := ""
-	var raid_list: Array[String] = []
-	var raid_hex := ""
-	var raid_deme := ""
-	var tribute_list: Array[String] = []
-	var tribute_hex := ""
-	var tribute_deme := ""
-	var betrayal_list: Array[String] = []
-	var betrayal_hex := ""
-	var betrayal_deme := ""
-	var coop_full: Array[String] = []
-	var coop_short: Array[String] = []
-	var coop_coord: Array[String] = []
-	var coop_hex := ""
-	var coop_deme := ""
-	var dispute_full: Array[String] = []
-	var dispute_short: Array[String] = []
-	var dispute_coord: Array[String] = []
-	var dispute_hex := ""
-	var dispute_deme := ""
-	var mig_full: Array[String] = []
-	var mig_short: Array[String] = []
-	var mig_coord: Array[String] = []
-	var mig_hex := ""
-	var mig_deme := ""
-
+	# 3. Include demes from active or disused flows
 	for fl in world_state.active_flows:
-		var has_deme_endpoints := (fl.from_deme_id != "" or fl.to_deme_id != "")
-		var from_in_d := d.urban_hex_ids.has(fl.from_hex_id)
-		var to_in_d := d.urban_hex_ids.has(fl.to_hex_id)
-		var touches := (fl.from_deme_id == d.id or fl.to_deme_id == d.id) if has_deme_endpoints else (from_in_d or to_in_d)
-		if not touches:
-			continue
-		if (fl.from_deme_id == d.id and fl.to_deme_id == d.id) or (not has_deme_endpoints and from_in_d and to_in_d):
-			continue
-		var other_hex := fl.to_hex_id if from_in_d else fl.from_hex_id
-		var coord_lbl := "(%s)" % other_hex
-		var full_lbl := "Hex (%s)" % other_hex
-		var short_lbl := coord_lbl
-		var other_deme_id := fl.to_deme_id if fl.from_deme_id == d.id else fl.from_deme_id
-		var resolved_hex := other_hex
-		var resolved_deme := ""
-		if other_deme_id != "" and world_state.demes.has(other_deme_id):
-			var od_flow: EvoTypes.Deme = world_state.demes[other_deme_id]
-			full_lbl = format_deme_with_hex(od_flow)
-			short_lbl = format_short_deme_label(od_flow)
-			coord_lbl = "(%s)" % od_flow.hex_id
-			resolved_hex = od_flow.hex_id
-			resolved_deme = od_flow.id
-			mentioned_deme_ids[other_deme_id] = true
-		match fl.flow_type:
-			"war":
-				if not war_list.has(short_lbl):
-					war_list.append(short_lbl)
-					if war_hex == "":
-						war_hex = resolved_hex
-						war_deme = resolved_deme
-			"siege":
-				if not siege_list.has(short_lbl):
-					siege_list.append(short_lbl)
-					if siege_hex == "":
-						siege_hex = resolved_hex
-						siege_deme = resolved_deme
-			"raid":
-				if not raid_list.has(short_lbl):
-					raid_list.append(short_lbl)
-					if raid_hex == "":
-						raid_hex = resolved_hex
-						raid_deme = resolved_deme
-			"tribute":
-				if not tribute_list.has(short_lbl):
-					tribute_list.append(short_lbl)
-					if tribute_hex == "":
-						tribute_hex = resolved_hex
-						tribute_deme = resolved_deme
-			"betrayal":
-				if not betrayal_list.has(short_lbl):
-					betrayal_list.append(short_lbl)
-					if betrayal_hex == "":
-						betrayal_hex = resolved_hex
-						betrayal_deme = resolved_deme
-			"pact":
-				if not pact_list.has(short_lbl):
-					pact_list.append(short_lbl)
-					if pact_hex == "":
-						pact_hex = resolved_hex
-						pact_deme = resolved_deme
-			"exchange", "cooperate", "merge":
-				if not coop_full.has(full_lbl):
-					coop_full.append(full_lbl)
-					coop_short.append(short_lbl)
-					coop_coord.append(coord_lbl)
-					if coop_hex == "":
-						coop_hex = resolved_hex
-						coop_deme = resolved_deme
-			"dispute":
-				if not dispute_full.has(full_lbl):
-					dispute_full.append(full_lbl)
-					dispute_short.append(short_lbl)
-					dispute_coord.append(coord_lbl)
-					if dispute_hex == "":
-						dispute_hex = resolved_hex
-						dispute_deme = resolved_deme
-			"migration":
-				if not mig_full.has(coord_lbl):
-					mig_full.append(coord_lbl)
-					mig_short.append(coord_lbl)
-					mig_coord.append(coord_lbl)
-					if mig_hex == "":
-						mig_hex = resolved_hex
-						mig_deme = resolved_deme
+		var other_id := fl.to_deme_id if fl.from_deme_id == d.id else (fl.from_deme_id if fl.to_deme_id == d.id else "")
+		if other_id != "" and not seen.has(other_id) and world_state.demes.has(other_id):
+			if (world_state.demes[other_id] as EvoTypes.Deme).population > 0:
+				seen[other_id] = true
+				related_ids.append(other_id)
 
-	if not pact_list.is_empty():
-		lines.append({"text": "🤝 " + EvoI18n.t(lang, "inspector_pact_with", {"partner": ", ".join(pact_list)}), "hex_id": pact_hex, "deme_id": pact_deme, "danger": false})
-	if not vendetta_list.is_empty():
-		lines.append({"text": "🩸 " + EvoI18n.t(lang, "inspector_vendetta_with", {"partner": ", ".join(vendetta_list)}), "hex_id": vendetta_hex, "deme_id": vendetta_deme, "danger": true})
-	if not siege_list.is_empty():
-		lines.append({"text": "🏰 %s: %s" % [EvoI18n.t(lang, "event_siege"), ", ".join(siege_list)], "hex_id": siege_hex, "deme_id": siege_deme, "danger": true})
-	if not war_list.is_empty():
-		lines.append({"text": "⚔️ %s: %s" % [EvoI18n.t(lang, "event_war"), ", ".join(war_list)], "hex_id": war_hex, "deme_id": war_deme, "danger": true})
-	if not raid_list.is_empty():
-		lines.append({"text": "🔥 %s: %s" % [EvoI18n.t(lang, "event_raid"), ", ".join(raid_list)], "hex_id": raid_hex, "deme_id": raid_deme, "danger": true})
-	if not tribute_list.is_empty():
-		lines.append({"text": "🪙 %s: %s" % [EvoI18n.t(lang, "event_tribute"), ", ".join(tribute_list)], "hex_id": tribute_hex, "deme_id": tribute_deme, "danger": false})
-	if not betrayal_list.is_empty():
-		lines.append({"text": "🗡️ %s: %s" % [EvoI18n.t(lang, "event_betrayal"), ", ".join(betrayal_list)], "hex_id": betrayal_hex, "deme_id": betrayal_deme, "danger": true})
-
-	var coop_line := format_relation_category(
-		lang,
-		"🛣️ Cooperación activa: %s", "🛣️ Active cooperation: %s",
-		"🛣️ Cooperación activa (%d): %s", "🛣️ Active cooperation (%d): %s",
-		coop_full, coop_short, coop_coord
-	)
-	if coop_line != "":
-		lines.append({"text": coop_line, "hex_id": coop_hex, "deme_id": coop_deme, "danger": false})
-
-	var dispute_line := format_relation_category(
-		lang,
-		"⚔️ En conflicto: %s", "⚔️ In conflict: %s",
-		"⚔️ En conflicto (%d): %s", "⚔️ In conflict (%d): %s",
-		dispute_full, dispute_short, dispute_coord
-	)
-	if dispute_line != "":
-		lines.append({"text": dispute_line, "hex_id": dispute_hex, "deme_id": dispute_deme, "danger": true})
-
-	var mig_line := format_relation_category(
-		lang,
-		"🧭 Expedición migratoria hacia %s", "🧭 Migratory expedition toward %s",
-		"🧭 Migración (%d): %s", "🧭 Migration (%d): %s",
-		mig_full, mig_short, mig_coord
-	)
-	if mig_line != "":
-		lines.append({"text": mig_line, "hex_id": mig_hex, "deme_id": mig_deme, "danger": false})
-
-	var sev_full: Array[String] = []
-	var sev_short: Array[String] = []
-	var sev_coord: Array[String] = []
-	var sev_hex := ""
-	var sev_deme := ""
 	for dis in world_state.disused_connections:
-		var f_deme := str(dis.get("from_deme_id", ""))
-		var t_deme := str(dis.get("to_deme_id", ""))
-		var f_hex := str(dis.get("from_hex_id", ""))
-		var t_hex := str(dis.get("to_hex_id", ""))
-		var has_d := (f_deme != "" or t_deme != "")
-		var f_in_d := d.urban_hex_ids.has(f_hex)
-		var t_in_d := d.urban_hex_ids.has(t_hex)
-		var touches_dis := (f_deme == d.id or t_deme == d.id) if has_d else (f_in_d or t_in_d)
-		if touches_dis:
-			if (f_deme == d.id and t_deme == d.id) or (not has_d and f_in_d and t_in_d):
-				continue
-			var other_d_id := t_deme if f_deme == d.id else f_deme
-			var target_h := t_hex if f_in_d else f_hex
-			var coord_s := "(%s)" % target_h
-			var full_s := coord_s
-			var short_s := coord_s
-			var res_sev_hex := target_h
-			var res_sev_deme := ""
-			if other_d_id != "" and other_d_id != d.id and world_state.demes.has(other_d_id):
-				var od_dis: EvoTypes.Deme = world_state.demes[other_d_id]
-				full_s = format_deme_with_hex(od_dis)
-				short_s = format_short_deme_label(od_dis)
-				coord_s = "(%s)" % od_dis.hex_id
-				res_sev_hex = od_dis.hex_id
-				res_sev_deme = od_dis.id
-			var age_val := int(dis.get("age", 0))
-			if age_val > 0:
-				full_s = EvoUiStyle.tr_text(lang, "%s (hace %d gen.)" % [full_s, age_val], "%s (%d gen. ago)" % [full_s, age_val])
-			if not sev_full.has(full_s):
-				sev_full.append(full_s)
-				sev_short.append(short_s)
-				sev_coord.append(coord_s)
-				if sev_hex == "":
-					sev_hex = res_sev_hex
-					sev_deme = res_sev_deme
+		var fa := str(dis.get("from_deme_id", ""))
+		var fb := str(dis.get("to_deme_id", ""))
+		var other_id := fb if fa == d.id else (fa if fb == d.id else "")
+		if other_id != "" and not seen.has(other_id) and world_state.demes.has(other_id):
+			if (world_state.demes[other_id] as EvoTypes.Deme).population > 0:
+				seen[other_id] = true
+				related_ids.append(other_id)
 
-	var sev_line := format_relation_category(
-		lang,
-		"🚧 Camino cortado con %s", "🚧 Severed path with %s",
-		"🚧 Caminos cortados (%d): %s", "🚧 Severed paths (%d): %s",
-		sev_full, sev_short, sev_coord
+	# Sort by salience: feud/vassal/pact first, then absolute trust magnitude
+	related_ids.sort_custom(func(a: String, b: String) -> bool:
+		return _relation_salience(world_state, d.id, a) > _relation_salience(world_state, d.id, b)
 	)
-	if sev_line != "":
-		lines.append({"text": sev_line, "hex_id": sev_hex, "deme_id": sev_deme, "danger": false})
 
-	var perim_ids := EvoTypes.urban_perimeter_hex_ids(d, world_state)
-	if not perim_ids.is_empty():
-		var neigh_full: Array[String] = []
-		var neigh_short: Array[String] = []
-		var neigh_coord: Array[String] = []
-		var neigh_hex := ""
-		var neigh_deme := ""
-		for nid in perim_ids:
-			var nc: EvoTypes.HexCell = world_state.cells[nid]
-			for nd_id in nc.deme_ids:
-				if nd_id == d.id:
-					continue
-				if not mentioned_deme_ids.has(nd_id) and world_state.demes.has(nd_id):
-					var nd: EvoTypes.Deme = world_state.demes[nd_id]
-					var nlbl := format_deme_with_hex(nd)
-					if not neigh_full.has(nlbl):
-						neigh_full.append(nlbl)
-						neigh_short.append(format_short_deme_label(nd))
-						neigh_coord.append("(%s)" % nd.hex_id)
-						if neigh_hex == "":
-							neigh_hex = nd.hex_id
-							neigh_deme = nd.id
-		var neigh_line := format_relation_category(
-			lang,
-			"🏘️ Aldea vecina: %s", "🏘️ Neighbor village: %s",
-			"🏘️ Aldeas vecinas (%d): %s", "🏘️ Neighbor villages (%d): %s",
-			neigh_full, neigh_short, neigh_coord
-		)
-		if neigh_line != "":
-			lines.append({"text": neigh_line, "hex_id": neigh_hex, "deme_id": neigh_deme, "danger": false})
+	for other_id in related_ids:
+		var od: EvoTypes.Deme = world_state.demes[other_id]
+		var pk := EvoTypes.make_pair_key(d.id, other_id)
+		var rel: EvoTypes.Relation = world_state.relations[pk] if world_state.relations.has(pk) else EvoTypes.Relation.new()
+		var my_op := rel.get_opinion_from(d.id) if world_state.relations.has(pk) else 0.0
+		var their_op := rel.get_opinion_from(other_id) if world_state.relations.has(pk) else 0.0
+		var my_griev := rel.get_grievance(d.id) if world_state.relations.has(pk) else 0.0
+		var my_fav := rel.get_favor(d.id) if world_state.relations.has(pk) else 0.0
+
+		var status_parts: Array[String] = []
+		var danger := false
+		var ev_type := "diplomacy"
+		if rel.pact_turns > 0:
+			status_parts.append("🤝 %dt" % rel.pact_turns)
+			ev_type = "pact"
+		if rel.feud_turns > 0:
+			status_parts.append("⚔ %dt" % rel.feud_turns)
+			danger = true
+			ev_type = "war"
+		if rel.vassal_of != "" and rel.vassal_turns > 0:
+			if rel.vassal_of == other_id:
+				status_parts.append("👑 %s (%dt)" % [EvoI18n.t(lang, "ui.vassal_of", {"overlord": format_short_deme_label(od).split(" (")[0]}), rel.vassal_turns])
+			else:
+				status_parts.append("👑 %s (%dt)" % [EvoI18n.t(lang, "ui.overlord_of", {"vassal": format_short_deme_label(od).split(" (")[0]}), rel.vassal_turns])
+			ev_type = "vassal"
+		if rel.truce_turns > 0:
+			status_parts.append("🏳 %dt" % rel.truce_turns)
+		if my_griev >= 0.15:
+			status_parts.append("😠")
+			danger = danger or my_griev >= 0.40
+		if my_fav >= 0.15:
+			status_parts.append("💚")
+		if my_op <= -0.35:
+			danger = true
+
+		var s_icon := resolve_deme_strategy_icon(world_state, od)
+		var short_nm := format_short_deme_label(od).split(" (")[0]
+		var status_str := (" · " + " ".join(status_parts)) if not status_parts.is_empty() else ""
+		var text := "%s %s · %+.2f %s%s" % [s_icon, short_nm, my_op, opinion_word(my_op, lang), status_str]
+
+		var tip_lines: Array[String] = [
+			"%s %s (%s)" % [s_icon, od.name, od.hex_id],
+			EvoUiStyle.tr_text(
+				lang,
+				"Opinión: Tú→Ellos %+.2f (%s) · Ellos→Tú %+.2f (%s)" % [my_op, opinion_word(my_op, lang), their_op, opinion_word(their_op, lang)],
+				"Opinion: You→Them %+.2f (%s) · Them→You %+.2f (%s)" % [my_op, opinion_word(my_op, lang), their_op, opinion_word(their_op, lang)]
+			)
+		]
+		if my_griev > 0.01 or my_fav > 0.01 or rel.trade_count > 0:
+			tip_lines.append("%s: %.0f%% · %s: %.0f%% · ⚖ %d" % [
+				EvoI18n.t(lang, "ui.grievance"), my_griev * 100.0,
+				EvoI18n.t(lang, "ui.favor"), my_fav * 100.0,
+				rel.trade_count
+			])
+		if rel.last_event != "":
+			tip_lines.append("📜 " + rel.last_event)
+
+		lines.append({
+			"text": text,
+			"tooltip": "\n".join(tip_lines),
+			"hex_id": od.hex_id,
+			"deme_id": od.id,
+			"color": Color.from_string(od.color, EvoUiStyle.COLOR_GOLD_BEVEL),
+			"event_type": ev_type,
+			"last_event": rel.last_event,
+			"danger": danger
+		})
 
 	if lines.is_empty():
 		lines.append({
-			"text": EvoUiStyle.tr_text(lang, "🏞️ Sin caminos exteriores activos (aldea aislada)", "🏞️ No active outer roads (isolated village)"),
+			"text": EvoUiStyle.tr_text(lang, "🏞️ Sin vecinos en contacto (aldea aislada)", "🏞️ No neighbors in contact (isolated)"),
+			"tooltip": "",
 			"hex_id": "",
 			"deme_id": "",
+			"color": EvoUiStyle.COLOR_SEPIA,
+			"event_type": "",
+			"last_event": "",
 			"danger": false
 		})
 	return lines
+
+
+static func _relation_salience(state: EvoTypes.WorldState, my_id: String, other_id: String) -> float:
+	var pk := EvoTypes.make_pair_key(my_id, other_id)
+	if not state.relations.has(pk):
+		return 0.0
+	var rel: EvoTypes.Relation = state.relations[pk]
+	var score := absf(rel.trust)
+	if rel.feud_turns > 0:
+		score += 4.0
+	if rel.vassal_turns > 0:
+		score += 3.5
+	if rel.pact_turns > 0:
+		score += 3.0
+	if rel.proposal_kind != "":
+		score += 2.5
+	if rel.truce_turns > 0:
+		score += 1.5
+	return score
 
 
 static func format_deme_with_hex(od: EvoTypes.Deme) -> String:
@@ -462,33 +342,6 @@ static func format_short_deme_label(od: EvoTypes.Deme) -> String:
 	if base.length() > 16:
 		base = base.substr(0, 15) + "…"
 	return "%s (%s)" % [base, od.hex_id]
-
-
-static func format_relation_category(
-	lang: String,
-	single_es: String,
-	single_en: String,
-	multi_es: String,
-	multi_en: String,
-	full_list: Array[String],
-	short_list: Array[String],
-	coord_list: Array[String]
-) -> String:
-	var n := full_list.size()
-	if n == 0:
-		return ""
-	if n == 1:
-		return EvoUiStyle.tr_text(lang, single_es % full_list[0], single_en % full_list[0])
-	if n == 2:
-		var joined_two := ", ".join(short_list)
-		return EvoUiStyle.tr_text(lang, multi_es % [n, joined_two], multi_en % [n, joined_two])
-	var shown: Array[String] = []
-	for i in range(mini(4, n)):
-		shown.append(coord_list[i])
-	if n > 4:
-		shown.append(EvoUiStyle.tr_text(lang, "+%d más" % (n - 4), "+%d more" % (n - 4)))
-	var joined_many := ", ".join(shown)
-	return EvoUiStyle.tr_text(lang, multi_es % [n, joined_many], multi_en % [n, joined_many])
 
 
 static func make_trait_tag(world_state: EvoTypes.WorldState, trait_id: String, is_cultural: bool, lang: String = "es") -> Control:

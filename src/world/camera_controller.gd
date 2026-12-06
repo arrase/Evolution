@@ -7,8 +7,8 @@ const DEFAULT_PITCH_DEG: float = 48.0
 const DEFAULT_YAW_DEG: float = 0.0
 const MIN_ZOOM: float = 0.12
 const MAX_ZOOM: float = 3.00
-const DEFAULT_ZOOM: float = 0.82
-const DEFAULT_PAN: Vector2 = Vector2(-175.0, 26.0)
+const DEFAULT_ZOOM: float = 0.64
+const DEFAULT_PAN: Vector2 = Vector2(-135.0, 20.0)
 const MAX_PAN_RADIUS: float = 3800.0
 const MAX_COLUMN_HEIGHT_PX: float = 96.0
 const FULL_MAP_WORLD_SIZE: Vector2 = Vector2(4900.0, 3960.0)
@@ -69,9 +69,9 @@ func _process(delta: float) -> void:
 		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 			_target_pan.x -= pan_speed
 
-	clamp_target()
+	clamp_target(delta)
 
-	var lerp_t: float = clampf(delta * 12.0, 0.0, 1.0)
+	var lerp_t: float = 1.0 - exp(-12.0 * delta)
 	pan_offset = pan_offset.lerp(_target_pan, lerp_t)
 	if _target_pan.distance_to(pan_offset) < 0.25:
 		pan_offset = _target_pan
@@ -236,7 +236,28 @@ func focus_on_hex(q: int, r: int, altitude: float) -> void:
 	clamp_target()
 
 
-func clamp_target() -> void:
+# Frames two ground-plane world positions (HexMath.axial_to_world) inside safe HUD margins.
+func focus_world_pair(pos_a: Vector2, pos_b: Vector2, min_zoom: float = 0.45, max_zoom: float = 0.78) -> void:
+	var sin_p := sin(deg_to_rad(_target_pitch_deg))
+	var proj_a := Vector2(pos_a.x, pos_a.y * sin_p)
+	var proj_b := Vector2(pos_b.x, pos_b.y * sin_p)
+	var mid := (proj_a + proj_b) * 0.5
+	var span := (proj_b - proj_a).abs() + Vector2(560.0, 440.0)
+
+	var vp := get_viewport_rect().size if is_inside_tree() else Vector2(1600.0, 960.0)
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		vp = Vector2(1600.0, 960.0)
+	var avail_w := maxf(320.0, vp.x - 620.0)
+	var avail_h := maxf(240.0, vp.y - 210.0)
+
+	var lo_zoom := clampf(min_zoom, MIN_ZOOM, MAX_ZOOM)
+	var hi_zoom := clampf(maxf(lo_zoom, max_zoom), MIN_ZOOM, MAX_ZOOM)
+	_target_zoom = clampf(minf(avail_w / span.x, avail_h / span.y), lo_zoom, hi_zoom)
+	_target_pan = -mid * _target_zoom
+	clamp_target()
+
+
+func clamp_target(delta: float = 0.0) -> void:
 	yaw_deg = 0.0
 	_target_pitch_deg = clampf(_target_pitch_deg, MIN_PITCH_DEG, MAX_PITCH_DEG)
 	_target_zoom = clampf(_target_zoom, MIN_ZOOM, MAX_ZOOM)
@@ -249,13 +270,17 @@ func clamp_target() -> void:
 	if half_vp.x > limit_x:
 		var slack_x := maxf(120.0, (half_vp.x - limit_x) * 0.65)
 		_target_pan.x = clampf(_target_pan.x, -slack_x, slack_x)
-		if not _is_panning:
-			_target_pan.x = lerpf(_target_pan.x, 0.0, 0.25)
+		if not _is_panning and delta > 0.0:
+			_target_pan.x = lerpf(_target_pan.x, 0.0, 1.0 - exp(-10.0 * delta))
+			if absf(_target_pan.x) < 0.5:
+				_target_pan.x = 0.0
 	if half_vp.y > limit_y:
 		var slack_y := maxf(90.0, (half_vp.y - limit_y) * 0.65)
 		_target_pan.y = clampf(_target_pan.y, -slack_y, slack_y)
-		if not _is_panning:
-			_target_pan.y = lerpf(_target_pan.y, 0.0, 0.25)
+		if not _is_panning and delta > 0.0:
+			_target_pan.y = lerpf(_target_pan.y, 0.0, 1.0 - exp(-10.0 * delta))
+			if absf(_target_pan.y) < 0.5:
+				_target_pan.y = 0.0
 	var max_pan := MAX_PAN_RADIUS * maxf(1.0, _target_zoom / DEFAULT_ZOOM)
 	if _target_pan.length() > max_pan:
 		_target_pan = _target_pan.normalized() * max_pan
