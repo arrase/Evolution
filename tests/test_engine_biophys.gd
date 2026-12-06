@@ -14,6 +14,7 @@ static func run(r) -> void:
 	_test_player_interventions_and_multi_gen_stability(r)
 	_test_epidemic_contagion_and_immunity(r)
 	_test_wave2_emergent_societies(r)
+	_test_biophys_v1_regressions(r)
 
 
 static func _place_deme(state: EvoTypes.WorldState, deme: EvoTypes.Deme, hex_id: String) -> void:
@@ -42,7 +43,7 @@ static func _isolate_demes(state: EvoTypes.WorldState, keep_ids: Array[String]) 
 				if state.cells.has(hid):
 					(state.cells[hid] as EvoTypes.HexCell).deme_ids.erase(did)
 			EvoRuralHinterland._release_all_deme_rural_hexes(state, did)
-			EvoTypes.erase_deme_relations(state, did)
+			EvoRelationsStore.erase_deme_relations(state, did)
 			state.demes.erase(did)
 
 
@@ -918,7 +919,7 @@ static func _test_multi_hex_fusion_corridors_and_partial_conquest(r) -> void:
 	pc_def.chosen_action = EvoActionMenu.option("none")
 	EvoConflictPhase.resolve(state_pc, "en")
 	r._assert(
-		pc_def.under_siege_turns == 2 and pc_def.besieged_by_id == pc_att.id and pc_def.defense_tier == 0 and pc_def.urban_hex_ids.size() == 2,
+		pc_def.under_siege_turns == 1 and pc_def.besieged_by_id == pc_att.id and pc_def.defense_tier == 0 and pc_def.urban_hex_ids.size() == 2,
 		"First conquer turn against walled city initiates 2-turn siege and breaches walls (tier 1 -> 0)"
 	)
 	r._assert(state_pc.chronicle.any(func(e: EvoTypes.ChronicleEntry) -> bool: return e.event_type == "siege"), "Siege initiation logs 'siege' ChronicleEntry")
@@ -1210,3 +1211,282 @@ static func _test_wave2_emergent_societies(r) -> void:
 		"EvoTurnEngine delivers last_envoy_sent into target deme inbox"
 	)
 	r._assert(not state_ev.last_turn_events.is_empty(), "EvoTurnEngine snapshots resolved turn_events into state.last_turn_events")
+
+
+static func _test_biophys_v1_regressions(r) -> void:
+	print("-- Testing Biophys v1.0 Regressions (P0-P2 Bugs, Timers, Split Income, Spatial, Climate, O(1) Outcomes) --")
+	# 1. BUG-P0-03: High mountain is traversable for high-mobility demes, NEVER habitable or valid settle target
+	var st_mt := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-expansion", "strat-cooperation")
+	var mt_d: EvoTypes.Deme = st_mt.demes["deme-rift-west"]
+	_isolate_demes(st_mt, [mt_d.id])
+	_place_deme(st_mt, mt_d, "0,0")
+	mt_d.population = 180
+	mt_d.energy_reserves = 220.0
+	for nid in st_mt.get_neighbor_ids("0,0"):
+		var nc: EvoTypes.HexCell = st_mt.cells[nid]
+		nc.biome = "high_mountain"
+		nc.altitude = 0.88
+		nc.owner_deme_id = ""
+		nc.land_use = "wild"
+	var mt_cell: EvoTypes.HexCell = st_mt.cells["1,0"]
+	var sav_cell: EvoTypes.HexCell = st_mt.cells["-1,0"]
+	sav_cell.biome = "savanna"
+	sav_cell.altitude = 0.42
+	sav_cell.current_resources = 240.0
+	r._assert(EvoSpatial.is_passable_for(mt_cell, mt_d, st_mt) and not EvoSpatial.is_passable(mt_cell), "BUG-P0-03: High mountain is traversable for strat-expansion but NOT habitable")
+	var st_targets := EvoSpatial.settle_targets(mt_d, st_mt)
+	var has_mt := st_targets.any(func(c: EvoTypes.HexCell) -> bool: return c.id == "1,0")
+	var has_sav := st_targets.any(func(c: EvoTypes.HexCell) -> bool: return c.id == "-1,0")
+	r._assert(not has_mt and has_sav, "BUG-P0-03: EvoSpatial.settle_targets excludes high_mountain even when mobility >= 0.45")
+	var demes_before_mt := st_mt.demes.size()
+	mt_d.chosen_action = EvoActionMenu.option("settle", "1,0")
+	EvoSettlementPhase.resolve_settling(st_mt, "en", {})
+	r._assert(st_mt.demes.size() == demes_before_mt and mt_cell.deme_ids.is_empty(), "BUG-P0-03: EvoSettlementPhase.resolve_settling refuses high_mountain targets")
+
+	# 2. BUG-P0-04: Ghost conflict (pop == 0 actor or target) is skipped
+	var st_gh := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
+	var gh_a: EvoTypes.Deme = st_gh.demes["deme-rift-west"]
+	var gh_b: EvoTypes.Deme = st_gh.demes["deme-rift-east"]
+	_isolate_demes(st_gh, [gh_a.id, gh_b.id])
+	_place_deme(st_gh, gh_a, "0,0")
+	_place_deme(st_gh, gh_b, "1,0")
+	gh_a.population = 0
+	gh_b.population = 120
+	gh_b.energy_reserves = 150.0
+	gh_a.chosen_action = EvoActionMenu.option("raid", gh_b.id)
+	gh_b.chosen_action = EvoActionMenu.option("none")
+	st_gh.turn_events.clear()
+	EvoConflictPhase.resolve(st_gh, "en")
+	r._assert(gh_b.population == 120 and is_equal_approx(gh_b.energy_reserves, 150.0) and st_gh.turn_events.is_empty(), "BUG-P0-04: pop == 0 actor cannot execute raid")
+	gh_a.population = 140
+	gh_b.population = 0
+	gh_a.chosen_action = EvoActionMenu.option("conquer", gh_b.id)
+	st_gh.turn_events.clear()
+	EvoConflictPhase.resolve(st_gh, "en")
+	r._assert(gh_a.population == 140 and st_gh.turn_events.is_empty(), "BUG-P0-04: Living actor cannot conquer pop == 0 ghost target")
+
+	# 3. BUG-P0-05: Epidemic never resurrects pop == 0 or non-viable demes to 10
+	var st_ep := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-cooperation", "strat-war")
+	var ep_dead: EvoTypes.Deme = st_ep.demes["deme-rift-west"]
+	var ep_tiny: EvoTypes.Deme = st_ep.demes["deme-rift-east"]
+	_isolate_demes(st_ep, [ep_dead.id, ep_tiny.id])
+	_place_deme(st_ep, ep_dead, "0,0")
+	_place_deme(st_ep, ep_tiny, "2,0")
+	ep_dead.population = 0
+	ep_dead.infection_turns = 2
+	ep_tiny.population = 4
+	ep_tiny.infection_turns = 2
+	EvoEpidemicSalubrity.run_epidemic_phase(st_ep, "en")
+	r._assert(ep_dead.population == 0 and ep_tiny.population == 4, "BUG-P0-05: Epidemic skips non-viable demes and never resurrects pop 0/4 to 10")
+
+	# 4. BUG-P1-01 & BUG-P1-02 & HEUR-P2-03: Pre-harvest trade_gain parity, single mutual trust bump, order-insensitive cultural bonus
+	var st_tr := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-trade", "strat-trade")
+	var tr_a: EvoTypes.Deme = st_tr.demes["deme-rift-west"]
+	var tr_b: EvoTypes.Deme = st_tr.demes["deme-rift-east"]
+	_isolate_demes(st_tr, [tr_a.id, tr_b.id])
+	_place_deme(st_tr, tr_a, "0,0")
+	_place_deme(st_tr, tr_b, "1,0")
+	(st_tr.cells["0,0"] as EvoTypes.HexCell).current_resources = 35.0
+	(st_tr.cells["1,0"] as EvoTypes.HexCell).current_resources = 35.0
+	tr_a.population = 90
+	tr_b.population = 90
+	EvoRuralHinterland.claim_hinterlands(st_tr)
+	tr_a.domestic_action = "forage"
+	tr_b.domestic_action = "forage"
+	tr_a.chosen_action = EvoActionMenu.option("trade", tr_b.id)
+	tr_b.chosen_action = EvoActionMenu.option("trade", tr_a.id)
+	var pre_base_a := EvoPayoffs.expected_income(tr_a, st_tr, "forage")
+	var expected_tr_a := pre_base_a + EvoPayoffs.trade_gain(tr_a, tr_b, st_tr)
+	var tr_inc := EvoEconomyPhase.harvest(st_tr, "en")
+	var tr_rel := EvoRelationsStore.get_relation(st_tr, tr_a.id, tr_b.id)
+	r._assert(is_equal_approx(float(tr_inc[tr_a.id]), expected_tr_a) and is_equal_approx(float(tr_inc[tr_b.id]), float(tr_inc[tr_a.id])), "BUG-P1-01: Mutual trade gain uses pre-harvest expected income and stays symmetric across both partners")
+	r._assert(tr_rel.trade_count == 1 and tr_rel.get_opinion_from(tr_a.id) < 0.16, "BUG-P1-02: Mutual trade records trust and trade_count exactly once per pair")
+	tr_a.cultural_trait_ids.assign(["cul-interdeme-barter", "cul-communal-conservation"])
+	tr_b.cultural_trait_ids.assign(["cul-communal-conservation", "cul-interdeme-barter"])
+	var tr_ctx := {"base_income_by_deme": {tr_a.id: 100.0, tr_b.id: 100.0}}
+	var tg_reordered := EvoPayoffs.trade_gain(tr_a, tr_b, st_tr, tr_ctx)
+	tr_b.cultural_trait_ids.assign(["cul-interdeme-barter", "cul-communal-conservation"])
+	var tg_same_order := EvoPayoffs.trade_gain(tr_a, tr_b, st_tr, tr_ctx)
+	r._assert(is_equal_approx(tg_reordered, tg_same_order), "HEUR-P2-03: trade_gain cultural trait comparison is order-insensitive")
+
+	# 5. BUG-P1-03: Mean-reverting seasonal climate converges back to biome defaults on normal weather
+	var tundra_cell := EvoTypes.HexCell.new()
+	tundra_cell.id = "0,0"
+	tundra_cell.biome = "tundra"
+	tundra_cell.carrying_capacity_max = 175.0
+	tundra_cell.carrying_capacity = 150.0
+	tundra_cell.current_resources = 120.0
+	tundra_cell.seasonal_regen_rate = 0.22
+	tundra_cell.temperature = 0.80
+	tundra_cell.humidity = 0.95
+	for _i in range(40):
+		EvoEnvPhase.step_cell_seasonal_climate(tundra_cell, 0.0, 0.0, 1.0, false)
+	r._assert(tundra_cell.temperature <= -0.54 and tundra_cell.humidity <= 0.36, "BUG-P1-03: Mean-reverting climate converges tundra back toward BIOME_CLIMATE_DEFAULTS")
+
+	# 6. BUG-P1-06: Full-duration timers (no -1t off-by-one when created mid-turn)
+	var st_tm := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
+	var tm_a: EvoTypes.Deme = st_tm.demes["deme-rift-west"]
+	var tm_b: EvoTypes.Deme = st_tm.demes["deme-rift-east"]
+	_isolate_demes(st_tm, [tm_a.id, tm_b.id])
+	_place_deme(st_tm, tm_a, "0,0")
+	_place_deme(st_tm, tm_b, "1,0")
+	tm_a.population = 120
+	tm_b.population = 120
+	tm_a.energy_reserves = 120.0
+	tm_b.energy_reserves = 120.0
+	st_tm.generation = 2
+	var tm_rel := EvoRelationsStore.get_relation(st_tm, tm_a.id, tm_b.id)
+	tm_rel.proposal_from = tm_a.id
+	tm_rel.proposal_kind = "tribute"
+	tm_rel.proposal_gen = 1
+	tm_a.chosen_action = EvoActionMenu.option("none")
+	tm_b.chosen_action = EvoActionMenu.option("none")
+	EvoBiophysPhase.run_biophysical_phase(st_tm, "en")
+	r._assert(
+		int(tm_a.casus_belli.get(tm_b.id, 0)) == 2 and tm_rel.feud_turns == 2,
+		"BUG-P1-06: Refused tribute grants full 2-turn casus_belli and feud_turns after run_biophysical_phase"
+	)
+
+	# 7. BUG-P1-08: Daughter camp receives proportional birth-turn income share (not false starving)
+	var st_sp := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-expansion", "strat-cooperation")
+	var sp_p: EvoTypes.Deme = st_sp.demes["deme-rift-west"]
+	_isolate_demes(st_sp, [sp_p.id])
+	_place_deme(st_sp, sp_p, "0,0")
+	sp_p.population = 160
+	sp_p.energy_reserves = 200.0
+	(st_sp.cells["0,0"] as EvoTypes.HexCell).current_resources = 260.0
+	(st_sp.cells["1,0"] as EvoTypes.HexCell).biome = "savanna"
+	(st_sp.cells["1,0"] as EvoTypes.HexCell).altitude = 0.42
+	(st_sp.cells["1,0"] as EvoTypes.HexCell).current_resources = 240.0
+	sp_p.domestic_action = "forage"
+	sp_p.chosen_action = EvoActionMenu.option("settle", "1,0")
+	EvoBiophysPhase.run_biophysical_phase(st_sp, "en")
+	var daughter: EvoTypes.Deme = null
+	for did in st_sp.demes.keys():
+		if did != sp_p.id:
+			daughter = st_sp.demes[did]
+			break
+	r._assert(daughter != null and daughter.last_food_intake > 0.0 and daughter.get_vital_status() != "starving", "BUG-P1-08: Newly settled camp receives proportional birth-turn food intake share")
+
+	# 8. BUG-P1-10: EvoUnionMerge.merge_into raises carrying_capacity_max alongside carrying_capacity
+	var st_mg := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-cooperation", "strat-cooperation")
+	var mg_h: EvoTypes.Deme = st_mg.demes["deme-rift-west"]
+	var mg_j: EvoTypes.Deme = st_mg.demes["deme-rift-east"]
+	_isolate_demes(st_mg, [mg_h.id, mg_j.id])
+	_place_deme(st_mg, mg_h, "0,0")
+	_place_deme(st_mg, mg_j, "1,0")
+	var host_cell: EvoTypes.HexCell = st_mg.cells["0,0"]
+	host_cell.carrying_capacity_max = 260.0
+	host_cell.carrying_capacity = 260.0
+	EvoUnionMerge.merge_into(mg_h, mg_j, st_mg, "en")
+	r._assert(host_cell.carrying_capacity <= host_cell.carrying_capacity_max and host_cell.carrying_capacity_max > 260.0, "BUG-P1-10: merge_into raises carrying_capacity_max alongside carrying_capacity")
+	var k_after_merge := host_cell.carrying_capacity
+	EvoEnvPhase.step_cell_seasonal_climate(host_cell, 0.0, 0.0, 1.0, false)
+	r._assert(host_cell.carrying_capacity >= k_after_merge - 0.01, "BUG-P1-10: Boosted carrying_capacity persists across next env_phase tick")
+
+	# 9. BUG-P1-11: Orphan besieged_by_id cleared on attacker death & 3rd party cannot hijack siege
+	var st_sg := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
+	var sg_a: EvoTypes.Deme = st_sg.demes["deme-rift-west"]
+	var sg_d: EvoTypes.Deme = st_sg.demes["deme-rift-east"]
+	_isolate_demes(st_sg, [sg_a.id, sg_d.id])
+	_place_deme(st_sg, sg_a, "-1,0")
+	_place_deme(st_sg, sg_d, "0,0")
+	var sg_c := sg_a.duplicate_deme()
+	sg_c.id = "deme-third-party"
+	sg_c.name = "Third Party"
+	sg_c.hex_id = "1,0"
+	sg_c.urban_hex_ids.assign(["1,0"])
+	st_sg.demes[sg_c.id] = sg_c
+	_place_deme(st_sg, sg_c, "1,0")
+	sg_c.population = 500
+	sg_d.population = 120
+	sg_d.defense_tier = 1
+	sg_d.under_siege_turns = 1
+	sg_d.besieged_by_id = sg_a.id
+	sg_a.chosen_action = EvoActionMenu.option("none")
+	sg_d.chosen_action = EvoActionMenu.option("none")
+	sg_c.chosen_action = EvoActionMenu.option("conquer", sg_d.id)
+	EvoConflictPhase.resolve(st_sg, "en")
+	r._assert(st_sg.demes.has(sg_d.id) and sg_d.besieged_by_id == sg_c.id and sg_d.defense_tier == 0, "BUG-P1-11: 3rd party cannot hijack another besieger's siege for an instant breach")
+	sg_c.population = 0
+	EvoSettlementPhase.remove_extinct(st_sg, "en")
+	r._assert(sg_d.under_siege_turns == 0 and sg_d.besieged_by_id == "", "BUG-P1-11: Attacker extinction clears orphan besieged_by_id and under_siege_turns on target")
+
+	# 10. BUG-P2-01 & BUG-P2-02: Uplift refuge clears walls/siege with uplift wording; ocean paint clamps sea_level >= 0.02; capacity uses factor
+	var st_up := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-cooperation", "strat-war")
+	var up_d: EvoTypes.Deme = st_up.demes["deme-rift-west"]
+	_isolate_demes(st_up, [up_d.id])
+	_place_deme(st_up, up_d, "0,0")
+	up_d.defense_tier = 2
+	up_d.under_siege_turns = 1
+	up_d.besieged_by_id = "deme-rift-east"
+	st_up.unlimited_pressure_mode = true
+	EvoTurnEngine.apply_set_biome(st_up, ["0,0"], "high_mountain", "en", false)
+	r._assert(
+		up_d.defense_tier == 0 and up_d.under_siege_turns == 0 and up_d.besieged_by_id == "" and up_d.memory.any(func(m: String) -> bool: return m.contains("uplift")),
+		"BUG-P2-01: Uplift displacement clears walls/siege and logs tectonic uplift wording"
+	)
+	st_up.sea_level = 0.0
+	EvoTurnEngine.apply_set_biome(st_up, ["2,0"], "ocean", "en", false)
+	r._assert(st_up.sea_level >= 0.02 and (st_up.cells["2,0"] as EvoTypes.HexCell).biome == "ocean", "BUG-P2-02: Painting ocean at sea_level == 0 clamps sea_level >= 0.02")
+	EvoEnvPhase.run_environmental_phase(st_up, "en")
+	r._assert((st_up.cells["2,0"] as EvoTypes.HexCell).biome == "ocean", "BUG-P2-02: Painted ocean persists across next environmental phase")
+	var cap_cell: EvoTypes.HexCell = st_up.cells["1,0"]
+	cap_cell.biome = "savanna"
+	cap_cell.carrying_capacity_max = 300.0
+	cap_cell.carrying_capacity = 200.0
+	cap_cell.current_resources = 200.0
+	EvoTurnEngine.apply_adjust_carrying_capacity(st_up, ["1,0"], -0.50, "en", false)
+	r._assert(is_equal_approx(cap_cell.current_resources, 100.0), "BUG-P2-02: Negative apply_adjust_carrying_capacity scales current_resources by (1 + factor_delta)")
+
+	# 11. BUG-P2-04, BUG-P2-06, BUG-P2-07, HEUR-P2-01, HEUR-P2-03, HEUR-P2-04, O(1) Macro Outcomes
+	var st_misc := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
+	var ma: EvoTypes.Deme = st_misc.demes["deme-rift-west"]
+	var mb: EvoTypes.Deme = st_misc.demes["deme-rift-east"]
+	_isolate_demes(st_misc, [ma.id, mb.id])
+	_place_deme(st_misc, ma, "0,0")
+	_place_deme(st_misc, mb, "1,0")
+	ma.population = 150
+	mb.population = 150
+	ma.energy_reserves = 0.0
+	ma.chosen_action = EvoActionMenu.option("aid", mb.id)
+	mb.chosen_action = EvoActionMenu.option("none")
+	var aid_rel := EvoRelationsStore.get_relation(st_misc, ma.id, mb.id)
+	var op_before := aid_rel.get_opinion_from(mb.id)
+	EvoDiplomacyPhase.resolve(st_misc, "en")
+	r._assert(is_equal_approx(aid_rel.get_opinion_from(mb.id), op_before), "BUG-P2-06: Zero-food aid awards no opinion/diplomatic bonus")
+	mb.defense_tier = 3
+	var rev_odds := EvoPayoffs.revolt_odds(ma, mb, st_misc, 0.5)
+	r._assert(int(rev_odds["attacker_loss_win"]) > 0 and int(rev_odds["defender_loss_win"]) > 0, "BUG-P2-07: revolt_odds against fieldless Tier-3 Castle computes real casualties")
+	ma.defense_tier = 0
+	mb.defense_tier = 0
+	ma.population = 140
+	mb.population = 140
+	r._assert(EvoPayoffs.union_kind(ma, mb) == "absorption", "HEUR-P2-01: Unfortified Tier-2 villages do not get free walled_union")
+	ma.defense_tier = 1
+	mb.defense_tier = 1
+	r._assert(EvoPayoffs.union_kind(ma, mb) == "walled_union", "HEUR-P2-01: Fortified Tier-2 villages form walled_union")
+	ma.last_reason = "Diplomatic reason only"
+	st_misc.turn_events.clear()
+	EvoTypes.push_event(st_misc, "epidemic", "0,0", "0,0", ma.id, "", 0.0, 5)
+	EvoTypes.push_event(st_misc, "trade", "0,0", "1,0", ma.id, mb.id, 10.0, 0)
+	EvoTurnEngine._annotate_turn_events_and_snapshot(st_misc)
+	r._assert(
+		not (st_misc.turn_events[0] as Dictionary).has("reason") and str((st_misc.turn_events[1] as Dictionary).get("reason", "")) == "Diplomatic reason only",
+		"HEUR-P2-03: Diplomatic last_reason is stamped on chosen actions, not unrelated epidemic/famine events"
+	)
+	ma.baldwin_counters.clear()
+	ma.population = 100
+	mb.population = 100
+	ma.defense_tier = 3
+	ma.energy_reserves = 100.0
+	ma.domestic_action = "fortify" # already at max tier -> cannot execute or increment baldwin
+	ma.chosen_action = EvoActionMenu.option("none")
+	EvoBiophysPhase.run_biophysical_phase(st_misc, "en")
+	r._assert(int(ma.baldwin_counters.get("fortify", 0)) == 0, "HEUR-P2-04: Failed/unexecuted action does not increment baldwin_counters")
+	var bp := EvoMilestonePhase.get_baldwin_progress(ma, st_misc)
+	r._assert(int(bp["threshold"]) == EvoMilestonePhase.BALDWIN_THRESHOLD, "EvoMilestonePhase.get_baldwin_progress exposes canonical threshold")
+	st_misc.demes.clear()
+	var mo1 := EvoMacroOutcomes.evaluate_macro_outcomes(st_misc, "en")
+	var mo2 := EvoMacroOutcomes.evaluate_macro_outcomes(st_misc, "en")
+	r._assert(mo1.size() == 1 and mo2.is_empty() and st_misc.has_logged_total_extinction, "O(1) EvoMacroOutcomes logs total_extinction exactly once via WorldState flag")

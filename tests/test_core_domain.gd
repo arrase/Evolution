@@ -7,6 +7,7 @@ static func run(r) -> void:
 	_test_catalog_and_presets(r)
 	_test_strategy_duel_and_forge(r)
 	_test_serialization(r)
+	_test_core_v1_regressions(r)
 
 
 static func _test_thermodynamics(r) -> void:
@@ -419,3 +420,114 @@ static func _test_serialization(r) -> void:
 		and restored.next_weather_phase == "wet_bloom",
 		"Restored WorldState preserves weather_phase, weather_turns_left, and next_weather_phase"
 	)
+
+
+static func _test_core_v1_regressions(r) -> void:
+	print("-- Testing Core v1.0 Regressions (Thermo Overflow, 64-bit RNG, Cache Version, i18n, Stats, Palette) --")
+	# 1. BUG-P1-04: validate_and_balance_thermodynamics with req > 1.0 & eco > 0 produces balanced vector
+	var high_vec := EvoTypes.BiophysicalVector.new(0.0, 1.0, 0.30, 1.0, 1.0, 0.0)
+	var balanced_high := EvoThermodynamics.validate_and_balance_thermodynamics(high_vec, false)
+	var bal_eval := EvoThermodynamics.evaluate_thermodynamics(balanced_high)
+	r._assert(
+		is_equal_approx(balanced_high.metabolic_cost, 1.0)
+		and is_equal_approx(balanced_high.ecological_impact, -0.20)
+		and bool(bal_eval["is_balanced"]),
+		"BUG-P1-04: Thermodynamics overflow caps metabolic_cost at 1.0 and sets ecological_impact = -excess so vector is balanced"
+	)
+
+	# 2. BUG-P1-05: 64-bit rng.state survives JSON round-trip as string with identical sequence
+	var rng_state := EvoPresets.create_preset_world("preset-rift-savanna", "en")
+	rng_state.rng.state = 9007199254740993 # 2^53 + 1 (not representable in IEEE-754 float64)
+	var serialized := rng_state.to_dict()
+	r._assert(typeof(serialized["rngState"]) == TYPE_STRING, "BUG-P1-05: WorldState.to_dict serializes rngState as String")
+	var rng_restored := EvoTypes.WorldState.from_dict(JSON.parse_string(JSON.stringify(serialized)) as Dictionary)
+	r._assert(rng_restored.rng.state == rng_state.rng.state, "BUG-P1-05: Exact 64-bit rng.state preserved across JSON round-trip")
+	var seq_match := true
+	for _i in range(6):
+		if not is_equal_approx(rng_restored.rng.randf(), rng_state.rng.randf()):
+			seq_match = false
+			break
+	r._assert(seq_match, "BUG-P1-05: Restored RNG emits bit-identical draw sequence after JSON round-trip")
+
+	# 3. BUG-P1-07: traits_catalog_version invalidates EvoPayoffs vector cache
+	var v_state := EvoPresets.create_preset_world("preset-rift-savanna", "en")
+	var v_deme: EvoTypes.Deme = v_state.demes["deme-rift-west"]
+	var v_before := EvoPayoffs.vector(v_deme, v_state)
+	var edited_tid := v_deme.biological_trait_ids[0]
+	(v_state.traits_catalog[edited_tid] as EvoTypes.TraitDef).vector.extraction_efficiency += 0.25
+	v_state.bump_traits_catalog_version()
+	var v_after := EvoPayoffs.vector(v_deme, v_state)
+	r._assert(v_after.extraction_efficiency > v_before.extraction_efficiency + 0.20, "BUG-P1-07: bump_traits_catalog_version invalidates cached EvoPayoffs vector")
+
+	# 4. BUG-P1-09: localize_world_state checks suffix '-w' rather than substring '-w' in root id
+	var loc_state := EvoPresets.create_preset_world("preset-rift-savanna", "en")
+	var base_w: EvoTypes.Deme = loc_state.demes["deme-rift-west"]
+	var col_deme := base_w.duplicate_deme()
+	col_deme.id = "deme-rift-west-m0-2-0"
+	col_deme.hex_id = "0,1"
+	col_deme.urban_hex_ids.assign(["0,1"])
+	loc_state.demes[col_deme.id] = col_deme
+	var wb_deme := base_w.duplicate_deme()
+	wb_deme.id = "deme-rift-west-w0-2-1"
+	wb_deme.hex_id = "0,-1"
+	wb_deme.urban_hex_ids.assign(["0,-1"])
+	loc_state.demes[wb_deme.id] = wb_deme
+	EvoI18n.localize_world_state(loc_state, "en")
+	r._assert(col_deme.name.ends_with("(0,1)") and not col_deme.name.contains("Warband"), "BUG-P1-09: Migrant colony of 'deme-rift-west' is not mislabeled as Warband")
+	r._assert(wb_deme.name.contains("Warband"), "BUG-P1-09: Warband with '-w0' suffix is labeled Warband")
+	EvoI18n.localize_world_state(loc_state, "es")
+	r._assert(col_deme.name.ends_with("(0,1)") and not col_deme.name.contains("Horda"), "BUG-P1-09: Spanish localization does not mislabel migrant colony as Horda")
+	r._assert(wb_deme.name.contains("Horda"), "BUG-P1-09: Spanish localization labels warband as Horda")
+
+	# 5. BUG-P2-03: Neighbor arrays are safe from caller mutation
+	var n1 := HexMath.get_neighbor_ids(0, 0, v_state.cells)
+	n1.clear()
+	var n2 := HexMath.get_neighbor_ids(0, 0, v_state.cells)
+	r._assert(n2.size() == 6, "BUG-P2-03: Mutating HexMath.get_neighbor_ids result does not corrupt subsequent calls")
+	var sn1 := v_state.get_neighbor_ids("0,0")
+	sn1.clear()
+	r._assert(v_state.get_neighbor_ids("0,0").size() == 6, "BUG-P2-03: Mutating WorldState.get_neighbor_ids result does not corrupt cached table")
+
+	# 6. BUG-P2-08: compute_world_stats falls back to last_turn_events & Four Realms locks strategy A/B before seed hash
+	v_state.turn_events.clear()
+	v_state.last_turn_events = [{"type": "war", "from_hex": "0,0", "to_hex": "1,0"}]
+	var st_fb := EvoWorldStats.compute_world_stats(v_state)
+	r._assert(int(st_fb["wars"]) == 1, "BUG-P2-08: EvoWorldStats falls back to last_turn_events when turn_events is empty")
+	var fr1 := EvoPresets.create_preset_world("preset-four-realms", "en", "strat-trade", "strat-expansion")
+	var fr2 := EvoPresets.create_preset_world("preset-four-realms", "en", "strat-innovation", "strat-cooperation")
+	r._assert(
+		fr1.strategy_a_id == "strat-cooperation"
+		and fr1.strategy_b_id == "strat-war"
+		and fr1.rng_seed == fr2.rng_seed,
+		"BUG-P2-08: Four Realms locks strategy_a_id/strategy_b_id before hashing rng_seed"
+	)
+
+	# 7. BUG-P2-09 & REL-P2-01: UserSettings uses OS.get_user_data_dir() & reads primary_model from partial configs
+	var saved_primary := EvoUserSettings.primary_model
+	EvoUserSettings.config_path_override = ""
+	r._assert(EvoUserSettings.get_config_dir() == OS.get_user_data_dir(), "REL-P2-01: Default config dir uses OS.get_user_data_dir()")
+	var partial_cfg := ProjectSettings.globalize_path("user://test_partial_settings.json")
+	var pf := FileAccess.open(partial_cfg, FileAccess.WRITE)
+	pf.store_string(JSON.stringify({"primary_model": "partial-test-model:4b"}))
+	pf.close()
+	EvoUserSettings.config_path_override = partial_cfg
+	EvoUserSettings.primary_model = EvoUserSettings.DEFAULT_PRIMARY_MODEL
+	EvoUserSettings.load_settings()
+	r._assert(EvoUserSettings.primary_model == "partial-test-model:4b", "BUG-P2-09: load_settings reads primary_model even when cognitive_mode key is absent")
+	if FileAccess.file_exists(partial_cfg):
+		DirAccess.remove_absolute(partial_cfg)
+	EvoUserSettings.config_path_override = r._suite_cfg_path
+	EvoUserSettings.primary_model = saved_primary
+	EvoUserSettings.load_settings()
+
+	# 8. New Core SSOT APIs: EvoVisualPalette, EvoI18n.short_deme_name, EvoCatalog.sanitize_strategy_traits, EvoTurnEngine.start_world
+	var pal_meta := EvoVisualPalette.get_interaction_meta("war")
+	r._assert(pal_meta.has("color") and str(pal_meta["category"]) == "conflict" and int(pal_meta["visual_priority"]) >= 90, "EvoVisualPalette provides unified INTERACTION_META")
+	var col_deme_rgb := EvoVisualPalette.resolve_deme_color(v_deme, v_state)
+	r._assert(col_deme_rgb.a == 1.0, "EvoVisualPalette.resolve_deme_color resolves valid opaque strategy/lineage Color")
+	r._assert(EvoI18n.short_deme_name("West Rift Clan (-2,0)", 18, true) == "West Rift", "EvoI18n.short_deme_name strips English suffixes and coords")
+	r._assert(EvoI18n.short_deme_name("Clan del Oeste (-2,0)", 18, true) == "Oeste", "EvoI18n.short_deme_name strips Spanish prefixes and coords")
+	var san_res := EvoCatalog.sanitize_strategy_traits(["bio-r-strategy", "bio-k-strategy"], ["cul-interdeme-barter"], v_state.traits_catalog, "bio-k-strategy")
+	r._assert((san_res["biological_trait_ids"] as Array).size() == 1 and (san_res["cultural_trait_ids"] as Array).is_empty(), "EvoCatalog.sanitize_strategy_traits enforces mutual exclusion and cultural capacity")
+	var started := EvoTurnEngine.start_world("preset-rift-savanna", "en", "strat-cooperation", "strat-war", false)
+	r._assert(started.demes.size() == 2 and not (started.demes["deme-rift-west"] as EvoTypes.Deme).action_probabilities.is_empty(), "EvoTurnEngine.start_world builds world, claims hinterlands, and initializes Gen-0 evaluation")

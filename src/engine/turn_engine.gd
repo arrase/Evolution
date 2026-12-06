@@ -6,6 +6,38 @@ const COST_ADJUST_ALTITUDE: int = 15
 const COST_ADJUST_CAPACITY: int = 10
 const COST_ADJUST_SEA_LEVEL: int = 25
 
+const NON_ACTION_REASON_EVENTS: Dictionary = {
+	"epidemic": true,
+	"epidemic_spread": true,
+	"epidemic_recovered": true,
+	"famine": true,
+	"tragedy_of_commons": true,
+	"extinction": true,
+	"refugee_flight": true,
+	"city_split": true,
+	"weather": true,
+	"allopatric_speciation": true,
+	"cultural_innovation": true,
+	"baldwin_trait": true,
+	"cultural_schism": true,
+	"symbiosis": true,
+	"ally_support": true,
+	"proposal_rejected": true
+}
+
+
+static func start_world(
+	preset_id: String,
+	lang: String = "es",
+	strategy_a_id: String = EvoCatalog.DEFAULT_STRATEGY_A_ID,
+	strategy_b_id: String = EvoCatalog.DEFAULT_STRATEGY_B_ID,
+	enqueue_eval: bool = true
+) -> EvoTypes.WorldState:
+	var state := EvoPresets.create_preset_world(preset_id, lang, strategy_a_id, strategy_b_id)
+	EvoRuralHinterland.claim_hinterlands(state)
+	EvoDecisionModel.evaluate_all_demes(state, lang, enqueue_eval)
+	return state
+
 
 static func _deliver_envoys(state: EvoTypes.WorldState) -> Array[Dictionary]:
 	for d: EvoTypes.Deme in state.demes.values():
@@ -37,8 +69,8 @@ static func _deliver_envoys(state: EvoTypes.WorldState) -> Array[Dictionary]:
 		delivered.append({
 			"from_deme": d.id,
 			"to_deme": target.id,
-			"from_hex": EvoSettlementPhase.closest_urban_hex_to(d, target, state),
-			"to_hex": EvoSettlementPhase.closest_urban_hex_to(target, d, state),
+			"from_hex": EvoBiophysHelpers.closest_urban_hex_to(d, target, state),
+			"to_hex": EvoBiophysHelpers.closest_urban_hex_to(target, d, state),
 			"actor_name": d.name,
 			"target_name": target.name,
 			"envoy": text,
@@ -54,12 +86,13 @@ static func _annotate_turn_events_and_snapshot(state: EvoTypes.WorldState, deliv
 
 	var carried_envoy_pairs: Dictionary = {}
 	for ev in state.turn_events:
+		var ev_type := str(ev["type"])
 		var fid := str(ev["from_deme"])
 		var tid := str(ev["to_deme"])
 		var pair_tag := "%s>%s" % [fid, tid]
 		if state.demes.has(fid):
 			var actor: EvoTypes.Deme = state.demes[fid]
-			if actor.last_reason != "":
+			if actor.last_reason != "" and not NON_ACTION_REASON_EVENTS.has(ev_type) and str(ev.get("reason", "")) == "":
 				ev["reason"] = actor.last_reason
 			if actor.last_envoy_sent != "" and tid == str(actor.chosen_action["target"]):
 				ev["envoy"] = actor.last_envoy_sent
@@ -87,9 +120,6 @@ static func _annotate_turn_events_and_snapshot(state: EvoTypes.WorldState, deliv
 	state.last_turn_events = []
 	for ev in state.turn_events:
 		state.last_turn_events.append((ev as Dictionary).duplicate(true))
-	state.last_turn_flows = []
-	for fl in state.active_flows:
-		state.last_turn_flows.append(fl.to_dict())
 
 
 static func advance_generation(state: EvoTypes.WorldState, lang: String = "es") -> Dictionary:
@@ -102,7 +132,7 @@ static func advance_generation(state: EvoTypes.WorldState, lang: String = "es") 
 	EvoBiophysPhase.run_biophysical_phase(state, lang)
 	EvoMilestonePhase.run_milestone_phase(state, lang)
 	_annotate_turn_events_and_snapshot(state, delivered_envoys)
-	EvoTypes.record_turn_stats(state)
+	EvoWorldStats.record_turn_stats(state)
 	EvoDecisionModel.evaluate_all_demes(state, lang, true)
 
 	var new_entries: Array[EvoTypes.ChronicleEntry] = []
@@ -140,34 +170,11 @@ static func _spend_points(state: EvoTypes.WorldState, cost: int) -> void:
 		state.selective_pressure_points -= cost
 
 
-static func _revalidate_walled_unions(state: EvoTypes.WorldState) -> void:
-	EvoSettlementPhase.revalidate_walled_unions(state)
-
-
-static func _apply_biome_climate_defaults(cell: EvoTypes.HexCell, biome_id: String, reset_to_healthy: bool = false) -> void:
-	if not EvoTypes.BIOME_CLIMATE_DEFAULTS.has(biome_id):
-		return
-	var defaults: Dictionary = EvoTypes.BIOME_CLIMATE_DEFAULTS[biome_id]
-	cell.biome = biome_id
-	cell.temperature = float(defaults["temperature"])
-	cell.humidity = float(defaults["humidity"])
-	cell.seasonal_regen_rate = float(defaults["regen"])
-	cell.carrying_capacity_max = float(defaults["k_max"])
-	if biome_id == "ocean":
-		cell.carrying_capacity_max = 50.0
-		cell.carrying_capacity = 50.0
-		cell.current_resources = 0.0
-		cell.seasonal_regen_rate = 0.05
-		cell.land_use = "wild"
-		cell.owner_deme_id = ""
-		cell.has_ruins = false
-		cell.ruin_turns = 0
-	elif reset_to_healthy:
-		cell.carrying_capacity = snappedf(clampf(cell.carrying_capacity_max * 0.90, 20.0, cell.carrying_capacity_max), 0.01)
-		cell.current_resources = snappedf(clampf(cell.carrying_capacity * 0.85, 10.0, cell.carrying_capacity), 0.01)
-	else:
-		cell.carrying_capacity = snappedf(clampf(maxf(cell.carrying_capacity, cell.carrying_capacity_max * 0.88), 20.0, cell.carrying_capacity_max), 0.01)
-		cell.current_resources = snappedf(clampf(maxf(cell.current_resources, cell.carrying_capacity * 0.50), 10.0, cell.carrying_capacity), 0.01)
+static func _sync_cell_land_use_after_edit(cell: EvoTypes.HexCell) -> void:
+	if not EvoSpatial.is_passable(cell):
+		cell.clear_land_use()
+	elif cell.owner_deme_id != "" and cell.land_use in ["crops", "pasture"]:
+		cell.land_use = EvoRuralHinterland.default_land_use(cell.biome)
 
 
 static func apply_set_biome(
@@ -192,25 +199,21 @@ static func apply_set_biome(
 		if cell.biome == target_biome:
 			continue
 		changed = true
-		_apply_biome_climate_defaults(cell, target_biome, true)
+		EvoEnvPhase.apply_biome_climate_defaults(cell, target_biome, true)
 		if target_biome == "ocean":
-			cell.altitude = snappedf(clampf(cell.altitude, 0.0, maxf(0.0, state.sea_level - 0.02)), 0.01)
+			if state.sea_level < 0.02:
+				state.sea_level = 0.02
+			cell.altitude = snappedf(clampf(cell.altitude, 0.0, state.sea_level - 0.02), 0.01)
 		else:
 			var min_land_alt := maxf(state.sea_level + 0.02, float(defaults["min_alt"]))
 			var max_land_alt := maxf(min_land_alt, float(defaults["max_alt"]))
 			cell.altitude = snappedf(clampf(cell.altitude, min_land_alt, max_land_alt), 0.01)
-		if cell.biome in ["ocean", "high_mountain"] or cell.altitude > 0.85:
-			cell.land_use = "wild"
-			cell.owner_deme_id = ""
-			cell.has_ruins = false
-			cell.ruin_turns = 0
-		elif cell.owner_deme_id != "" and cell.land_use in ["crops", "pasture"]:
-			cell.land_use = "pasture" if cell.biome in ["arid_steppe", "tundra"] else "crops"
+		_sync_cell_land_use_after_edit(cell)
 
 	if not changed:
 		return false
 	_spend_points(state, COST_SET_BIOME)
-	EvoEnvPhase.resolve_submerged_demes(state, lang)
+	EvoEnvPhase.resolve_submerged_demes(state, lang, true)
 	if reevaluate:
 		EvoDecisionModel.evaluate_all_demes(state, lang, true)
 	return true
@@ -244,37 +247,24 @@ static func apply_adjust_altitude(
 		if next_alt < state.sea_level:
 			next_biome = "ocean"
 		elif prev_biome == "ocean" and next_alt >= state.sea_level:
-			if next_alt < 0.28:
-				next_biome = "coastal_shallows"
-			elif next_alt < 0.55:
-				next_biome = "savanna"
-			elif next_alt < 0.78:
-				next_biome = "arid_steppe"
-			else:
-				next_biome = "high_mountain"
+			next_biome = EvoEnvPhase.classify_emerged_biome(next_alt)
 		elif next_alt >= 0.78:
 			next_biome = "high_mountain"
 		elif prev_biome == "coastal_shallows" and next_alt >= 0.28:
-			next_biome = "savanna" if next_alt < 0.55 else ("arid_steppe" if next_alt < 0.78 else "high_mountain")
+			next_biome = EvoEnvPhase.classify_emerged_biome(next_alt)
 		elif delta < 0.0 and prev_biome == "high_mountain" and next_alt < 0.78:
-			next_biome = "coastal_shallows" if next_alt < 0.28 else ("savanna" if next_alt < 0.55 else "arid_steppe")
+			next_biome = EvoEnvPhase.classify_emerged_biome(next_alt)
 		elif delta < 0.0 and next_alt >= state.sea_level and next_alt < 0.28 and prev_biome != "coastal_shallows":
 			next_biome = "coastal_shallows"
 
 		if next_biome != prev_biome or next_biome == "ocean":
-			_apply_biome_climate_defaults(cell, next_biome, prev_biome == "ocean")
-		if cell.biome in ["ocean", "high_mountain"] or cell.altitude > 0.85:
-			cell.land_use = "wild"
-			cell.owner_deme_id = ""
-			cell.has_ruins = false
-			cell.ruin_turns = 0
-		elif cell.owner_deme_id != "" and cell.land_use in ["crops", "pasture"]:
-			cell.land_use = "pasture" if cell.biome in ["arid_steppe", "tundra"] else "crops"
+			EvoEnvPhase.apply_biome_climate_defaults(cell, next_biome, prev_biome == "ocean")
+		_sync_cell_land_use_after_edit(cell)
 
 	if not changed:
 		return false
 	_spend_points(state, COST_ADJUST_ALTITUDE)
-	EvoEnvPhase.resolve_submerged_demes(state, lang)
+	EvoEnvPhase.resolve_submerged_demes(state, lang, true)
 	if reevaluate:
 		EvoDecisionModel.evaluate_all_demes(state, lang, true)
 	return true
@@ -310,7 +300,7 @@ static func apply_adjust_carrying_capacity(
 			)
 			next_r = clampf(roundf(added_res), 0.0, next_k)
 		else:
-			next_r = snappedf(clampf(cell.current_resources * 0.78, 0.0, next_k), 0.01)
+			next_r = snappedf(clampf(cell.current_resources * maxf(0.0, factor), 0.0, next_k), 0.01)
 		if not is_equal_approx(next_k, prev_k) or not is_equal_approx(next_r, prev_r):
 			cell.carrying_capacity = next_k
 			cell.current_resources = next_r
@@ -333,17 +323,16 @@ static func apply_adjust_sea_level(
 	if not _can_afford(state, COST_ADJUST_SEA_LEVEL):
 		return false
 
-	var next_sea_level := snappedf(clampf(state.sea_level + delta, 0.0, 0.50), 0.01)
+	var next_sea_level := snappedf(clampf(state.sea_level + delta, 0.02, 0.50), 0.01)
 	if is_equal_approx(next_sea_level, state.sea_level):
 		return false
 	_spend_points(state, COST_ADJUST_SEA_LEVEL)
 	state.sea_level = next_sea_level
 
 	for cid in state.cells.keys():
-		var cell: EvoTypes.HexCell = state.cells[cid]
-		EvoEnvPhase.apply_cell_sea_level_transition(cell, next_sea_level)
+		EvoEnvPhase.apply_cell_sea_level_transition(state.cells[cid] as EvoTypes.HexCell, next_sea_level)
 
-	EvoEnvPhase.resolve_submerged_demes(state, lang)
+	EvoEnvPhase.resolve_submerged_demes(state, lang, true)
 	if reevaluate:
 		EvoDecisionModel.evaluate_all_demes(state, lang, true)
 	return true

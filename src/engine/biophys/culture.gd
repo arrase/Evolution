@@ -10,10 +10,8 @@ const DIFFUSION_MIN_TRADES := 3
 static func can_acquire_trait(deme: EvoTypes.Deme, trait_id: String, traits_catalog: Dictionary) -> bool:
 	if deme.cultural_trait_ids.has(trait_id) or deme.biological_trait_ids.has(trait_id):
 		return false
-	var tdef: EvoTypes.TraitDef = traits_catalog[trait_id]
 	for existing_id in deme.biological_trait_ids + deme.cultural_trait_ids:
-		var existing: EvoTypes.TraitDef = traits_catalog[existing_id]
-		if tdef.mutually_exclusive_with.has(existing_id) or existing.mutually_exclusive_with.has(trait_id):
+		if EvoCatalog.are_traits_mutually_exclusive(trait_id, existing_id, traits_catalog):
 			return false
 	return true
 
@@ -28,7 +26,7 @@ static func evolve_ethos(deme: EvoTypes.Deme, axis: String, delta: float) -> voi
 static func diffuse(donor: EvoTypes.Deme, receiver: EvoTypes.Deme, state: EvoTypes.WorldState, lang: String) -> void:
 	if not EvoCatalog.deme_has_cultural_capacity(receiver, state.traits_catalog):
 		return
-	var rel := EvoTypes.get_relation(state, donor.id, receiver.id)
+	var rel := EvoRelationsStore.get_relation(state, donor.id, receiver.id)
 	if rel.trust < DIFFUSION_MIN_TRUST or rel.trade_count < DIFFUSION_MIN_TRADES:
 		return
 	var cohesion := EvoPayoffs.vector(receiver, state).social_cohesion
@@ -37,9 +35,10 @@ static func diffuse(donor: EvoTypes.Deme, receiver: EvoTypes.Deme, state: EvoTyp
 		if not can_acquire_trait(receiver, tid, state.traits_catalog) or cohesion < tdef.vector.transmission_threshold:
 			continue
 		receiver.cultural_trait_ids.append(tid)
-		var from_hex := EvoSettlementPhase.closest_urban_hex_to(donor, receiver, state)
-		var to_hex := EvoSettlementPhase.closest_urban_hex_to(receiver, donor, state)
-		EvoSettlementPhase.push_flow(state, donor, receiver, "symbiosis", 0.7)
+		EvoCatalog.sync_lineage_traits(state, receiver)
+		var from_hex := EvoBiophysHelpers.closest_urban_hex_to(donor, receiver, state)
+		var to_hex := EvoBiophysHelpers.closest_urban_hex_to(receiver, donor, state)
+		EvoBiophysHelpers.push_flow(state, donor, receiver, "symbiosis", 0.7)
 		EvoTypes.push_event(state, "symbiosis", from_hex, to_hex, donor.id, receiver.id, 1.0, 0, {"trait_id": tid})
 		var tname := EvoI18n.trait_name(lang, tdef)
 		var is_en := lang == "en"

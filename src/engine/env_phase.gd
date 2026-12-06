@@ -2,6 +2,41 @@ class_name EvoEnvPhase
 extends RefCounted
 
 
+static func apply_biome_climate_defaults(
+	cell: EvoTypes.HexCell,
+	biome_id: String,
+	reset_to_healthy: bool = false
+) -> void:
+	if not EvoTypes.BIOME_CLIMATE_DEFAULTS.has(biome_id):
+		return
+	var defaults: Dictionary = EvoTypes.BIOME_CLIMATE_DEFAULTS[biome_id]
+	cell.biome = biome_id
+	cell.temperature = float(defaults["temperature"])
+	cell.humidity = float(defaults["humidity"])
+	cell.seasonal_regen_rate = float(defaults["regen"])
+	cell.carrying_capacity_max = float(defaults["k_max"])
+	if biome_id == "ocean":
+		cell.carrying_capacity = cell.carrying_capacity_max
+		cell.current_resources = 0.0
+		cell.clear_land_use()
+	elif reset_to_healthy:
+		cell.carrying_capacity = snappedf(clampf(cell.carrying_capacity_max * 0.90, 20.0, cell.carrying_capacity_max), 0.01)
+		cell.current_resources = snappedf(clampf(cell.carrying_capacity * 0.85, 10.0, cell.carrying_capacity), 0.01)
+	else:
+		cell.carrying_capacity = snappedf(clampf(maxf(cell.carrying_capacity, cell.carrying_capacity_max * 0.88), 20.0, cell.carrying_capacity_max), 0.01)
+		cell.current_resources = snappedf(clampf(maxf(cell.current_resources, cell.carrying_capacity * 0.50), 10.0, cell.carrying_capacity), 0.01)
+
+
+static func classify_emerged_biome(altitude: float) -> String:
+	if altitude >= 0.78:
+		return "high_mountain"
+	if altitude >= 0.55:
+		return "arid_steppe"
+	if altitude >= 0.28:
+		return "savanna"
+	return "coastal_shallows"
+
+
 static func _prune_stale_relations(state: EvoTypes.WorldState) -> void:
 	if state.relations.is_empty():
 		return
@@ -17,17 +52,10 @@ static func _prune_stale_relations(state: EvoTypes.WorldState) -> void:
 
 static func apply_cell_sea_level_transition(cell: EvoTypes.HexCell, sea_level: float) -> bool:
 	if cell.altitude < sea_level and cell.biome != "ocean":
-		EvoTurnEngine._apply_biome_climate_defaults(cell, "ocean", true)
+		apply_biome_climate_defaults(cell, "ocean", true)
 		return true
 	if cell.altitude >= sea_level and cell.biome == "ocean":
-		var emerged_biome := "coastal_shallows"
-		if cell.altitude >= 0.78:
-			emerged_biome = "high_mountain"
-		elif cell.altitude >= 0.55:
-			emerged_biome = "arid_steppe"
-		elif cell.altitude >= 0.25:
-			emerged_biome = "savanna"
-		EvoTurnEngine._apply_biome_climate_defaults(cell, emerged_biome, false)
+		apply_biome_climate_defaults(cell, classify_emerged_biome(cell.altitude), true)
 		return true
 	return false
 
@@ -39,8 +67,11 @@ static func step_cell_seasonal_climate(
 	gamma_season: float,
 	suffered_collapse: bool = false
 ) -> void:
-	cell.temperature = clampf(snappedf(cell.temperature + delta_temp, 0.01), -1.0, 1.0)
-	cell.humidity = clampf(snappedf(cell.humidity + delta_hum, 0.01), 0.0, 1.0)
+	var defaults: Dictionary = EvoTypes.BIOME_CLIMATE_DEFAULTS[cell.biome]
+	var base_temp := float(defaults["temperature"])
+	var base_hum := float(defaults["humidity"])
+	cell.temperature = clampf(snappedf(lerpf(cell.temperature, base_temp, 0.15) + delta_temp, 0.001), -1.0, 1.0)
+	cell.humidity = clampf(snappedf(lerpf(cell.humidity, base_hum, 0.15) + delta_hum, 0.001), 0.0, 1.0)
 	var degraded := suffered_collapse or cell.carrying_capacity < 0.60 * cell.carrying_capacity_max
 	var recovery_rate: float = 0.008 if degraded else 0.05
 	var next_k := clampf(
@@ -119,13 +150,7 @@ static func _advance_weather_cycle(state: EvoTypes.WorldState, lang: String) -> 
 	state.season = "dry_cold" if state.weather_phase in ["drought", "frost"] else "wet_warm"
 
 
-static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "es") -> void:
-	_prune_stale_relations(state)
-
-	var prev_generation := state.generation
-	var next_generation := state.generation + 1
-	state.generation = next_generation
-
+static func _age_disused_connections(state: EvoTypes.WorldState, next_generation: int) -> void:
 	var prev_exchange_conns: Array[Dictionary] = []
 	var conn_idx_by_pair: Dictionary = {}
 	for existing_conn in state.disused_connections:
@@ -134,14 +159,14 @@ static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "
 			continue
 		var c_copy := existing_conn.duplicate()
 		c_copy["age"] = next_age
-		var pk := EvoTypes.make_pair_key(str(c_copy["from_deme_id"]), str(c_copy["to_deme_id"]))
+		var pk := EvoRelationsStore.make_pair_key(str(c_copy["from_deme_id"]), str(c_copy["to_deme_id"]))
 		conn_idx_by_pair[pk] = prev_exchange_conns.size()
 		prev_exchange_conns.append(c_copy)
 	for fl in state.active_flows:
 		if fl.flow_type in ["exchange", "cooperate", "pact"]:
 			var fa := fl.from_deme_id
 			var fb := fl.to_deme_id
-			var pk := EvoTypes.make_pair_key(fa, fb)
+			var pk := EvoRelationsStore.make_pair_key(fa, fb)
 			if conn_idx_by_pair.has(pk):
 				var conn: Dictionary = prev_exchange_conns[int(conn_idx_by_pair[pk])]
 				conn["from_hex_id"] = fl.from_hex_id
@@ -159,6 +184,16 @@ static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "
 					"broken_gen": next_generation
 				})
 	state.disused_connections = prev_exchange_conns
+
+
+static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "es") -> void:
+	_prune_stale_relations(state)
+
+	var prev_generation := state.generation
+	var next_generation := state.generation + 1
+	state.generation = next_generation
+
+	_age_disused_connections(state, next_generation)
 	state.active_flows.clear()
 	state.turn_events.clear()
 	state.recent_extinction_hexes.clear()
@@ -175,7 +210,7 @@ static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "
 		if apply_cell_sea_level_transition(cell, state.sea_level):
 			biome_changed_hexes[cell.id] = true
 
-	resolve_submerged_demes(state, lang)
+	resolve_submerged_demes(state, lang, not biome_changed_hexes.is_empty())
 	_prune_stale_relations(state)
 
 	var delta_temp: float = 0.0
@@ -190,9 +225,6 @@ static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "
 		"wet_bloom":
 			delta_temp = 0.03
 			delta_hum = 0.08
-		_:
-			delta_temp = 0.02 if is_wet else -0.02
-			delta_hum = 0.03 if is_wet else -0.03
 	var weather_regen := _weather_regen_mult(state.weather_phase)
 
 	var collapsed_prev_gen_hexes: Dictionary = {}
@@ -219,109 +251,89 @@ static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "
 	state.selective_pressure_points += state.selective_pressure_regen_per_turn
 
 
-static func resolve_submerged_demes(state: EvoTypes.WorldState, lang: String = "es") -> void:
+static func _evacuate_or_extinguish_deme(
+	state: EvoTypes.WorldState,
+	deme: EvoTypes.Deme,
+	submerged_ids: Array[String],
+	is_flood: bool,
+	lang: String
+) -> void:
 	var is_en := lang == "en"
-	for cid in state.cells.keys():
-		var cell: EvoTypes.HexCell = state.cells[cid]
-		if cell.biome in ["ocean", "high_mountain"] or cell.altitude > 0.85:
-			cell.land_use = "wild"
-			cell.owner_deme_id = ""
-			cell.has_ruins = false
-			cell.ruin_turns = 0
-			cell.deme_ids.clear()
+	var seen_cand: Dictionary = {}
+	var candidates: Array[EvoTypes.HexCell] = []
+	for shid in submerged_ids:
+		for nid in state.get_neighbor_ids(shid):
+			if seen_cand.has(nid):
+				continue
+			seen_cand[nid] = true
+			var ncell: EvoTypes.HexCell = state.cells[nid]
+			if EvoSpatial.is_passable(ncell) and ncell.deme_ids.is_empty() and (ncell.owner_deme_id == "" or ncell.owner_deme_id == deme.id):
+				candidates.append(ncell)
 
-	for did in state.demes.keys():
-		if not state.demes.has(did):
-			continue
-		var deme: EvoTypes.Deme = state.demes[did]
-		var dry_ids: Array[String] = []
-		var submerged_ids: Array[String] = []
-		for hid in deme.urban_hex_ids:
-			var ucell: EvoTypes.HexCell = state.cells[hid]
-			if ucell.biome in ["ocean", "high_mountain"] or ucell.altitude > 0.85:
-				submerged_ids.append(hid)
-			else:
-				dry_ids.append(hid)
-		if submerged_ids.is_empty():
-			continue
+	candidates.sort_custom(func(a: EvoTypes.HexCell, b: EvoTypes.HexCell) -> bool:
+		var a_wild := a.owner_deme_id == "" and a.ruin_turns == 0
+		var b_wild := b.owner_deme_id == "" and b.ruin_turns == 0
+		if a_wild != b_wild:
+			return a_wild
+		return a.current_resources > b.current_resources
+	)
 
-		if not dry_ids.is_empty():
-			deme.urban_hex_ids = dry_ids
-			deme.hex_id = dry_ids[0]
-			for hid in dry_ids:
-				(state.cells[hid] as EvoTypes.HexCell).deme_ids = [deme.id]
-			EvoRelations.remember(deme, state, "Rising waters flooded district %s." % ", ".join(submerged_ids))
-			continue
-
-		var seen_cand: Dictionary = {}
-		var candidates: Array[EvoTypes.HexCell] = []
-		for shid in submerged_ids:
-			var scell: EvoTypes.HexCell = state.cells[shid]
-			for nid in HexMath.get_neighbor_ids(scell.q, scell.r, state.cells):
-				if seen_cand.has(nid):
-					continue
-				seen_cand[nid] = true
-				var ncell: EvoTypes.HexCell = state.cells[nid]
-				if ncell.biome not in ["ocean", "high_mountain"] and ncell.altitude <= 0.85 and ncell.deme_ids.is_empty() and (ncell.owner_deme_id == "" or ncell.owner_deme_id == deme.id):
-					candidates.append(ncell)
-
-		candidates.sort_custom(func(a: EvoTypes.HexCell, b: EvoTypes.HexCell) -> bool:
-			var a_wild := a.owner_deme_id == "" and a.ruin_turns == 0
-			var b_wild := b.owner_deme_id == "" and b.ruin_turns == 0
-			if a_wild != b_wild:
-				return a_wild
-			return a.current_resources > b.current_resources
+	var origin_hex := submerged_ids[0]
+	if not candidates.is_empty():
+		var best_cell := candidates[0]
+		best_cell.clear_land_use()
+		best_cell.deme_ids = [deme.id]
+		deme.hex_id = best_cell.id
+		deme.urban_hex_ids = [best_cell.id]
+		deme.defense_tier = 0
+		deme.under_siege_turns = 0
+		deme.besieged_by_id = ""
+		deme.energy_reserves = snappedf(deme.energy_reserves * 0.80, 0.01)
+		var mem := (
+			"Flooding forced your people from %s to %s." % [origin_hex, best_cell.id]
+			if is_flood
+			else "Tectonic uplift forced your people from %s to %s." % [origin_hex, best_cell.id]
 		)
+		EvoRelations.remember(deme, state, mem)
+		EvoBiophysHelpers.push_flow_hexes(state, origin_hex, best_cell.id, "migration", 0.65, deme.id, deme.id)
+		EvoTypes.push_event(state, "refugee_flight", origin_hex, best_cell.id, deme.id, "", float(deme.population), 0)
+		return
 
-		var origin_hex := submerged_ids[0]
-		if not candidates.is_empty():
-			var best_cell := candidates[0]
-			best_cell.owner_deme_id = ""
-			best_cell.land_use = "wild"
-			best_cell.has_ruins = false
-			best_cell.ruin_turns = 0
-			best_cell.deme_ids = [deme.id]
-			deme.hex_id = best_cell.id
-			deme.urban_hex_ids = [best_cell.id]
-			deme.energy_reserves = snappedf(deme.energy_reserves * 0.80, 0.01)
-			EvoRelations.remember(deme, state, "Flooding forced your people from %s to %s." % [origin_hex, best_cell.id])
+	EvoRuralHinterland._release_all_deme_rural_hexes(state, deme.id)
+	EvoTypes.push_event(state, "extinction", origin_hex, origin_hex, deme.id, "", 0.0, deme.population)
+	state.demes.erase(deme.id)
+	EvoRelationsStore.erase_deme_relations(state, deme.id)
+	EvoBiophysHelpers.clear_sieges_by(state, deme.id)
+	state.record_extinction(deme.id, deme.lineage_id)
+	if not state.recent_extinction_hexes.has(origin_hex):
+		state.recent_extinction_hexes.append(origin_hex)
 
-			var flow := EvoTypes.HexEdgeFlow.new()
-			flow.from_hex_id = origin_hex
-			flow.to_hex_id = best_cell.id
-			flow.flow_type = "migration"
-			flow.intensity = 0.65
-			flow.from_deme_id = deme.id
-			flow.to_deme_id = deme.id
-			state.active_flows.append(flow)
-			EvoTypes.push_event(state, "refugee_flight", origin_hex, best_cell.id, deme.id, "", float(deme.population), 0)
-		else:
-			EvoRuralHinterland._release_all_deme_rural_hexes(state, deme.id)
-			EvoTypes.push_event(state, "extinction", origin_hex, origin_hex, deme.id, "", 0.0, deme.population)
-			state.demes.erase(did)
-			EvoTypes.erase_deme_relations(state, did)
-			if not state.recent_extinction_hexes.has(origin_hex):
-				state.recent_extinction_hexes.append(origin_hex)
+	var entry := EvoTypes.ChronicleEntry.new()
+	entry.id = "chronicle-submerge-%d-%s" % [state.generation, deme.id]
+	entry.generation = state.generation
+	entry.event_type = "extinction"
+	if is_flood:
+		entry.title = ("%s Submerged" if is_en else "%s Sumergido") % deme.name
+		entry.causal_explanation = (
+			"%s went extinct when cell (%s) submerged into ocean with no accessible terrestrial refuge." % [deme.name, origin_hex]
+			if is_en
+			else "%s se extinguió cuando la celda (%s) quedó sumergida en el océano sin refugio terrestre accesible." % [deme.name, origin_hex]
+		)
+	else:
+		entry.title = ("%s Lost to Uplift" if is_en else "%s Aislado por Orogénesis") % deme.name
+		entry.causal_explanation = (
+			"%s went extinct when cell (%s) rose into impassable mountain peaks with no accessible refuge." % [deme.name, origin_hex]
+			if is_en
+			else "%s se extinguió cuando la celda (%s) se elevó en cumbres inaccesibles sin refugio cercano." % [deme.name, origin_hex]
+		)
+	entry.hex_id = origin_hex
+	entry.deme_id = deme.id
+	entry.lineage_id = deme.lineage_id
+	state.chronicle.append(entry)
+	EvoBiophysHelpers.mark_lineage_if_extinct(state, deme.lineage_id)
 
-			var entry := EvoTypes.ChronicleEntry.new()
-			entry.id = "chronicle-submerge-%d-%s" % [state.generation, deme.id]
-			entry.generation = state.generation
-			entry.event_type = "extinction"
-			entry.title = ("%s Submerged" if is_en else "%s Sumergido") % deme.name
-			entry.causal_explanation = (
-				"%s went extinct when cell (%s) submerged into ocean with no accessible terrestrial refuge." % [deme.name, origin_hex]
-				if is_en
-				else "%s se extinguió cuando la celda (%s) quedó sumergida en el océano sin refugio terrestre accesible." % [deme.name, origin_hex]
-			)
-			entry.hex_id = origin_hex
-			entry.deme_id = deme.id
-			entry.lineage_id = deme.lineage_id
-			state.chronicle.append(entry)
-			EvoSettlementPhase.mark_lineage_if_extinct(state, deme.lineage_id)
 
-	EvoSettlementPhase.revalidate_walled_unions(state)
-	EvoRuralHinterland.enforce_rural_hinterland_quotas(state)
-
+static func _prune_invalid_flows_and_connections(state: EvoTypes.WorldState) -> void:
 	var valid_flows: Array[EvoTypes.HexEdgeFlow] = []
 	for fl in state.active_flows:
 		if fl.from_deme_id != "" and not state.demes.has(fl.from_deme_id):
@@ -353,3 +365,58 @@ static func resolve_submerged_demes(state: EvoTypes.WorldState, lang: String = "
 			continue
 		valid_conns.append(conn)
 	state.disused_connections = valid_conns
+
+
+static func resolve_submerged_demes(
+	state: EvoTypes.WorldState,
+	lang: String = "es",
+	force_revalidate: bool = true
+) -> void:
+	var terrain_disrupted := force_revalidate
+	for cid in state.cells.keys():
+		var cell: EvoTypes.HexCell = state.cells[cid]
+		if not EvoSpatial.is_passable(cell):
+			if cell.owner_deme_id != "" or cell.land_use != "wild" or cell.has_ruins or not cell.deme_ids.is_empty():
+				terrain_disrupted = true
+			cell.clear_land_use()
+			cell.deme_ids.clear()
+
+	for did in state.demes.keys():
+		if not state.demes.has(did):
+			continue
+		var deme: EvoTypes.Deme = state.demes[did]
+		var dry_ids: Array[String] = []
+		var submerged_ids: Array[String] = []
+		for hid in deme.urban_hex_ids:
+			var ucell: EvoTypes.HexCell = state.cells[hid]
+			if not EvoSpatial.is_passable(ucell):
+				submerged_ids.append(hid)
+			else:
+				dry_ids.append(hid)
+		if submerged_ids.is_empty():
+			continue
+
+		terrain_disrupted = true
+		var origin_cell: EvoTypes.HexCell = state.cells[submerged_ids[0]]
+		var is_flood := origin_cell.biome == "ocean"
+
+		if not dry_ids.is_empty():
+			deme.urban_hex_ids = dry_ids
+			deme.hex_id = dry_ids[0]
+			for hid in dry_ids:
+				(state.cells[hid] as EvoTypes.HexCell).deme_ids = [deme.id]
+			var msg := (
+				"Rising waters flooded district %s." % ", ".join(submerged_ids)
+				if is_flood
+				else "Tectonic uplift made district %s uninhabitable." % ", ".join(submerged_ids)
+			)
+			EvoRelations.remember(deme, state, msg)
+			continue
+
+		_evacuate_or_extinguish_deme(state, deme, submerged_ids, is_flood, lang)
+
+	if terrain_disrupted:
+		EvoUnionMerge.revalidate_walled_unions(state)
+		EvoRuralHinterland.enforce_rural_hinterland_quotas(state)
+
+	_prune_invalid_flows_and_connections(state)
