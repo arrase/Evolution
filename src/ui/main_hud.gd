@@ -46,8 +46,8 @@ var top_bar: EvoHudTopBar
 var stats_strip: EvoHudStatsStrip
 var hotbar_dock: EvoHudHotbarDock
 var settings_modals: EvoHudSettingsModals
-var inspector_panel = null # EvoHudInspectorPanel (PanelContainer)
-var banners_toasts = null # EvoHudBannersToasts (Control)
+var inspector_panel: EvoHudInspectorPanel
+var banners_toasts: EvoHudBannersToasts
 
 # Public references preserved for external & test access
 var strategy_a_swatch: ColorRect
@@ -62,7 +62,7 @@ var deme_strategy_label: Label
 var notebook_modal: EvoNotebookModal
 var tree_modal: EvoTreeModal
 var lab_modal: EvoLabModal
-var diplomacy_modal = null # EvoDiplomacyModal (Control)
+var diplomacy_modal: EvoDiplomacyModal
 
 
 func _ready() -> void:
@@ -163,7 +163,7 @@ func refresh(world_state: EvoTypes.WorldState = null, is_playing_override: Varia
 		tree_modal.refresh(_world_state)
 	if lab_modal.visible:
 		lab_modal.refresh(_world_state, _selected_deme_id)
-	if diplomacy_modal != null and diplomacy_modal.visible:
+	if diplomacy_modal.visible:
 		diplomacy_modal.refresh(_world_state, _lang)
 
 
@@ -200,8 +200,7 @@ func set_language(lang: String) -> void:
 	notebook_modal.set_language(_lang)
 	tree_modal.set_language(_lang)
 	lab_modal.set_language(_lang)
-	if diplomacy_modal != null:
-		diplomacy_modal.set_language(_lang)
+	diplomacy_modal.set_language(_lang)
 	if _world_state != null:
 		refresh(_world_state)
 
@@ -280,8 +279,6 @@ func open_lab_modal() -> void:
 
 
 func open_diplomacy_modal() -> void:
-	if diplomacy_modal == null:
-		return
 	_prepare_modal_open()
 	diplomacy_modal.open_modal(_world_state, _lang)
 
@@ -294,7 +291,7 @@ func has_blocking_modal() -> bool:
 		or notebook_modal.visible
 		or tree_modal.visible
 		or lab_modal.visible
-		or (diplomacy_modal != null and diplomacy_modal.visible)
+		or diplomacy_modal.visible
 	)
 
 
@@ -302,7 +299,7 @@ func close_top_modal() -> bool:
 	if settings_modals.is_ollama_modal_visible():
 		settings_modals.dismiss_ollama_modal()
 		return true
-	if diplomacy_modal != null and diplomacy_modal.visible:
+	if diplomacy_modal.visible:
 		diplomacy_modal.close_modal()
 		return true
 	if notebook_modal.visible:
@@ -419,8 +416,8 @@ func _build_ui() -> void:
 	settings_modals.startup_blocked_changed.connect(_on_startup_blocked_changed)
 	settings_modals.quit_requested.connect(func() -> void: quit_requested.emit())
 
-	# 4. Collapsible Right Inspector Panel (EvoHudInspectorPanel contract)
-	inspector_panel = (load("res://src/ui/hud/hud_inspector_panel.gd") as Script).new()
+	# 4. Collapsible Right Inspector Panel
+	inspector_panel = EvoHudInspectorPanel.new()
 	add_child(inspector_panel)
 	inspector_panel.setup(_lang)
 	inspector_panel.deme_selected.connect(_on_inspector_deme_selected)
@@ -433,8 +430,8 @@ func _build_ui() -> void:
 	deme_selector_option = inspector_panel.get_deme_selector()
 	deme_strategy_label = inspector_panel.get_strategy_label()
 
-	# 5. Live Chronicle Feed, Milestone Banner & Toasts (EvoHudBannersToasts contract)
-	banners_toasts = (load("res://src/ui/hud/hud_banners_toasts.gd") as Script).new()
+	# 5. Live Chronicle Feed, Milestone Banner & Toasts
+	banners_toasts = EvoHudBannersToasts.new()
 	add_child(banners_toasts)
 	banners_toasts.setup(_lang)
 	banners_toasts.entry_hovered.connect(_on_chronicle_entry_hovered)
@@ -468,13 +465,12 @@ func _build_modals() -> void:
 	lab_modal.inject_trait_requested.connect(_on_lab_inject_trait)
 	add_child(lab_modal)
 
-	if ResourceLoader.exists("res://src/ui/diplomacy_modal.gd"):
-		diplomacy_modal = (load("res://src/ui/diplomacy_modal.gd") as Script).new()
-		diplomacy_modal.visible = false
-		diplomacy_modal.z_index = 40
-		diplomacy_modal.focus_pair_requested.connect(_on_chronicle_entry_clicked)
-		diplomacy_modal.select_deme_requested.connect(_on_inspector_deme_selected)
-		add_child(diplomacy_modal)
+	diplomacy_modal = EvoDiplomacyModal.new()
+	diplomacy_modal.visible = false
+	diplomacy_modal.z_index = 40
+	diplomacy_modal.focus_pair_requested.connect(_on_chronicle_entry_clicked)
+	diplomacy_modal.select_deme_requested.connect(_on_inspector_deme_selected)
+	add_child(diplomacy_modal)
 
 
 func _close_other_popovers(except_id: String = "") -> void:
@@ -497,7 +493,7 @@ func _prepare_modal_open() -> void:
 		tree_modal.close_modal()
 	if lab_modal.visible:
 		lab_modal.close_modal()
-	if diplomacy_modal != null and diplomacy_modal.visible:
+	if diplomacy_modal.visible:
 		diplomacy_modal.close_modal()
 
 

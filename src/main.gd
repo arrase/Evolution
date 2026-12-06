@@ -133,7 +133,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 	if ke.keycode == KEY_ESCAPE:
 		hud.close_top_modal()
-		get_viewport().set_input_as_handled()
+		if get_viewport() != null:
+			get_viewport().set_input_as_handled()
 		return
 
 	if hud.has_blocking_modal():
@@ -142,10 +143,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if ke.keycode == KEY_SPACE:
 		_on_play_pause_toggled(not is_playing)
 		hud.set_playing_state(is_playing)
-		get_viewport().set_input_as_handled()
-	elif ke.keycode == KEY_D and not ke.ctrl_pressed and not ke.alt_pressed and not ke.meta_pressed and not ke.shift_pressed:
+		if get_viewport() != null:
+			get_viewport().set_input_as_handled()
+	elif ke.keycode == KEY_G and not ke.ctrl_pressed and not ke.alt_pressed and not ke.meta_pressed and not ke.shift_pressed:
 		hud.open_diplomacy_modal()
-		get_viewport().set_input_as_handled()
+		if get_viewport() != null:
+			get_viewport().set_input_as_handled()
 
 
 func _connect_signals() -> void:
@@ -182,11 +185,8 @@ func _connect_signals() -> void:
 	hud.catalog_item_saved.connect(_on_catalog_item_saved)
 	hud.quit_requested.connect(_on_quit_requested)
 
-	if hud.lab_modal != null:
-		if hud.lab_modal.has_signal("strategy_saved"):
-			hud.lab_modal.connect("strategy_saved", _on_strategy_saved)
-		if hud.lab_modal.has_signal("strategy_assigned"):
-			hud.lab_modal.connect("strategy_assigned", _on_strategy_assigned)
+	hud.lab_modal.strategy_saved.connect(_on_strategy_saved)
+	hud.lab_modal.strategy_assigned.connect(_on_strategy_assigned)
 
 
 func load_preset(preset_id: String, strategy_a_id: String = "", strategy_b_id: String = "") -> void:

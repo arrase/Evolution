@@ -53,43 +53,6 @@ const FONT_SIZE_MD := 13
 const FONT_SIZE_LG := 15
 const FONT_SIZE_XL := 18
 
-# Legacy Compatibility Aliases (for Wave 1 untouched HUD/modal files)
-const COLOR_WOOD_BG := Color("#131B26")
-const COLOR_WOOD_DARK := Color("#D4A959")
-const COLOR_WOOD_LIGHT := Color("#1B2636")
-const COLOR_WOOD_PLANK := Color("#0C1118")
-const COLOR_GOLD_BEVEL := ACCENT_BRASS
-const COLOR_GOLD_BRIGHT := ACCENT_GOLD_BRIGHT
-
-const COLOR_PARCHMENT := Color("#131B26")
-const COLOR_PARCHMENT_ALT := Color("#1B2636")
-const COLOR_PARCHMENT_DARK := Color("#0B1017")
-const COLOR_PARCHMENT_BORDER := Color("#2F4057")
-
-const COLOR_SLOT_BG := Color("#172130")
-const COLOR_SLOT_HOVER := Color("#223044")
-const COLOR_SLOT_ACTIVE := Color("#2B2416")
-const COLOR_SLOT_BORDER := Color("#374861")
-
-const COLOR_BTN_NORMAL := Color("#1B2636")
-const COLOR_BTN_HOVER := Color("#243347")
-const COLOR_BTN_PRESSED := Color("#111923")
-const COLOR_BTN_ACTIVE_BG := Color("#2B2416")
-const COLOR_BTN_ACTIVE_BORDER := ACCENT_BRASS
-
-const COLOR_INK := TEXT_PRIMARY
-const COLOR_SEPIA := TEXT_SECONDARY
-const COLOR_MUTED := TEXT_MUTED
-const COLOR_CREAM_TEXT := TEXT_PRIMARY
-const COLOR_GOLD_TEXT := ACCENT_GOLD_BRIGHT
-
-const COLOR_GREEN_OK := STATUS_OK
-const COLOR_AMBER_WARN := STATUS_WARN
-const COLOR_GOLD_WARN := STATUS_WARN
-const COLOR_RED_DANGER := STATUS_DANGER
-const COLOR_BLUE_INFO := STATUS_INFO
-const COLOR_PURPLE_CULTURE := STATUS_CULTURE
-
 # Single Source of Truth — Semantic Interaction Palette (shared by UI & 3D World)
 const INTERACTION_COLORS: Dictionary = {
 	# Conflict
@@ -669,18 +632,6 @@ static func style_tooltip_panel() -> StyleBoxFlat:
 # Clean Control Styling Helpers
 # ==============================================================================
 
-static func style_panel(ctrl: Control, tier: String = "glass") -> void:
-	match tier:
-		"card":
-			ctrl.add_theme_stylebox_override("panel", make_card_panel())
-		"elevated":
-			ctrl.add_theme_stylebox_override("panel", make_elevated_panel())
-		"modal":
-			ctrl.add_theme_stylebox_override("panel", make_modal_panel())
-		_:
-			ctrl.add_theme_stylebox_override("panel", make_glass_panel())
-
-
 static func style_button(btn: Button, variant: String = "secondary") -> void:
 	if btn.has_meta("_evo_btn_variant") and str(btn.get_meta("_evo_btn_variant")) == variant:
 		return
@@ -852,10 +803,6 @@ static func get_interaction_tag(event_type: String) -> String:
 	return "EVT"
 
 
-static func get_event_type_color(event_type: String) -> Color:
-	return get_interaction_color(event_type)
-
-
 # ==============================================================================
 # Domain Text & Label Formatters
 # ==============================================================================
@@ -1012,27 +959,6 @@ static func get_biome_color(biome: String) -> Color:
 	return TEXT_SECONDARY
 
 
-static func get_archetype_label(archetype: String, lang: String = "es") -> String:
-	match archetype:
-		"forage":
-			return tr_text(lang, "Recolección (forage)", "Foraging (forage)")
-		"overexploit":
-			return tr_text(lang, "Sobreexplotación (overexploit)", "Overexploitation (overexploit)")
-		"migrate":
-			return tr_text(lang, "Migración (migrate)", "Migration (migrate)")
-		"cooperate":
-			return tr_text(lang, "Cooperación (cooperate)", "Cooperation (cooperate)")
-		"exchange":
-			return tr_text(lang, "Intercambio / Simbiosis (exchange)", "Exchange / Symbiosis (exchange)")
-		"dispute":
-			return tr_text(lang, "Disputa Territorial (dispute)", "Territorial Dispute (dispute)")
-		"innovate":
-			return tr_text(lang, "Exploración / Innovación (innovate)", "Exploration / Innovation (innovate)")
-		"custom":
-			return tr_text(lang, "Personalizado (custom)", "Custom (custom)")
-	return archetype
-
-
 static func get_vital_status_label(status: String, lang: String = "es") -> String:
 	match status:
 		"thriving":
@@ -1044,32 +970,6 @@ static func get_vital_status_label(status: String, lang: String = "es") -> Strin
 		"starving":
 			return tr_text(lang, "Hambruna", "Starving")
 	return status
-
-
-static func get_vital_status_heart(status: String) -> String:
-	match status:
-		"thriving":
-			return "●"
-		"stable":
-			return "●"
-		"struggling", "declining":
-			return "▲"
-		"starving":
-			return "◆"
-	return "●"
-
-
-static func get_vital_status_color(status: String) -> Color:
-	match status:
-		"thriving":
-			return STATUS_OK
-		"stable":
-			return STATUS_INFO
-		"struggling", "declining":
-			return STATUS_WARN
-		"starving":
-			return STATUS_DANGER
-	return TEXT_SECONDARY
 
 
 static func get_village_tier_label(
@@ -1131,61 +1031,6 @@ static func make_button_style(
 	var box := _make_flat_box(bg, border, border_width, RADIUS_SM, padding_h, padding_v)
 	_stylebox_cache[key] = box
 	return box
-
-
-static func make_wood_frame_box(padding: int = 8) -> StyleBoxFlat:
-	return make_glass_panel(padding, padding, RADIUS_LG)
-
-
-static func make_wood_header_box(padding_h: int = 10, padding_v: int = 6) -> StyleBoxFlat:
-	return make_elevated_panel(padding_h, padding_v, RADIUS_MD)
-
-
-static func make_hotbar_frame_box(padding_h: int = 8, padding_v: int = 5) -> StyleBoxFlat:
-	return make_glass_panel(padding_h, padding_v, RADIUS_LG)
-
-
-static func make_parchment_panel(padding: int = 8, alt: bool = false) -> StyleBoxFlat:
-	return make_elevated_panel(padding, padding, RADIUS_MD) if alt else make_card_panel(padding, padding, RADIUS_MD)
-
-
-static func make_parchment_card(
-	bg: Color = BG_SURFACE_CARD,
-	border: Color = BORDER_SUBTLE,
-	padding: int = 8
-) -> StyleBoxFlat:
-	var resolved_bg := BG_SURFACE_CARD if bg.get_luminance() > 0.60 else bg
-	var key := "pcard:%s:%s:%d" % [resolved_bg.to_html(), border.to_html(), padding]
-	if _stylebox_cache.has(key):
-		return _stylebox_cache[key]
-	var box := _make_flat_box(resolved_bg, border, 1, RADIUS_MD, padding, padding)
-	_stylebox_cache[key] = box
-	return box
-
-
-static func make_badge_style(bg_color: Color, border_color: Color = Color.TRANSPARENT) -> StyleBoxFlat:
-	if border_color == Color.TRANSPARENT:
-		return make_pill_style(bg_color, 0.70, 7, 2)
-	var key := "badge:%s:%s" % [bg_color.to_html(), border_color.to_html()]
-	if _stylebox_cache.has(key):
-		return _stylebox_cache[key]
-	var box := _make_flat_box(bg_color, border_color, 1, RADIUS_SM, 7, 2)
-	_stylebox_cache[key] = box
-	return box
-
-
-static func apply_button_active(btn: Button, is_active: bool) -> void:
-	if btn.has_meta("_evo_active") and bool(btn.get_meta("_evo_active")) == is_active:
-		return
-	btn.set_meta("_evo_active", is_active)
-	style_button(btn, "active" if is_active else "secondary")
-
-
-static func apply_hotbar_slot_style(btn: Button, is_active: bool) -> void:
-	if btn.has_meta("_evo_hotbar_active") and bool(btn.get_meta("_evo_hotbar_active")) == is_active:
-		return
-	btn.set_meta("_evo_hotbar_active", is_active)
-	style_button(btn, "active" if is_active else "secondary")
 
 
 static func get_pixel_icon(icon_key: String) -> ImageTexture:

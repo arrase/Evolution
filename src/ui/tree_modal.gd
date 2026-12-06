@@ -62,9 +62,9 @@ class TreeCanvas extends Control:
 		mouse_filter = Control.MOUSE_FILTER_STOP
 
 	func _notification(what: int) -> void:
-		if what == NOTIFICATION_RESIZED and _pending_fit and size.x > 40.0 and size.y > 40.0:
+		if what == NOTIFICATION_RESIZED and _pending_fit and size.x >= 200.0 and size.y >= 150.0:
 			_pending_fit = false
-			fit_to_view()
+			call_deferred("fit_to_view")
 
 	func rebuild_layout(state: EvoTypes.WorldState, p_lang: String, p_selected_id: String) -> void:
 		world_state = state
@@ -126,9 +126,10 @@ class TreeCanvas extends Control:
 			zoom_changed.emit(zoom)
 			queue_redraw()
 			return
-		if size.x <= 40.0 or size.y <= 40.0:
+		if size.x < 200.0 or size.y < 150.0:
 			_pending_fit = true
 			return
+		_pending_fit = false
 		var bounds := _content_bounds()
 		var padded_w := bounds.size.x + PAD_X * 2.0
 		var padded_h := bounds.size.y + PAD_Y * 2.0
@@ -656,6 +657,15 @@ func open_modal(world_state: EvoTypes.WorldState, lang: String = "es", initial_l
 	_fit_shell_to_viewport()
 	_update_labels()
 	_refresh_view()
+	_canvas._pending_fit = true
+	if _canvas.size.x >= 200.0 and _canvas.size.y >= 150.0:
+		_canvas.fit_to_view()
+	call_deferred("_fit_after_layout")
+
+
+func _fit_after_layout() -> void:
+	if not visible or _canvas == null:
+		return
 	_canvas.fit_to_view()
 
 

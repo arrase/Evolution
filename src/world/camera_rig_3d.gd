@@ -105,17 +105,7 @@ func _is_text_input_or_modal_active() -> bool:
 			return true
 	var p := get_parent()
 	if p != null and "hud" in p and p.hud != null:
-		var hud: Control = p.hud
-		if hud.has_method("has_blocking_modal"):
-			return bool(hud.call("has_blocking_modal"))
-		if (
-			(hud.lab_modal != null and hud.lab_modal.visible)
-			or (hud.notebook_modal != null and hud.notebook_modal.visible)
-			or (hud.tree_modal != null and hud.tree_modal.visible)
-			or (hud._settings_popup != null and hud._settings_popup.visible)
-			or (hud._missing_models_modal != null and hud._missing_models_modal.visible)
-		):
-			return true
+		return (p.hud as EvoMainHud).has_blocking_modal()
 	return false
 
 

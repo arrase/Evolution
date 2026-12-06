@@ -509,23 +509,23 @@ static func _resolve_slot_meta(
 	return {
 		"color": col,
 		"full_name": full_name,
-		"short_name": _short_strategy_name(sid, full_name, compact)
+		"short_name": _short_strategy_name(sid, full_name, compact, lang)
 	}
 
 
-static func _short_strategy_name(strategy_id: String, full_name: String, compact: bool) -> String:
+static func _short_strategy_name(strategy_id: String, full_name: String, compact: bool, lang: String = "es") -> String:
 	if compact:
 		match strategy_id:
 			"strat-cooperation":
-				return "Coop"
+				return EvoUiStyle.tr_text(lang, "Alian", "Coop")
 			"strat-expansion":
-				return "Exp"
+				return EvoUiStyle.tr_text(lang, "Expan", "Exp")
 			"strat-trade":
-				return "Trade"
+				return EvoUiStyle.tr_text(lang, "Merc", "Trade")
 			"strat-war":
-				return "War"
+				return EvoUiStyle.tr_text(lang, "Horda", "War")
 			"strat-innovation":
-				return "Tech"
+				return EvoUiStyle.tr_text(lang, "Tecno", "Tech")
 		var w := full_name.split(" ")[0]
 		return w.substr(0, 5) if w.length() > 5 else w
 	var first_word := full_name.split(" ")[0]

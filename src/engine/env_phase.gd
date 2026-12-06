@@ -125,8 +125,6 @@ static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "
 	var prev_generation := state.generation
 	var next_generation := state.generation + 1
 	state.generation = next_generation
-	_advance_weather_cycle(state, lang)
-	var is_wet := state.season == "wet_warm"
 
 	var prev_exchange_conns: Array[Dictionary] = []
 	var conn_idx_by_pair: Dictionary = {}
@@ -164,6 +162,9 @@ static func run_environmental_phase(state: EvoTypes.WorldState, lang: String = "
 	state.active_flows.clear()
 	state.turn_events.clear()
 	state.recent_extinction_hexes.clear()
+
+	_advance_weather_cycle(state, lang)
+	var is_wet := state.season == "wet_warm"
 
 	if state.glacial_sea_level_cycle and next_generation % 8 == 0:
 		state.sea_level = 0.12 if ((next_generation / 8) % 2 == 0) else 0.25

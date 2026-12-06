@@ -41,7 +41,7 @@ void fragment() {
 	float dist_u = u * max(arc_length, 1.0);
 	float t = TIME * flow_speed;
 
-	float end_fade = smoothstep(0.0, 0.09, u) * smoothstep(1.0, 0.91, u);
+	float end_fade = smoothstep(0.0, 0.16, u) * smoothstep(1.0, 0.84, u);
 	float reveal_mask = 1.0;
 	float head_spark = 0.0;
 	if (progress_reveal < 0.995) {

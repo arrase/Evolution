@@ -670,7 +670,7 @@ func _update_static_texts() -> void:
 	(_modal_nav["tree"]["lbl"] as Label).text = EvoI18n.t(_lang, "tool.phylo_tree")
 	(_modal_nav["tree"]["btn"] as Button).tooltip_text = EvoI18n.t(_lang, "tool.phylo_tree")
 	(_modal_nav["diplomacy"]["lbl"] as Label).text = EvoI18n.t(_lang, "diplomacy.btn")
-	(_modal_nav["diplomacy"]["btn"] as Button).tooltip_text = EvoI18n.t(_lang, "diplomacy.title")
+	(_modal_nav["diplomacy"]["btn"] as Button).tooltip_text = "%s (G)" % EvoI18n.t(_lang, "diplomacy.title")
 	(_modal_nav["forge"]["lbl"] as Label).text = EvoUiStyle.tr_text(_lang, "Forja", "Forge")
 	(_modal_nav["forge"]["btn"] as Button).tooltip_text = EvoI18n.t(_lang, "tool.catalog_lab")
 	matchup_reset_button.text = EvoUiStyle.tr_text(_lang, "Reiniciar Duelo (Gen 0)", "Reset Duel (Gen 0)")

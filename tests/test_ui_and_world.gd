@@ -340,15 +340,14 @@ static func _test_wave1_engine_telemetry_and_i18n(r) -> void:
 			break
 	r._assert(saw_epi_flow, "Epidemic contagion emits an 'epidemic' HexEdgeFlow")
 
-	# weather_phase metadata when weather transitions
+	# weather_phase metadata when weather transitions via full run_environmental_phase
 	st_misc.weather_turns_left = 1
 	st_misc.next_weather_phase = "drought"
-	st_misc.turn_events.clear()
-	EvoEnvPhase._advance_weather_cycle(st_misc, "en")
+	EvoEnvPhase.run_environmental_phase(st_misc, "en")
 	var has_weather_meta := st_misc.turn_events.any(func(ev: Dictionary) -> bool:
 		return str(ev["type"]) == "weather" and str(ev.get("weather_phase", "")) == "drought"
 	)
-	r._assert(has_weather_meta, "Weather transition emits 'weather' event with weather_phase metadata")
+	r._assert(has_weather_meta, "EvoEnvPhase.run_environmental_phase preserves emitted 'weather' event with weather_phase metadata in turn_events")
 
 	# refugee_flight & city_split
 	st_misc.unlimited_pressure_mode = true
@@ -634,6 +633,32 @@ static func _test_3d_world_pipeline(r) -> void:
 	inter.clear_spotlight_event()
 	inter.replay_single_event({"type": "walled_union", "from_hex": "-1,0", "to_hex": "1,0", "actor_name": i_a.name, "target_name": i_b.name})
 	r._assert(not inter._temp_spotlight_entry.is_empty(), "replay_single_event spawns immediate temporary spotlight arc")
+
+	# Regression: vassal spotlight + clear_spotlight_event() + _process(0.1) leaks 0 crown tethers & runs cleanly
+	var crowns_before := inter._crown_tethers.size()
+	for _vc in range(3):
+		inter.set_spotlight_event("-1,0", "1,0", "vassal")
+		inter._process(0.1)
+		inter.clear_spotlight_event()
+		inter._process(0.1)
+	inter.replay_single_event({"type": "vassal", "from_hex": "-1,0", "to_hex": "1,0", "from_deme": i_a.id, "to_deme": i_b.id})
+	inter._process(0.1)
+	inter.clear_spotlight_event()
+	inter._process(0.1)
+	r._assert(inter._crown_tethers.size() == crowns_before, "Vassal spotlight + clear_spotlight_event + _process(0.1) leaves zero leaked _crown_tethers")
+
+	# Regression: bidirectional mutual trade pair deduplicates to 1 golden corridor (2 opposing carts, not 4)
+	st_int.turn_events = [
+		{"type": "trade", "from_hex": "-1,0", "to_hex": "1,0", "from_deme": i_a.id, "to_deme": i_b.id, "actor_name": i_a.name, "target_name": i_b.name, "magnitude": 20.0, "casualties": 0, "mutual": true},
+		{"type": "trade", "from_hex": "1,0", "to_hex": "-1,0", "from_deme": i_b.id, "to_deme": i_a.id, "actor_name": i_b.name, "target_name": i_a.name, "magnitude": 20.0, "casualties": 0, "mutual": true}
+	]
+	st_int.last_turn_events = st_int.turn_events.duplicate(true)
+	inter.rebuild(st_int, i_a.id, false)
+	var trade_arcs := inter._arc_entries.filter(func(e: Dictionary) -> bool: return str(e["event_type"]) == "trade" and not bool(e["is_intention"]))
+	r._assert(
+		trade_arcs.size() == 1 and (trade_arcs[0]["units"] as Array).size() == 2,
+		"Mutual trade A<->B deduplicates to 1 Layer-2 corridor with 2 opposing carts"
+	)
 	inter.free()
 
 	# 9. Real scenes/main.tscn boot: EvoCameraController, EvoWorldRenderer & EvoWorldLabelsOverlay
@@ -1037,6 +1062,66 @@ static func _test_obsidian_atlas_hud_and_modals(r) -> void:
 	hud.diplomacy_modal._emit_select_deme(d1.id, d1.hex_id)
 	r._assert(dip_select_hits[0] == 1 and not hud.diplomacy_modal.visible, "EvoDiplomacyModal select_deme_requested emits and closes modal")
 
+	# Regression: KEY_D must not block WASD by opening diplomacy; KEY_G opens diplomacy
+	var key_d := InputEventKey.new()
+	key_d.keycode = KEY_D
+	key_d.pressed = true
+	main._unhandled_key_input(key_d)
+	r._assert(not hud.diplomacy_modal.visible, "Bare KEY_D does not open Diplomacy modal (WASD camera panning preserved)")
+	var key_g := InputEventKey.new()
+	key_g.keycode = KEY_G
+	key_g.pressed = true
+	main._unhandled_key_input(key_g)
+	r._assert(hud.diplomacy_modal.visible, "KEY_G opens Diplomacy modal cleanly")
+	hud.diplomacy_modal.close_modal()
+
+	# Regression: Spanish localization of rel.proposal_kind, Faction Standings non-truncated headers, and compact strategy tags
+	hud.set_language("es")
+	hud.open_diplomacy_modal()
+	hud.diplomacy_modal.set_active_tab(0)
+	var dip_es_texts: Array[String] = []
+	_collect_label_texts(hud.diplomacy_modal._matrix_list_vbox, dip_es_texts)
+	var joined_dip_es := "\n".join(dip_es_texts)
+	r._assert(
+		"Unión" in joined_dip_es and not ("(union)" in joined_dip_es),
+		"EvoDiplomacyModal localizes rel.proposal_kind in Spanish ('Unión', not raw 'union')"
+	)
+	var prev_prop_kind := rel01.proposal_kind
+	rel01.proposal_kind = "tribute"
+	rel01.proposal_amount = 35.0
+	hud.diplomacy_modal.refresh(ws, "es")
+	var dip_trib_texts: Array[String] = []
+	_collect_label_texts(hud.diplomacy_modal._matrix_list_vbox, dip_trib_texts)
+	var joined_dip_trib := "\n".join(dip_trib_texts)
+	r._assert(
+		"Tributo" in joined_dip_trib and not ("(tribute)" in joined_dip_trib),
+		"EvoDiplomacyModal localizes tribute proposal_kind in Spanish ('Tributo', not raw 'tribute')"
+	)
+	rel01.proposal_kind = prev_prop_kind
+	hud.diplomacy_modal.set_active_tab(2)
+	var standings_hdr := (hud.diplomacy_modal._standings_vbox.get_child(0) as PanelContainer).get_child(0) as HBoxContainer
+	var any_hdr_clipped := false
+	for ch in standings_hdr.get_children():
+		var hl := ch as Label
+		var f: Font = hl.get_theme_font("font")
+		var fs: int = hl.get_theme_font_size("font_size")
+		if f.get_string_size(hl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > hl.custom_minimum_size.x + 0.5:
+			any_hdr_clipped = true
+			break
+	r._assert(not any_hdr_clipped, "Diplomacy Faction Standings headers fit cleanly without ellipsis truncation in Spanish")
+	hud.diplomacy_modal.close_modal()
+	r._assert(
+		EvoHudStatsStrip._short_strategy_name("strat-cooperation", "Alianza Cooperativa", true, "es") == "Alian"
+		and EvoHudStatsStrip._short_strategy_name("strat-expansion", "Expansión", true, "es") == "Expan"
+		and EvoHudStatsStrip._short_strategy_name("strat-trade", "Mercaderes", true, "es") == "Merc"
+		and EvoHudStatsStrip._short_strategy_name("strat-war", "Horda", true, "es") == "Horda"
+		and EvoHudStatsStrip._short_strategy_name("strat-innovation", "Tecnocracia", true, "es") == "Tecno"
+		and EvoHudStatsStrip._short_strategy_name("strat-cooperation", "Cooperative Alliance", true, "en") == "Coop"
+		and EvoHudStatsStrip._short_strategy_name("strat-trade", "Mercantile Guild", true, "en") == "Trade",
+		"EvoHudStatsStrip compact strategy tags localize cleanly in Spanish and English"
+	)
+	hud.set_language("en")
+
 	# 10. Upgraded EvoNotebookModal (5 filters, live search, settlement filter, pagination & spotlight jump)
 	var nb_clicks: Array[int] = [0]
 	hud.notebook_modal.entry_clicked.connect(func(_f, _t, _e, _rsn) -> void: nb_clicks[0] += 1)
@@ -1070,7 +1155,21 @@ static func _test_obsidian_atlas_hud_and_modals(r) -> void:
 	ws.lineage_tree[schism_lin.id] = schism_lin
 	var tree_jumps: Array[int] = [0]
 	hud.tree_modal.jump_to_hex_requested.connect(func(_h, _d) -> void: tree_jumps[0] += 1)
+	# Regression: transient tiny layout size must not prematurely lock zoom at 0.45; realistic settled size centers cleanly at >= 0.70
+	hud.tree_modal._ready()
+	hud.tree_modal._canvas.size = Vector2.ZERO
 	hud.open_tree_modal(d0.lineage_id)
+	r._assert(hud.tree_modal._canvas._pending_fit, "EvoTreeModal defers auto-fit when canvas size is not yet laid out")
+	hud.tree_modal._canvas.size = Vector2(60.0, 50.0)
+	r._assert(hud.tree_modal._canvas._pending_fit, "EvoTreeModal ignores transient tiny resize (< 200x150) instead of locking at 45% zoom")
+	hud.tree_modal._canvas.size = Vector2(700.0, 597.0)
+	hud.tree_modal._fit_after_layout()
+	var tree_center_scr: Vector2 = hud.tree_modal._canvas._content_bounds().get_center() * hud.tree_modal._canvas.zoom + hud.tree_modal._canvas.pan_offset
+	r._assert(
+		hud.tree_modal._canvas.zoom >= 0.70 and hud.tree_modal._canvas.zoom <= 1.25
+		and tree_center_scr.distance_to(hud.tree_modal._canvas.size * 0.5) < 1.0,
+		"EvoTreeModal.open_modal() frames lineage tree centered at reasonable zoom (%.2f)" % hud.tree_modal._canvas.zoom
+	)
 	hud.tree_modal.set_zoom(1.25)
 	r._assert(is_equal_approx(hud.tree_modal._canvas.zoom, 1.25), "EvoTreeModal zoom preset updates canvas zoom to 1.25")
 	hud.tree_modal.set_zoom(0.75)

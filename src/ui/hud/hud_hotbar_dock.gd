@@ -710,6 +710,7 @@ func _update_tools_visuals() -> void:
 
 func _rebuild_legend_content() -> void:
 	for child in _legend_vbox.get_children():
+		_legend_vbox.remove_child(child)
 		child.queue_free()
 
 	var hdr := EvoUiWidgets.make_section_header(_lens_legend_title(_lang, _active_lens))

@@ -63,7 +63,7 @@ func _fit_shell_to_viewport() -> void:
 	if vp.x <= 0.0 or vp.y <= 0.0:
 		vp = Vector2(1600.0, 960.0)
 	_shell.custom_minimum_size = Vector2(
-		clampf(vp.x - 48.0, 640.0, 1080.0),
+		clampf(vp.x - 48.0, 640.0, 1140.0),
 		clampf(vp.y - 48.0, 420.0, 680.0)
 	)
 
@@ -489,12 +489,13 @@ func _create_relation_card(item: Dictionary) -> Control:
 		pills_flow.add_child(p)
 	if rel.proposal_kind != "":
 		var proposer_name := da.name if rel.proposal_from == da.id else db.name
-		var prop_txt := "%s (%s)" % [EvoI18n.t(_lang, "badge.pending_offer"), rel.proposal_kind]
+		var kind_label := EvoHudInspectorFormatters.format_proposal_kind(rel.proposal_kind, _lang)
+		var prop_txt := "%s (%s)" % [EvoI18n.t(_lang, "badge.pending_offer"), kind_label]
 		if rel.proposal_kind == "tribute" and rel.proposal_amount > 0.0:
 			prop_txt = "%s (%.0f)" % [prop_txt, rel.proposal_amount]
 		var p := EvoUiWidgets.StatusPill.new()
 		p.set_status(prop_txt, EvoUiStyle.ACCENT_BRASS)
-		p.tooltip_text = "%s → %s" % [proposer_name, rel.proposal_kind]
+		p.tooltip_text = "%s → %s" % [proposer_name, kind_label]
 		pills_flow.add_child(p)
 	if cb_ab > 0 or cb_ba > 0:
 		var cb_max := maxi(cb_ab, cb_ba)
@@ -587,7 +588,7 @@ func _collect_turn_interactions() -> Array[Dictionary]:
 
 	for ev in source_events:
 		entries.append(ev)
-		var sig := "%s|%s|%s" % [str(ev.get("type", "")), str(ev.get("from_deme", "")), str(ev.get("to_deme", ""))]
+		var sig := "%s|%s|%s" % [str(ev["type"]), str(ev["from_deme"]), str(ev["to_deme"])]
 		seen_pairs[sig] = true
 
 	# Append persistent/active flows not already captured as a turn event (e.g. steady pact/exchange flows)
@@ -634,7 +635,7 @@ func _rebuild_interactions() -> void:
 		"ecology": []
 	}
 	for ev in all_events:
-		var cat := EvoUiStyle.get_interaction_category(str(ev.get("type", "")))
+		var cat := EvoUiStyle.get_interaction_category(str(ev["type"]))
 		if not grouped.has(cat):
 			cat = "ecology"
 		(grouped[cat] as Array).append(ev)
@@ -654,22 +655,22 @@ func _rebuild_interactions() -> void:
 
 
 func _create_interaction_card(ev: Dictionary) -> Control:
-	var ev_type := str(ev.get("type", ""))
+	var ev_type := str(ev["type"])
 	var ev_color := EvoUiStyle.get_interaction_color(ev_type)
-	var from_hex := str(ev.get("from_hex", ""))
-	var to_hex := str(ev.get("to_hex", from_hex))
-	var from_deme := str(ev.get("from_deme", ""))
-	var to_deme := str(ev.get("to_deme", ""))
-	var actor_name := str(ev.get("actor_name", ""))
+	var from_hex := str(ev["from_hex"])
+	var to_hex := str(ev["to_hex"])
+	var from_deme := str(ev["from_deme"])
+	var to_deme := str(ev["to_deme"])
+	var actor_name := str(ev["actor_name"])
 	if actor_name == "" and from_deme != "":
 		actor_name = _resolve_deme_name(from_deme)
-	var target_name := str(ev.get("target_name", ""))
+	var target_name := str(ev["target_name"])
 	if target_name == "" and to_deme != "":
 		target_name = _resolve_deme_name(to_deme)
-	var magnitude := float(ev.get("magnitude", 0.0))
-	var casualties := int(ev.get("casualties", 0))
-	var reason := str(ev.get("reason", ""))
-	var envoy := str(ev.get("envoy", ""))
+	var magnitude := float(ev["magnitude"])
+	var casualties := int(ev["casualties"])
+	var reason := str(ev["reason"]) if ev.has("reason") else ""
+	var envoy := str(ev["envoy"]) if ev.has("envoy") else ""
 
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(12, 8, EvoUiStyle.RADIUS_MD, ev_color))
@@ -851,21 +852,21 @@ func _rebuild_standings() -> void:
 	_standings_vbox.add_child(header_panel)
 
 	var h_row := HBoxContainer.new()
-	h_row.add_theme_constant_override("separation", 6)
+	h_row.add_theme_constant_override("separation", 5)
 	header_panel.add_child(h_row)
 
 	var col_defs: Array[Dictionary] = [
-		{"key": "diplomacy.col.faction", "w": 190.0, "align": HORIZONTAL_ALIGNMENT_LEFT, "expand": true},
-		{"key": "diplomacy.col.settlements", "w": 68.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.population", "w": 96.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.reserves", "w": 76.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.food", "w": 62.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.salubrity", "w": 68.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.rural", "w": 56.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.pacts", "w": 52.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.feuds", "w": 56.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.vassals", "w": 58.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
-		{"key": "diplomacy.col.ethos", "w": 116.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false}
+		{"key": "diplomacy.col.faction", "w": 160.0, "align": HORIZONTAL_ALIGNMENT_LEFT, "expand": true},
+		{"key": "diplomacy.col.settlements", "w": 108.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+		{"key": "diplomacy.col.population", "w": 94.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+		{"key": "diplomacy.col.reserves", "w": 74.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+		{"key": "diplomacy.col.food", "w": 70.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+		{"key": "diplomacy.col.salubrity", "w": 86.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+		{"key": "diplomacy.col.rural", "w": 70.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+		{"key": "diplomacy.col.pacts", "w": 58.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+		{"key": "diplomacy.col.feuds", "w": 74.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+		{"key": "diplomacy.col.vassals", "w": 74.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false},
+		{"key": "diplomacy.col.ethos", "w": 112.0, "align": HORIZONTAL_ALIGNMENT_RIGHT, "expand": false}
 	]
 	for cd in col_defs:
 		var hl := Label.new()
@@ -899,14 +900,14 @@ func _rebuild_standings() -> void:
 		_standings_vbox.add_child(row_card)
 
 		var r_box := HBoxContainer.new()
-		r_box.add_theme_constant_override("separation", 6)
+		r_box.add_theme_constant_override("separation", 5)
 		row_card.add_child(r_box)
 
 		# Col 1: Faction identity (clickable if living settlement exists)
 		var lead_deme: EvoTypes.Deme = slot_lead_deme[sl]
 		var f_btn := Button.new()
 		f_btn.text = "%s [%s] %s" % [str(meta["icon"]), sl, str(meta["name"])]
-		f_btn.custom_minimum_size = Vector2(190.0, 0.0)
+		f_btn.custom_minimum_size = Vector2(160.0, 0.0)
 		f_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		f_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		f_btn.clip_text = true
@@ -935,18 +936,18 @@ func _rebuild_standings() -> void:
 		var feuds_n := int(slot_feuds[sl])
 		var vassals_n := int(slot_vassals[sl])
 
-		r_box.add_child(_make_table_cell("%d" % villages, 68.0, EvoUiStyle.TEXT_PRIMARY))
-		r_box.add_child(_make_table_cell(pop_str, 96.0, pop_col))
-		r_box.add_child(_make_table_cell("%.0f" % float(sd["reserves"]), 76.0, EvoUiStyle.TEXT_PRIMARY))
-		r_box.add_child(_make_table_cell("%d%%" % food_pct, 62.0, food_col))
-		r_box.add_child(_make_table_cell("%d%%" % sal_pct, 68.0, sal_col))
-		r_box.add_child(_make_table_cell("%d" % int(sd["rural_hexes"]), 56.0, EvoUiStyle.TEXT_SECONDARY))
-		r_box.add_child(_make_table_cell("%d" % pacts_n, 52.0, EvoUiStyle.STATUS_OK if pacts_n > 0 else EvoUiStyle.TEXT_MUTED))
-		r_box.add_child(_make_table_cell("%d" % feuds_n, 56.0, EvoUiStyle.STATUS_DANGER if feuds_n > 0 else EvoUiStyle.TEXT_MUTED))
-		r_box.add_child(_make_table_cell("%d" % vassals_n, 58.0, EvoUiStyle.STATUS_CULTURE if vassals_n > 0 else EvoUiStyle.TEXT_MUTED))
+		r_box.add_child(_make_table_cell("%d" % villages, 108.0, EvoUiStyle.TEXT_PRIMARY))
+		r_box.add_child(_make_table_cell(pop_str, 94.0, pop_col))
+		r_box.add_child(_make_table_cell("%.0f" % float(sd["reserves"]), 74.0, EvoUiStyle.TEXT_PRIMARY))
+		r_box.add_child(_make_table_cell("%d%%" % food_pct, 70.0, food_col))
+		r_box.add_child(_make_table_cell("%d%%" % sal_pct, 86.0, sal_col))
+		r_box.add_child(_make_table_cell("%d" % int(sd["rural_hexes"]), 70.0, EvoUiStyle.TEXT_SECONDARY))
+		r_box.add_child(_make_table_cell("%d" % pacts_n, 58.0, EvoUiStyle.STATUS_OK if pacts_n > 0 else EvoUiStyle.TEXT_MUTED))
+		r_box.add_child(_make_table_cell("%d" % feuds_n, 74.0, EvoUiStyle.STATUS_DANGER if feuds_n > 0 else EvoUiStyle.TEXT_MUTED))
+		r_box.add_child(_make_table_cell("%d" % vassals_n, 74.0, EvoUiStyle.STATUS_CULTURE if vassals_n > 0 else EvoUiStyle.TEXT_MUTED))
 
 		var ethos_wrap := CenterContainer.new()
-		ethos_wrap.custom_minimum_size = Vector2(116.0, 0.0)
+		ethos_wrap.custom_minimum_size = Vector2(112.0, 0.0)
 		var ethos_pill := EvoUiWidgets.StatusPill.new()
 		ethos_pill.set_status(str(dom_ethos["label"]), dom_ethos["color"] as Color, "", true)
 		ethos_wrap.add_child(ethos_pill)

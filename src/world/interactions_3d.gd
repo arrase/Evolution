@@ -1048,16 +1048,27 @@ func _build_layer2_interactions(state: EvoTypes.WorldState) -> String:
 	var items: Array[Dictionary] = []
 	var covered: Dictionary = {}
 
+	var mutual_trade_pairs: Dictionary = {}
 	for ev: Dictionary in events_src:
 		if not ev.has("type"):
 			continue
 		var ev_type := str(ev["type"])
 		if ev_type == "weather":
 			continue
-		items.append(ev)
 		var fh := str(ev["from_hex"]) if ev.has("from_hex") else ""
 		var th := str(ev["to_hex"]) if ev.has("to_hex") else fh
-		covered["%s>%s:%s" % [fh, th, _canonical_flow_key(ev_type)]] = true
+		if ev_type in ["trade", "exchange"] and ev.has("mutual") and bool(ev["mutual"]):
+			var from_d := str(ev["from_deme"]) if ev.has("from_deme") else fh
+			var to_d := str(ev["to_deme"]) if ev.has("to_deme") else th
+			var mpair := EvoTypes.make_pair_key(from_d, to_d)
+			covered["%s>%s:%s" % [fh, th, _canonical_flow_key(ev_type)]] = true
+			covered["%s>%s:%s" % [th, fh, _canonical_flow_key(ev_type)]] = true
+			if mutual_trade_pairs.has(mpair):
+				continue
+			mutual_trade_pairs[mpair] = true
+		else:
+			covered["%s>%s:%s" % [fh, th, _canonical_flow_key(ev_type)]] = true
+		items.append(ev)
 
 	# Add active_flows not already covered by a turn_event
 	for fl: EvoTypes.HexEdgeFlow in state.active_flows:
@@ -1171,6 +1182,13 @@ func _create_arc_entry(
 
 	var p0 := EvoWorldCoords.hex_id_to_world(state, from_hex, 0.24)
 	var p1 := EvoWorldCoords.hex_id_to_world(state, to_hex, 0.24)
+	var arc_p0 := p0
+	var arc_p1 := p1
+	var edge_xz := Vector3(p1.x - p0.x, 0.0, p1.z - p0.z)
+	if edge_xz.length() > 0.65:
+		var edge_dir := edge_xz.normalized()
+		arc_p0 += edge_dir * 0.24
+		arc_p1 -= edge_dir * 0.24
 	var lat := EvoWorldCoords.lane_offset(from_hex, to_hex, lane_idx, 0.26)
 	if ev_type == "epidemic_spread" and lane_idx == 0:
 		lat += 0.22
@@ -1182,7 +1200,7 @@ func _create_arc_entry(
 	var arc_len := 0.0
 	for i in range(segs + 1):
 		var t := float(i) / float(segs)
-		arc_pts[i] = EvoWorldCoords.sample_cubic_arc(p0, p1, apex, t, lat)
+		arc_pts[i] = EvoWorldCoords.sample_cubic_arc(arc_p0, arc_p1, apex, t, lat)
 		if i > 0:
 			arc_len += arc_pts[i - 1].distance_to(arc_pts[i])
 
@@ -1234,6 +1252,7 @@ func _create_arc_entry(
 		"rings": [] as Array[Dictionary],
 		"sparks": [] as Array[Dictionary],
 		"shield_dome": null,
+		"crown_tether": null,
 		"catapults": [] as Array[Dictionary],
 		"boulders": [] as Array[Dictionary],
 		"flames": [] as Array[Dictionary]
@@ -1584,9 +1603,10 @@ func _attach_arc_kinetics(
 				crown.mesh = EvoWorldMeshKit.get_crown_tether_mesh()
 				crown.material_override = _vc_mat_metal
 				crown.scale = Vector3.ONE * 1.20
-				crown.position = apex_pt + Vector3(0.0, 0.18, 0.0)
+				var crown_base := apex_pt + Vector3(0.0, 0.18, 0.0)
+				crown.position = crown_base
 				root.add_child(crown)
-				_crown_tethers.append({"node": crown, "base_pos": apex_pt + Vector3(0.0, 0.18, 0.0), "phase": apex_pt.x})
+				entry["crown_tether"] = {"node": crown, "base_pos": crown_base, "phase": apex_pt.x}
 			_add_impact_ring(root, rings, p1, base_col, 0.80, "pulse")
 
 		"proposal_rejected":
@@ -1696,8 +1716,11 @@ func _update_animations(delta: float) -> void:
 	# 1. Layer 1 ambient carts, crowns, embers
 	var in_tree := is_inside_tree()
 	for mover in _ground_movers:
-		var node: Node3D = mover["node"]
-		if not is_instance_valid(node) or (in_tree and not node.is_visible_in_tree()):
+		var raw_node: Variant = mover["node"]
+		if not is_instance_valid(raw_node):
+			continue
+		var node := raw_node as Node3D
+		if in_tree and not node.is_visible_in_tree():
 			continue
 		var pts: PackedVector3Array = mover["points"]
 		var u := fposmod(_anim_time * float(mover["speed"]) + float(mover["phase"]), 1.0)
@@ -1708,8 +1731,11 @@ func _update_animations(delta: float) -> void:
 		node.transform = Transform3D(_safe_looking_at(sample["dir"]).scaled_local(Vector3.ONE * sc), pos)
 
 	for ct in _crown_tethers:
-		var node: Node3D = ct["node"]
-		if not is_instance_valid(node) or (in_tree and not node.is_visible_in_tree()):
+		var raw_node: Variant = ct["node"]
+		if not is_instance_valid(raw_node):
+			continue
+		var node := raw_node as Node3D
+		if in_tree and not node.is_visible_in_tree():
 			continue
 		var base_pos: Vector3 = ct["base_pos"]
 		var ph := float(ct["phase"])
@@ -1717,8 +1743,11 @@ func _update_animations(delta: float) -> void:
 		node.rotation.y = _anim_time * 0.95 + ph
 
 	for em in _ground_embers:
-		var node: Node3D = em["node"]
-		if not is_instance_valid(node) or (in_tree and not node.is_visible_in_tree()):
+		var raw_node: Variant = em["node"]
+		if not is_instance_valid(raw_node):
+			continue
+		var node := raw_node as Node3D
+		if in_tree and not node.is_visible_in_tree():
 			continue
 		var base_pos: Vector3 = em["base_pos"]
 		var ph := float(em["phase"])
@@ -1748,8 +1777,11 @@ func _update_animations(delta: float) -> void:
 
 
 func _animate_arc_entry(entry: Dictionary, norm_replay: float, force_local: bool = false) -> void:
-	var root: Node3D = entry["root"]
-	if not is_instance_valid(root) or not root.visible:
+	var raw_root: Variant = entry["root"]
+	if not is_instance_valid(raw_root):
+		return
+	var root := raw_root as Node3D
+	if not root.visible:
 		return
 
 	var ribbon_mat: ShaderMaterial = entry["ribbon_mat"]
@@ -1889,6 +1921,19 @@ func _animate_arc_entry(entry: Dictionary, norm_replay: float, force_local: bool
 			dnode.scale = Vector3.ONE * (1.18 + 0.07 * impact_pulse)
 			dmat.emission_energy_multiplier = 1.85 + 0.85 * impact_pulse
 
+	# Hovering vassal crown tether owned by this Layer-2 / spotlight arc
+	if entry["crown_tether"] != null:
+		var ct: Dictionary = entry["crown_tether"]
+		var raw_crown: Variant = ct["node"]
+		if is_instance_valid(raw_crown):
+			var cnode := raw_crown as Node3D
+			cnode.visible = active
+			if active:
+				var crown_base: Vector3 = ct["base_pos"]
+				var crown_ph := float(ct["phase"])
+				cnode.position = crown_base + Vector3(0.0, sin(_anim_time * 2.2 + crown_ph) * 0.08, 0.0)
+				cnode.rotation.y = _anim_time * 0.95 + crown_ph
+
 	# Pillage flames & rising ash smoke
 	var flames: Array[Dictionary] = entry["flames"]
 	for fl_info in flames:
@@ -1947,8 +1992,11 @@ func _animate_arc_entry(entry: Dictionary, norm_replay: float, force_local: bool
 
 
 func _animate_solo_entry(solo: Dictionary, norm_replay: float, force_local: bool = false) -> void:
-	var root: Node3D = solo["root"]
-	if not is_instance_valid(root) or not root.visible:
+	var raw_root: Variant = solo["root"]
+	if not is_instance_valid(raw_root):
+		return
+	var root := raw_root as Node3D
+	if not root.visible:
 		return
 	var reveal := 1.0
 	if force_local:
