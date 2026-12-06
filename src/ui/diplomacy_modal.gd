@@ -8,12 +8,6 @@ signal closed()
 const MATRIX_FILTERS: Array[String] = ["all", "pacts", "feuds", "vassals", "proposals"]
 const INTERACTION_SECTIONS: Array[String] = ["conflict", "diplomacy", "economy", "ecology"]
 const SLOT_ORDER: Array[String] = ["A", "B", "C", "D"]
-const DEFAULT_SLOT_COLORS: Dictionary = {
-	"A": Color("#10B981"),
-	"B": Color("#EF4444"),
-	"C": Color("#F59E0B"),
-	"D": Color("#A855F7")
-}
 
 var _world_state: EvoTypes.WorldState = null
 var _lang: String = "es"
@@ -500,7 +494,7 @@ func _create_relation_card(item: Dictionary) -> Control:
 	if cb_ab > 0 or cb_ba > 0:
 		var cb_max := maxi(cb_ab, cb_ba)
 		var p := EvoUiWidgets.StatusPill.new()
-		p.set_status("%s %dt" % [EvoI18n.t(_lang, "badge.casus_belli"), cb_max], Color("#F43F5E"), "conflict", false)
+		p.set_status("%s %dt" % [EvoI18n.t(_lang, "badge.casus_belli"), cb_max], EvoUiStyle.get_interaction_color("betrayal"), "conflict", false)
 		pills_flow.add_child(p)
 
 	var last_ev_label := EvoUiStyle.get_event_type_label(rel.last_event, _lang) if rel.last_event != "" else ""
@@ -730,7 +724,7 @@ func _create_interaction_card(ev: Dictionary) -> Control:
 		top_row.add_child(rescue_pill)
 	if ev_type == "proposal_rejected" and bool(ev.get("casus_belli", false)):
 		var cb_pill := EvoUiWidgets.StatusPill.new()
-		cb_pill.set_status(EvoI18n.t(_lang, "badge.casus_belli"), Color("#F43F5E"), "", false)
+		cb_pill.set_status(EvoI18n.t(_lang, "badge.casus_belli"), EvoUiStyle.get_interaction_color("betrayal"), "", false)
 		top_row.add_child(cb_pill)
 
 	var spacer := Control.new()
@@ -753,13 +747,13 @@ func _create_interaction_card(ev: Dictionary) -> Control:
 
 	if envoy != "":
 		var quote_panel := PanelContainer.new()
-		quote_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(10, 5, EvoUiStyle.RADIUS_SM, EvoUiStyle.ACCENT_BRASS))
+		quote_panel.add_theme_stylebox_override("panel", EvoUiStyle.make_quote_panel(10, 5))
 		vb.add_child(quote_panel)
 		var q_lbl := Label.new()
 		q_lbl.text = "\"%s\"" % envoy
 		q_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		EvoUiStyle.style_label(q_lbl, "secondary")
-		q_lbl.add_theme_color_override("font_color", EvoUiStyle.ACCENT_GOLD_BRIGHT)
+		q_lbl.add_theme_color_override("font_color", EvoUiStyle.TEXT_MESSAGE_WARM)
 		quote_panel.add_child(q_lbl)
 
 	return card
@@ -968,15 +962,15 @@ func _rebuild_standings() -> void:
 		ec_vb.add_child(ec_title)
 
 		var b_mar := EvoUiWidgets.BipolarBar.new()
-		b_mar.set_data(em, EvoI18n.t(_lang, "ui.ethos_martial"), "%+.2f" % em, Color("#EF4444"), EvoUiStyle.STATUS_INFO)
+		b_mar.set_data(em, EvoI18n.t(_lang, "ui.ethos_martial"), "%+.2f" % em, EvoUiStyle.STATUS_DANGER, EvoUiStyle.STATUS_INFO)
 		ec_vb.add_child(b_mar)
 
 		var b_mer := EvoUiWidgets.BipolarBar.new()
-		b_mer.set_data(ec, EvoI18n.t(_lang, "ui.ethos_mercantile"), "%+.2f" % ec, Color("#F59E0B"), EvoUiStyle.TEXT_MUTED)
+		b_mer.set_data(ec, EvoI18n.t(_lang, "ui.ethos_mercantile"), "%+.2f" % ec, EvoUiStyle.STATUS_WARN, EvoUiStyle.TEXT_MUTED)
 		ec_vb.add_child(b_mer)
 
 		var b_com := EvoUiWidgets.BipolarBar.new()
-		b_com.set_data(eo, EvoI18n.t(_lang, "ui.ethos_communal"), "%+.2f" % eo, Color("#10B981"), EvoUiStyle.STATUS_DANGER)
+		b_com.set_data(eo, EvoI18n.t(_lang, "ui.ethos_communal"), "%+.2f" % eo, EvoUiStyle.get_interaction_color("pact"), EvoUiStyle.STATUS_DANGER)
 		ec_vb.add_child(b_com)
 
 	_standings_vbox.add_child(EvoUiWidgets.make_section_header(EvoI18n.t(_lang, "ui.ethos")))
@@ -1046,7 +1040,7 @@ func _resolve_slot_meta(slot: String, side_dict: Dictionary) -> Dictionary:
 	var sid := str(side_dict.get("strategy_id", ""))
 	if sid == "" and _world_state != null:
 		sid = _world_state.strategy_a_id if slot == "A" else (_world_state.strategy_b_id if slot == "B" else "")
-	var col: Color = DEFAULT_SLOT_COLORS[slot] if DEFAULT_SLOT_COLORS.has(slot) else EvoUiStyle.ACCENT_BRASS
+	var col: Color = EvoUiStyle.FACTION_SLOT_COLORS[slot] if EvoUiStyle.FACTION_SLOT_COLORS.has(slot) else EvoUiStyle.ACCENT_BRASS
 	var icon := "🛡️"
 	var display_name := slot
 	if _world_state != null and _world_state.strategies_catalog.has(sid):
@@ -1083,15 +1077,15 @@ func _short_name(full_name: String) -> String:
 func _dominant_ethos_info(em: float, ec: float, eo: float) -> Dictionary:
 	var best_val := em
 	var best_key := "ui.ethos_martial"
-	var best_col := Color("#EF4444")
+	var best_col := EvoUiStyle.STATUS_DANGER
 	if ec > best_val:
 		best_val = ec
 		best_key = "ui.ethos_mercantile"
-		best_col = Color("#F59E0B")
+		best_col = EvoUiStyle.STATUS_WARN
 	if eo > best_val:
 		best_val = eo
 		best_key = "ui.ethos_communal"
-		best_col = Color("#10B981")
+		best_col = EvoUiStyle.get_interaction_color("pact")
 	if best_val < 0.08:
 		return {"label": EvoUiStyle.tr_text(_lang, "Equilibrado", "Balanced"), "color": EvoUiStyle.TEXT_SECONDARY}
 	return {"label": "%s %+.2f" % [EvoI18n.t(_lang, best_key), best_val], "color": best_col}

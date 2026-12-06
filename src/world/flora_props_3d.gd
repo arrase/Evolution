@@ -408,7 +408,7 @@ func _populate_wild_biome(
 	var clear_min_r := 0.56 if has_ruin_clearing else 0.06
 	var count_mul := 0.45 if has_ruin_clearing else 1.0
 	match cell.biome:
-		"tropical_forest", "tropical_rainforest":
+		"tropical_forest":
 			var tree_count := clampi(int(round(lerpf(3.0, 12.0, k_ratio) * count_mul)), 2, 13)
 			for i in range(tree_count):
 				var pt := _sample_hex_point(rng, clear_min_r, 0.78, 0.22, placed)
@@ -426,9 +426,9 @@ func _populate_wild_biome(
 					continue
 				var sc := rng.randf_range(0.86, 1.18) * lerpf(0.84, 1.05, k_ratio)
 				(buckets["acacia"] as Array).append(_prop_xform(center + Vector3(pt.x, -0.008, pt.y), rng.randf() * TAU, sc))
-			_scatter_rocks(center, 2, Color(1.16, 0.98, 0.78), maxf(0.14, clear_min_r), 0.74, rng, placed, buckets["rock_cluster"], rock_colors)
+			_scatter_rocks(center, 2, Color(1.04, 0.92, 0.78), maxf(0.14, clear_min_r), 0.74, rng, placed, buckets["rock_cluster"], rock_colors)
 
-		"tundra", "alpine_tundra":
+		"tundra":
 			var pine_count := clampi(int(round(lerpf(2.0, 8.0, k_ratio) * count_mul)), 2, 9)
 			for i in range(pine_count):
 				var pt := _sample_hex_point(rng, maxf(0.08, clear_min_r), 0.76, 0.24, placed)
@@ -439,7 +439,7 @@ func _populate_wild_biome(
 				(buckets[key] as Array).append(_prop_xform(center + Vector3(pt.x, -0.008, pt.y), rng.randf() * TAU, sc))
 			_scatter_rocks(center, 2, Color(0.92, 0.96, 1.02), maxf(0.16, clear_min_r), 0.74, rng, placed, buckets["rock_cluster"], rock_colors)
 
-		"arid_steppe", "arid_desert":
+		"arid_steppe":
 			var cactus_count := clampi(int(round(lerpf(2.0, 5.0, k_ratio) * count_mul)), 1, 6)
 			for _i in range(cactus_count):
 				var pt := _sample_hex_point(rng, maxf(0.10, clear_min_r), 0.74, 0.26, placed)
@@ -447,9 +447,9 @@ func _populate_wild_biome(
 					continue
 				var sc := rng.randf_range(0.85, 1.22)
 				(buckets["cactus"] as Array).append(_prop_xform(center + Vector3(pt.x, -0.008, pt.y), rng.randf() * TAU, sc))
-			_scatter_rocks(center, 3, Color(1.24, 0.96, 0.72), maxf(0.10, clear_min_r), 0.74, rng, placed, buckets["rock_cluster"], rock_colors)
+			_scatter_rocks(center, 3, Color(1.06, 0.88, 0.70), maxf(0.10, clear_min_r), 0.74, rng, placed, buckets["rock_cluster"], rock_colors)
 
-		"coastal_shallows", "coastal_marsh":
+		"coastal_shallows":
 			var reed_count := clampi(int(round(lerpf(3.0, 7.0, k_ratio))), 2, 8)
 			for _i in range(reed_count):
 				var pt := _sample_hex_point(rng, 0.44, 0.78, 0.22, placed)
@@ -526,15 +526,15 @@ static func _inside_hex_flat(x: float, z: float, flat_radius: float) -> bool:
 
 static func _primary_tree_key_for_biome(biome: String, rng: RandomNumberGenerator) -> String:
 	match biome:
-		"tropical_forest", "tropical_rainforest":
+		"tropical_forest":
 			return "broadleaf_%d" % (rng.randi() % 3)
 		"savanna":
 			return "acacia"
-		"tundra", "alpine_tundra":
+		"tundra":
 			return "pine_1"
-		"arid_steppe", "arid_desert":
+		"arid_steppe":
 			return "cactus"
-		"coastal_shallows", "coastal_marsh":
+		"coastal_shallows":
 			return "coastal_reeds"
 		"high_mountain":
 			return "pine_1"

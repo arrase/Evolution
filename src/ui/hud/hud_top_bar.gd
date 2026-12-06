@@ -291,8 +291,8 @@ func refresh_strategies(state: EvoTypes.WorldState, lang: String) -> void:
 
 	var strat_a: EvoTypes.StrategyDef = state.strategies_catalog[ordered_ids[idx_a]]
 	var strat_b: EvoTypes.StrategyDef = state.strategies_catalog[ordered_ids[idx_b]]
-	var col_a := Color.from_string(strat_a.color, Color("#10B981"))
-	var col_b := Color.from_string(strat_b.color, Color("#EF4444"))
+	var col_a := Color.from_string(strat_a.color, EvoUiStyle.FACTION_SLOT_COLORS["A"])
+	var col_b := Color.from_string(strat_b.color, EvoUiStyle.FACTION_SLOT_COLORS["B"])
 	strategy_a_swatch.color = col_a
 	strategy_b_swatch.color = col_b
 	_chip_dot_a.color = col_a
@@ -354,7 +354,7 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 	_chip_duel_box.add_theme_constant_override("separation", 4)
 	chip_stack.add_child(_chip_duel_box)
 
-	_chip_dot_a = _make_swatch(7, Color("#10B981"))
+	_chip_dot_a = _make_swatch(7, EvoUiStyle.FACTION_SLOT_COLORS["A"])
 	_chip_duel_box.add_child(_chip_dot_a)
 
 	_chip_lbl_a = Label.new()
@@ -370,7 +370,7 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 	_chip_vs_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_chip_duel_box.add_child(_chip_vs_lbl)
 
-	_chip_dot_b = _make_swatch(7, Color("#EF4444"))
+	_chip_dot_b = _make_swatch(7, EvoUiStyle.FACTION_SLOT_COLORS["B"])
 	_chip_duel_box.add_child(_chip_dot_b)
 
 	_chip_lbl_b = Label.new()
@@ -394,7 +394,7 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 	chip_stack.add_child(_chip_four_box)
 
 	for sl in EvoHudStatsStrip.SLOT_ORDER:
-		_chip_four_box.add_child(_make_swatch(5, EvoHudStatsStrip.DEFAULT_SLOT_COLORS[sl] as Color))
+		_chip_four_box.add_child(_make_swatch(5, EvoUiStyle.FACTION_SLOT_COLORS[sl] as Color))
 
 	_chip_four_lbl = Label.new()
 	EvoUiStyle.style_label(_chip_four_lbl, "secondary")
@@ -563,13 +563,13 @@ func _build_matchup_popover() -> void:
 	_popover_duel_box.add_theme_constant_override("separation", 8)
 	vb.add_child(_popover_duel_box)
 
-	var row_a := _build_strategy_row("A", Color("#10B981"))
+	var row_a := _build_strategy_row("A", EvoUiStyle.FACTION_SLOT_COLORS["A"])
 	strategy_a_swatch = row_a["swatch"] as ColorRect
 	strategy_a_option = row_a["option"] as OptionButton
 	_model_a_lbl = row_a["model_lbl"] as Label
 	_popover_duel_box.add_child(row_a["container"] as Control)
 
-	var row_b := _build_strategy_row("B", Color("#EF4444"))
+	var row_b := _build_strategy_row("B", EvoUiStyle.FACTION_SLOT_COLORS["B"])
 	strategy_b_swatch = row_b["swatch"] as ColorRect
 	strategy_b_option = row_b["option"] as OptionButton
 	_model_b_lbl = row_b["model_lbl"] as Label

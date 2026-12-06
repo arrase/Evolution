@@ -306,7 +306,7 @@ func _build_urban_hex_architecture(
 	if tier >= 2:
 		var plaza_scale := 0.86 if tier == 2 else (1.02 if tier == 3 else 1.14)
 		plaza_xforms.append(Transform3D(Basis.from_scale(Vector3(plaza_scale, 1.0, plaza_scale)), center))
-		var stone_tint := Color.WHITE.lerp(faction_col, 0.26)
+		var stone_tint := Color.WHITE.lerp(faction_col, 0.22)
 		if is_merged:
 			stone_tint = stone_tint.lerp(EvoUiStyle.ACCENT_GOLD_BRIGHT, 0.14)
 		plaza_colors.append(stone_tint)
@@ -366,7 +366,7 @@ func _build_urban_hex_architecture(
 				light_candidates.append({
 					"pos": base + Vector3(0.0, 0.36, 0.06),
 					"priority": (10 if is_selected else 2),
-					"energy": 0.95,
+					"energy": 0.38,
 					"phase": rng.randf() * TAU
 				})
 
@@ -401,7 +401,7 @@ func _build_urban_hex_architecture(
 				_embers.append({
 					"pos": glow_pos,
 					"scale": 0.36,
-					"color": Color(0.55, 0.58, 0.65, 1.0) if is_starving else Color(2.35, 1.75, 0.55, 1.0),
+					"color": Color(0.55, 0.58, 0.65, 1.0) if is_starving else Color(1.75, 1.30, 0.45, 1.0),
 					"phase": rng.randf() * TAU,
 					"flicker": 0.0 if is_starving else 0.14
 				})
@@ -410,7 +410,7 @@ func _build_urban_hex_architecture(
 				light_candidates.append({
 					"pos": base + Vector3(0.0, 0.42, 0.05),
 					"priority": (12 if is_selected else 5),
-					"energy": 1.30,
+					"energy": 0.48,
 					"phase": rng.randf() * TAU
 				})
 
@@ -443,7 +443,7 @@ func _append_style_flanker(
 			_embers.append({
 				"pos": l_xform * Vector3(0.052, 0.168, 0.0),
 				"scale": 0.34,
-				"color": Color(0.55, 0.58, 0.65, 1.0) if is_starving else Color(2.15, 1.65, 0.55, 1.0),
+				"color": Color(0.55, 0.58, 0.65, 1.0) if is_starving else Color(1.65, 1.22, 0.42, 1.0),
 				"phase": rng.randf() * TAU,
 				"flicker": 0.0 if is_starving else 0.12
 			})
@@ -468,15 +468,15 @@ func _register_hearth(
 		return
 	_embers.append({
 		"pos": flame_pos,
-		"scale": 0.62,
-		"color": Color(2.45, 1.25, 0.28, 1.0),
+		"scale": 0.48,
+		"color": Color(1.55, 0.86, 0.24, 1.0),
 		"phase": rng.randf() * TAU,
-		"flicker": 0.26
+		"flicker": 0.24
 	})
 	light_candidates.append({
 		"pos": flame_pos + Vector3(0.0, 0.16, 0.0),
 		"priority": (11 if is_selected else (6 if tier == 1 else 4)),
-		"energy": 0.85 if tier == 1 else 0.72,
+		"energy": 0.22 if tier == 1 else 0.18,
 		"phase": rng.randf() * TAU
 	})
 
@@ -636,7 +636,7 @@ func _spawn_villagers_for_hex(
 	rural_by_owner: Dictionary,
 	rng: RandomNumberGenerator
 ) -> void:
-	var tunic := faction_col.lightened(0.14)
+	var tunic := faction_col
 	var base_y := center.y + (PLAZA_TOP_Y if tier >= 2 else 0.0)
 	var orbit_center := Vector3(center.x, base_y, center.z)
 	var inner_count := clampi(tier + 1, 2, 5) if is_capital else 2
@@ -659,7 +659,7 @@ func _spawn_villagers_for_hex(
 
 	if deme.defense_posture == "patrol_fields":
 		var owned_rural: Array = rural_by_owner[deme.id] if rural_by_owner.has(deme.id) else []
-		var patrol_tint := faction_col.lightened(0.26)
+		var patrol_tint := faction_col.lightened(0.10)
 		if not owned_rural.is_empty():
 			var patrol_count := mini(owned_rural.size(), 2)
 			for i in range(patrol_count):
@@ -678,7 +678,7 @@ func _spawn_villagers_for_hex(
 			_add_perimeter_guards(center, 2, 0.68, patrol_tint, rng)
 	elif deme.defense_posture == "mobilized_garrison":
 		var guard_r := 0.72 if deme.defense_tier == 0 else 0.87
-		_add_perimeter_guards(center, 3, guard_r, faction_col.lightened(0.32), rng)
+		_add_perimeter_guards(center, 3, guard_r, faction_col.lightened(0.14), rng)
 
 
 func _add_perimeter_guards(
@@ -791,9 +791,9 @@ func _spawn_capped_hearth_lights(candidates: Array[Dictionary]) -> void:
 		var c: Dictionary = candidates[i]
 		var light := OmniLight3D.new()
 		light.position = c["pos"] as Vector3
-		light.light_color = Color("#ff8f33")
+		light.light_color = Color("#ffb066")
 		light.light_energy = float(c["energy"])
-		light.omni_range = 1.05
+		light.omni_range = 0.88
 		light.omni_attenuation = 1.95
 		light.shadow_enabled = false
 		_lights_root.add_child(light)

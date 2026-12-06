@@ -260,9 +260,9 @@ static func get_mountain_peak_mesh(variant: int = 0) -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var rock_dark := Color("#545258")
-	var rock_mid := Color("#767378")
-	var snow_col := Color("#eef5fb")
+	var rock_dark := Color("#464850")
+	var rock_mid := Color("#666972")
+	var snow_col := Color("#d2dee8")
 
 	var main_h := 0.88 + float(v) * 0.10
 	var main_r := 0.56 + float(v % 2) * 0.07
@@ -301,9 +301,9 @@ static func get_rock_cluster_mesh(variant: int = 0) -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var rock_a := Color("#6b7075")
-	var rock_b := Color("#888d8f")
-	var moss := Color("#5b7a52")
+	var rock_a := Color("#5d6268")
+	var rock_b := Color("#777c80")
+	var moss := Color("#50694c")
 	_add_sphere(st, Vector3(0.0, 0.06, 0.0), Vector3(0.11, 0.085, 0.095), 6, 3, rock_a, rock_b if v == 0 else moss)
 	_add_sphere(st, Vector3(0.10, 0.045, 0.05), Vector3(0.07, 0.055, 0.065), 5, 3, rock_a.darkened(0.12), rock_b)
 	_add_sphere(st, Vector3(-0.08, 0.04, 0.06), Vector3(0.065, 0.05, 0.06), 5, 3, rock_a, rock_a.lightened(0.15))
@@ -324,12 +324,12 @@ static func get_broadleaf_tree_mesh(variant: int = 0) -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var trunk_bot := Color("#5c3a21")
-	var trunk_top := Color("#784d2c")
+	var trunk_bot := Color("#4a311d")
+	var trunk_top := Color("#634228")
 	var leaf_palettes := [
-		[Color("#1f6b33"), Color("#3fa34d")],
-		[Color("#25783c"), Color("#56b85a")],
-		[Color("#1b5e35"), Color("#348c4c")]
+		[Color("#28543a"), Color("#457850")],
+		[Color("#2d5e40"), Color("#518758")],
+		[Color("#234b38"), Color("#3c6e4d")]
 	]
 	var leaf_bot: Color = leaf_palettes[v][0]
 	var leaf_top: Color = leaf_palettes[v][1]
@@ -353,10 +353,10 @@ static func get_acacia_tree_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var bark_bot := Color("#543822")
-	var bark_top := Color("#735032")
-	var leaf_bot := Color("#5c8529")
-	var leaf_top := Color("#9ec447")
+	var bark_bot := Color("#4a3320")
+	var bark_top := Color("#63472d")
+	var leaf_bot := Color("#536b34")
+	var leaf_top := Color("#859c52")
 
 	_add_cylinder(st, Vector3.ZERO, 0.028, 0.016, 0.18, 5, bark_bot, bark_top, false)
 	_add_cylinder(st, Vector3(0.0, 0.14, 0.0), 0.014, 0.010, 0.09, 5, bark_top, bark_top, false, false, Basis(Vector3(0, 0, 1), -0.45))
@@ -378,9 +378,9 @@ static func get_pine_tree_mesh(variant: int = 0) -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var trunk := Color("#593a23")
-	var pine_bot := Color("#1a4d36") if v == 0 else Color("#285c4b")
-	var pine_top := Color("#2f7a53") if v == 0 else Color("#ddecf5")
+	var trunk := Color("#4b311d")
+	var pine_bot := Color("#1c4234") if v == 0 else Color("#264c44")
+	var pine_top := Color("#33634b") if v == 0 else Color("#b8cad6")
 
 	_add_cylinder(st, Vector3.ZERO, 0.028, 0.018, 0.09, 5, trunk.darkened(0.15), trunk, false)
 	_add_cylinder(st, Vector3(0.0, 0.07, 0.0), 0.13, 0.0, 0.15, 6, pine_bot, pine_top, false, true)
@@ -398,8 +398,8 @@ static func get_cactus_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var c_bot := Color("#3d7541")
-	var c_top := Color("#66a856")
+	var c_bot := Color("#3b613f")
+	var c_top := Color("#5b8555")
 	_add_cylinder(st, Vector3.ZERO, 0.034, 0.030, 0.22, 6, c_bot, c_top, true)
 	_add_box(st, Vector3(0.048, 0.11, 0.0), Vector3(0.055, 0.036, 0.036), c_bot.lerp(c_top, 0.5))
 	_add_cylinder(st, Vector3(0.068, 0.11, 0.0), 0.022, 0.020, 0.085, 6, c_bot, c_top, true)
@@ -417,9 +417,9 @@ static func get_coastal_reeds_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var stem_bot := Color("#3c7036")
-	var stem_top := Color("#78ab4e")
-	var cattail := Color("#694124")
+	var stem_bot := Color("#3b5e3b")
+	var stem_top := Color("#698c53")
+	var cattail := Color("#5c3a20")
 	var offsets := [
 		Vector2(0.0, 0.0), Vector2(0.05, 0.02), Vector2(-0.05, 0.03),
 		Vector2(0.02, -0.05), Vector2(-0.04, -0.04), Vector2(0.07, -0.02), Vector2(-0.07, 0.01)
@@ -465,9 +465,9 @@ static func get_crop_patch_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var soil := Color("#6e4c2a")
-	var wheat_bot := Color("#c7962c")
-	var wheat_top := Color("#f2d06b")
+	var soil := Color("#543a21")
+	var wheat_bot := Color("#b58730")
+	var wheat_top := Color("#dbbc65")
 	_add_box(st, Vector3(0.0, 0.012, 0.0), Vector3(0.50, 0.024, 0.38), soil)
 	for i in range(-2, 3):
 		var z_off := float(i) * 0.072
@@ -484,10 +484,10 @@ static func get_windmill_tower_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var stone_base := Color("#8c8276")
-	var plaster := Color("#e8dcc8")
-	var roof := Color("#8f432b")
-	var wood := Color("#5e3a20")
+	var stone_base := Color("#68625b")
+	var plaster := Color("#e4dac8")
+	var roof := Color("#823f2c")
+	var wood := Color("#472c18")
 	_add_cylinder(st, Vector3.ZERO, 0.135, 0.12, 0.08, 8, stone_base.darkened(0.14), stone_base, false)
 	_add_cylinder(st, Vector3(0.0, 0.08, 0.0), 0.12, 0.082, 0.28, 8, plaster.darkened(0.08), plaster, true)
 	_add_cylinder(st, Vector3(0.0, 0.35, 0.0), 0.105, 0.0, 0.11, 8, roof.darkened(0.12), roof, false, true)
@@ -505,8 +505,8 @@ static func get_windmill_blades_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var spar := Color("#633e22")
-	var sail := Color("#f5ebd6")
+	var spar := Color("#4a2d18")
+	var sail := Color("#ebe1cc")
 	_add_box(st, Vector3.ZERO, Vector3(0.035, 0.035, 0.035), spar)
 	for i in range(4):
 		var rot := Basis(Vector3(0, 0, 1), float(i) * PI * 0.5)
@@ -524,9 +524,9 @@ static func get_pasture_pen_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var wood := Color("#78512e")
-	var wool := Color("#f0ece1")
-	var head := Color("#3b3530")
+	var wood := Color("#5e3e22")
+	var wool := Color("#e8e2d5")
+	var head := Color("#2c2723")
 	var hw := 0.21
 	var hd := 0.16
 	# Corner & mid fence posts
@@ -557,9 +557,9 @@ static func get_watchtower_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var stone := Color("#857e75")
-	var wood := Color("#6b4426")
-	var roof := Color("#8a3c29")
+	var stone := Color("#6f6a63")
+	var wood := Color("#54351d")
+	var roof := Color("#7d3828")
 	_add_cylinder(st, Vector3.ZERO, 0.11, 0.088, 0.28, 4, stone.darkened(0.14), stone, true, false, Basis.IDENTITY, PI * 0.25)
 	_add_box(st, Vector3(0.0, 0.30, 0.0), Vector3(0.19, 0.04, 0.19), wood)
 	for sx in [-0.075, 0.075]:
@@ -582,9 +582,9 @@ static func get_tent_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var canvas := Color("#dfc79c")
-	var trim := Color("#9c5a32")
-	var door := Color("#2b1c12")
+	var canvas := Color("#efe3cc")
+	var trim := Color("#7c3f23")
+	var door := Color("#22160f")
 	_add_pitched_roof(st, Vector3.ZERO, 0.20, 0.24, 0.16, canvas, canvas.darkened(0.10), true)
 	_add_box(st, Vector3(0.0, 0.16, 0.0), Vector3(0.020, 0.020, 0.27), trim)
 	_add_box(st, Vector3(0.0, 0.048, 0.118), Vector3(0.068, 0.092, 0.016), door)
@@ -623,10 +623,10 @@ static func get_cottage_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var stone := Color("#7d756c")
-	var wall := Color("#e8dcc4")
-	var roof := Color("#a84d32")
-	var wood := Color("#5e3b22")
+	var stone := Color("#5a544e")
+	var wall := Color("#f2ead9")
+	var roof := Color("#9c4030")
+	var wood := Color("#3d2515")
 	_add_box(st, Vector3(0.0, 0.02, 0.0), Vector3(0.22, 0.04, 0.20), stone)
 	_add_box(st, Vector3(0.0, 0.095, 0.0), Vector3(0.20, 0.12, 0.18), wall)
 	_add_pitched_roof(st, Vector3(0.0, 0.152, 0.0), 0.24, 0.22, 0.115, roof, wall.darkened(0.06), true)
@@ -644,10 +644,10 @@ static func get_granary_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var stone := Color("#857d72")
-	var timber := Color("#b88c58")
-	var thatch := Color("#c79b44")
-	var band := Color("#614023")
+	var stone := Color("#615b54")
+	var timber := Color("#9e7448")
+	var thatch := Color("#b88b3a")
+	var band := Color("#422916")
 	_add_cylinder(st, Vector3.ZERO, 0.125, 0.12, 0.05, 8, stone.darkened(0.14), stone, false)
 	_add_cylinder(st, Vector3(0.0, 0.05, 0.0), 0.115, 0.115, 0.16, 8, timber.darkened(0.08), timber, true)
 	_add_cylinder(st, Vector3(0.0, 0.12, 0.0), 0.120, 0.120, 0.018, 8, band, band, false)
@@ -665,9 +665,9 @@ static func get_longhouse_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var wood_wall := Color("#8c5e35")
-	var dark_beam := Color("#4f3018")
-	var roof := Color("#6e472b")
+	var wood_wall := Color("#784f2c")
+	var dark_beam := Color("#382010")
+	var roof := Color("#523522")
 	_add_box(st, Vector3(0.0, 0.06, 0.0), Vector3(0.20, 0.12, 0.36), wood_wall)
 	_add_pitched_roof(st, Vector3(0.0, 0.118, 0.0), 0.25, 0.40, 0.135, roof, wood_wall.darkened(0.06), true)
 	_add_box(st, Vector3(0.0, 0.255, 0.0), Vector3(0.025, 0.024, 0.44), dark_beam)
@@ -686,11 +686,11 @@ static func get_market_pavilion_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var stone := Color("#b8ad9c")
-	var wood := Color("#694326")
-	var canopy_a := Color("#d96b27")
-	var canopy_b := Color("#f5ebd1")
-	var crate := Color("#a87843")
+	var stone := Color("#9e9689")
+	var wood := Color("#4a2e19")
+	var canopy_a := Color("#c95822")
+	var canopy_b := Color("#f5eedb")
+	var crate := Color("#966838")
 	_add_box(st, Vector3(0.0, 0.02, 0.0), Vector3(0.32, 0.04, 0.26), stone)
 	for sx in [-0.13, 0.13]:
 		for sz in [-0.10, 0.10]:
@@ -714,11 +714,11 @@ static func get_citadel_keep_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var stone_base := Color("#78736e")
-	var stone_main := Color("#9c958c")
-	var roof_slate := Color("#3d4f63")
-	var iron := Color("#2a2e33")
-	var gold := Color("#e0b24c")
+	var stone_base := Color("#5c5957")
+	var stone_main := Color("#8d8882")
+	var roof_slate := Color("#2b3e54")
+	var iron := Color("#1f2329")
+	var gold := Color("#e2b54d")
 	# Stepped fortress plinth + main keep body
 	_add_box(st, Vector3(0.0, 0.035, 0.0), Vector3(0.36, 0.07, 0.34), stone_base)
 	_add_box(st, Vector3(0.0, 0.17, 0.0), Vector3(0.28, 0.22, 0.26), stone_main)
@@ -745,10 +745,10 @@ static func get_sanctuary_arch_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var marble := Color("#ede6d8")
-	var marble_base := Color("#ccc2b0")
-	var roof_teal := Color("#3a8775")
-	var gold := Color("#ebb94d")
+	var marble := Color("#f2ece0")
+	var marble_base := Color("#b3aa9c")
+	var roof_teal := Color("#286e64")
+	var gold := Color("#e5b74e")
 	# Stepped podium
 	_add_box(st, Vector3(0.0, 0.025, 0.0), Vector3(0.36, 0.05, 0.28), marble_base)
 	_add_box(st, Vector3(0.0, 0.06, 0.0), Vector3(0.30, 0.03, 0.22), marble)
@@ -774,9 +774,9 @@ static func get_observatory_dome_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var stone := Color("#918c85")
-	var cream := Color("#dfd6c5")
-	var copper := Color("#3d998d")
+	var stone := Color("#6d6964")
+	var cream := Color("#e8dfd0")
+	var copper := Color("#2c7c73")
 	var brass := Color("#deb04b")
 	# Octagonal tower base
 	_add_cylinder(st, Vector3.ZERO, 0.18, 0.16, 0.07, 8, stone.darkened(0.14), stone, true)
@@ -799,9 +799,9 @@ static func get_plaza_disk_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var rim := Color("#8a7d6c")
-	var stone := Color("#c7bca8")
-	var inner := Color("#ddd4c3")
+	var rim := Color("#4a4847")
+	var stone := Color("#7a7672")
+	var inner := Color("#928d87")
 	_add_cylinder(st, Vector3.ZERO, 0.54, 0.50, 0.028, 12, rim.darkened(0.14), rim, true)
 	_add_cylinder(st, Vector3(0.0, 0.026, 0.0), 0.45, 0.44, 0.012, 12, stone, inner, true)
 
@@ -819,8 +819,8 @@ static func get_wall_segment_mesh(tier: int = 1) -> ArrayMesh:
 	var st := _begin()
 	if t == 1:
 		# Timber palisade: sharpened logs along X in [-0.5, 0.5]
-		var wood := Color("#78502e")
-		var tip := Color("#b5895a")
+		var wood := Color("#5e3d22")
+		var tip := Color("#9e744b")
 		var count := 9
 		for i in range(count):
 			var px := lerpf(-0.44, 0.44, float(i) / float(count - 1))
@@ -831,21 +831,21 @@ static func get_wall_segment_mesh(tier: int = 1) -> ArrayMesh:
 		_add_box(st, Vector3(0.0, 0.045, 0.026), Vector3(1.0, 0.024, 0.020), wood.darkened(0.14))
 	elif t == 2:
 		# Crenellated stone curtain wall
-		var stone := Color("#969087")
+		var stone := Color("#7d7871")
 		_add_box(st, Vector3(0.0, 0.095, 0.0), Vector3(1.0, 0.19, 0.10), stone)
 		for i in range(5):
 			var px := lerpf(-0.40, 0.40, float(i) / 4.0)
-			_add_box(st, Vector3(px, 0.215, 0.0), Vector3(0.12, 0.055, 0.11), stone.lightened(0.06))
+			_add_box(st, Vector3(px, 0.215, 0.0), Vector3(0.12, 0.055, 0.11), stone.lightened(0.16))
 	else:
 		# Tier 3 heavy fortress bastion rampart with gilded trim
-		var stone := Color("#8a8682")
-		var trim := Color("#d9ad4c")
+		var stone := Color("#6a6b70")
+		var trim := Color("#d4a959")
 		_add_box(st, Vector3(0.0, 0.04, 0.0), Vector3(1.0, 0.08, 0.16), stone.darkened(0.14))
 		_add_box(st, Vector3(0.0, 0.14, 0.0), Vector3(1.0, 0.20, 0.13), stone)
 		_add_box(st, Vector3(0.0, 0.22, 0.0), Vector3(1.0, 0.024, 0.145), trim)
 		for i in range(5):
 			var px := lerpf(-0.40, 0.40, float(i) / 4.0)
-			_add_box(st, Vector3(px, 0.265, 0.0), Vector3(0.13, 0.065, 0.14), stone.lightened(0.08))
+			_add_box(st, Vector3(px, 0.265, 0.0), Vector3(0.13, 0.065, 0.14), stone.lightened(0.14))
 
 	var mesh := _finish(st)
 	_cache[key] = mesh
@@ -860,17 +860,17 @@ static func get_wall_tower_mesh(tier: int = 1) -> ArrayMesh:
 
 	var st := _begin()
 	if t == 1:
-		var wood := Color("#78502e")
+		var wood := Color("#5e3d22")
 		_add_box(st, Vector3(0.0, 0.11, 0.0), Vector3(0.13, 0.22, 0.13), wood)
 		_add_box(st, Vector3(0.0, 0.23, 0.0), Vector3(0.16, 0.03, 0.16), wood.lightened(0.10))
 	elif t == 2:
-		var stone := Color("#969087")
+		var stone := Color("#7d7871")
 		_add_cylinder(st, Vector3.ZERO, 0.095, 0.088, 0.26, 8, stone.darkened(0.12), stone, true)
 		_add_cylinder(st, Vector3(0.0, 0.26, 0.0), 0.105, 0.105, 0.045, 8, stone, stone.lightened(0.08), true)
 	else:
-		var stone := Color("#8a8682")
-		var roof := Color("#3d4f63")
-		var gold := Color("#e0b24c")
+		var stone := Color("#6a6b70")
+		var roof := Color("#2b3e54")
+		var gold := Color("#e2b54d")
 		_add_cylinder(st, Vector3.ZERO, 0.12, 0.105, 0.30, 8, stone.darkened(0.14), stone, true)
 		_add_cylinder(st, Vector3(0.0, 0.30, 0.0), 0.125, 0.0, 0.11, 8, roof.darkened(0.12), roof, false, true)
 		_add_sphere(st, Vector3(0.0, 0.415, 0.0), Vector3(0.020, 0.020, 0.020), 5, 3, gold, gold.lightened(0.18))
@@ -887,7 +887,7 @@ static func get_wall_gate_mesh(tier: int = 1) -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var col := Color("#78502e") if t == 1 else (Color("#969087") if t == 2 else Color("#8a8682"))
+	var col := Color("#5e3d22") if t == 1 else (Color("#7d7871") if t == 2 else Color("#6a6b70"))
 	var h := 0.18 if t == 1 else (0.23 if t == 2 else 0.27)
 	var th := 0.09 if t == 1 else (0.12 if t == 2 else 0.15)
 	# Left & right wall stubs leaving open central gate road
@@ -898,7 +898,7 @@ static func get_wall_gate_mesh(tier: int = 1) -> ArrayMesh:
 	_add_box(st, Vector3(0.17, (h + 0.07) * 0.5, 0.0), Vector3(0.09, h + 0.07, th + 0.04), col.lightened(0.05))
 	_add_box(st, Vector3(0.0, h + 0.02, 0.0), Vector3(0.42, 0.065, th + 0.03), col.lightened(0.08))
 	if t == 3:
-		_add_box(st, Vector3(0.0, h + 0.06, 0.0), Vector3(0.38, 0.024, th + 0.04), Color("#e0b24c"))
+		_add_box(st, Vector3(0.0, h + 0.06, 0.0), Vector3(0.38, 0.024, th + 0.04), Color("#d4a959"))
 
 	var mesh := _finish(st)
 	_cache[key] = mesh
@@ -957,9 +957,9 @@ static func get_villager_mesh() -> ArrayMesh:
 
 	var st := _begin()
 	# Bright neutral tunic so faction color tinting pops vibrantly
-	var tunic_bot := Color("#d8d8d8")
+	var tunic_bot := Color("#bdbdbd")
 	var tunic_top := Color("#ffffff")
-	var head := Color("#f2d4b8")
+	var head := Color("#efd0b0")
 	_add_cylinder(st, Vector3.ZERO, 0.036, 0.022, 0.105, 6, tunic_bot, tunic_top, true)
 	_add_sphere(st, Vector3(0.0, 0.132, 0.0), Vector3(0.028, 0.028, 0.028), 6, 3, head.darkened(0.08), head)
 
@@ -1144,9 +1144,9 @@ static func get_pact_arch_mesh() -> ArrayMesh:
 		return _cache[key]
 
 	var st := _begin()
-	var stone := Color("#e0d8c8")
+	var stone := Color("#dcd3c2")
 	var gold := Color("#f0be48")
-	var emerald := Color("#10b981")
+	var emerald := Color("#12b8a6")
 	_add_box(st, Vector3(-0.13, 0.11, 0.0), Vector3(0.055, 0.22, 0.065), stone)
 	_add_box(st, Vector3(0.13, 0.11, 0.0), Vector3(0.055, 0.22, 0.065), stone)
 	_add_box(st, Vector3(0.0, 0.235, 0.0), Vector3(0.34, 0.055, 0.075), stone.lightened(0.06))

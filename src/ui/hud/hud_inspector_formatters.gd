@@ -86,7 +86,7 @@ static func opinion_word(val: float, lang: String) -> String:
 
 static func opinion_color(val: float) -> Color:
 	if val >= 0.55:
-		return Color("#10B981")
+		return EvoUiStyle.get_interaction_color("pact")
 	if val >= 0.25:
 		return EvoUiStyle.STATUS_OK
 	if val > -0.20:

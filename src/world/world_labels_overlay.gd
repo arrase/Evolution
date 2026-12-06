@@ -13,10 +13,10 @@ const SAFE_LEFT: float = 14.0
 const SAFE_RIGHT_EXPANDED: float = 356.0
 const SAFE_RIGHT_COLLAPSED: float = 16.0
 
-const BG_PILL := Color("#0C1118DB")
-const BG_TRACK := Color("#182231")
+const BG_PILL := Color("#0D141FE8")
+const BG_TRACK := Color("#192434")
 const BG_TIER_CHIP := Color("#1B2636")
-const BORDER_NORMAL := Color("#2F4057E0")
+const BORDER_NORMAL := Color("#304258E0")
 const SHADOW_COL := Color(0.0, 0.0, 0.0, 0.48)
 
 const DEOVERLAP_OFFSETS: Array[Vector2] = [
@@ -254,12 +254,12 @@ func _build_status_pips(item: Dictionary, lang: String) -> Array[Dictionary]:
 	if bool(item["is_besieged"]):
 		pips.append({"text": EvoUiStyle.format_interaction_pill("siege", lang), "color": EvoUiStyle.STATUS_DANGER})
 	if bool(item["is_infected"]):
-		pips.append({"text": EvoUiStyle.format_interaction_pill("epidemic", lang), "color": Color("#84CC16")})
+		pips.append({"text": EvoUiStyle.format_interaction_pill("epidemic", lang), "color": EvoUiStyle.get_interaction_color("epidemic")})
 	if bool(item["is_starving"]) and pips.size() < 2:
-		pips.append({"text": EvoUiStyle.format_interaction_pill("famine", lang), "color": Color("#F97316")})
+		pips.append({"text": EvoUiStyle.format_interaction_pill("famine", lang), "color": EvoUiStyle.get_interaction_color("famine")})
 	var pacts := int(item["pact_count"])
 	if pacts > 0 and pips.size() < 2:
-		pips.append({"text": "🤝 ×%d" % pacts, "color": Color("#10B981")})
+		pips.append({"text": "🤝 ×%d" % pacts, "color": EvoUiStyle.get_interaction_color("pact")})
 	return pips
 
 
@@ -280,7 +280,7 @@ func _render_settlement_pill(rect: Rect2, item: Dictionary, layout: Dictionary) 
 		draw_style_box(_box_normal, rect)
 
 	# Left faction color strip
-	var strip := Rect2(rect.position.x + 2.0, rect.position.y + 4.0, 3.0, rect.size.y - 8.0)
+	var strip := Rect2(rect.position.x + 2.0, rect.position.y + 3.0, 4.0, rect.size.y - 6.0)
 	draw_rect(strip, fcol, true)
 
 	# Row 1: Roman tier chip + Settlement name + Mono population
@@ -288,8 +288,8 @@ func _render_settlement_pill(rect: Rect2, item: Dictionary, layout: Dictionary) 
 	var top_y := rect.position.y + 4.0
 	var roman_w: float = float(layout["roman_w"])
 	var chip_rect := Rect2(x, top_y, roman_w, 14.0)
-	draw_rect(chip_rect, BG_TIER_CHIP, true)
-	draw_rect(chip_rect, Color(EvoUiStyle.ACCENT_BRASS, 0.55 if is_sel else 0.32), false, 1.0)
+	draw_rect(chip_rect, BG_TIER_CHIP.lerp(fcol, 0.16), true)
+	draw_rect(chip_rect, EvoUiStyle.ACCENT_GOLD_BRIGHT if is_sel else Color(fcol, 0.60), false, 1.0)
 	draw_string(
 		_font_mono,
 		Vector2(x + 4.0, top_y + 10.5),
@@ -344,7 +344,7 @@ func _render_settlement_pill(rect: Rect2, item: Dictionary, layout: Dictionary) 
 	_draw_micro_bar(Rect2(x, bar_y, left_w, 3.0), food_r, food_col)
 
 	var sal_r := clampf(float(item["salubrity"]), 0.0, 1.0)
-	var sal_col := Color("#84CC16") if bool(item["is_infected"]) else (EvoUiStyle.STATUS_INFO if sal_r >= 0.65 else EvoUiStyle.STATUS_WARN)
+	var sal_col := EvoUiStyle.get_interaction_color("epidemic") if bool(item["is_infected"]) else (EvoUiStyle.STATUS_INFO if sal_r >= 0.65 else EvoUiStyle.STATUS_WARN)
 	_draw_micro_bar(Rect2(x + left_w + gap, bar_y, right_w, 3.0), sal_r, sal_col)
 
 	# Optional Row 3: Plain-word crisis/pact chips (<= 2) + plain action label (on select/hover)
@@ -410,7 +410,7 @@ func _draw_interaction_badges(
 
 		var lbl_w := _font_bold.get_string_size(label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		var quote_w := _font_ui.get_string_size(quote_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x if show_envoy else 0.0
-		var pill_w := clampf(maxf(lbl_w + 22.0, quote_w + 18.0), 66.0, 236.0)
+		var pill_w := clampf(maxf(lbl_w + 26.0, quote_w + 20.0), 70.0, 244.0)
 		var pill_h := 36.0 if show_envoy else 22.0
 		var pill_size := Vector2(pill_w, pill_h)
 
@@ -424,41 +424,46 @@ func _draw_interaction_badges(
 		_drawn_badges = drawn
 
 		var col: Color = badge["color"]
+		var ink_col := EvoUiStyle.get_parchment_ink_color(col)
 		var edge_pt := sp.clamp(placed.position, placed.end)
 		if edge_pt.distance_to(sp) > 16.0:
-			draw_line(sp, edge_pt, Color(col.r, col.g, col.b, 0.62 * alpha), 1.2, true)
-			draw_circle(sp, 2.4, Color(col.r, col.g, col.b, 0.90 * alpha))
+			draw_line(sp, edge_pt, Color(0.05, 0.08, 0.12, 0.45 * alpha), 2.4, true)
+			draw_line(sp, edge_pt, Color(col.r, col.g, col.b, 0.90 * alpha), 1.2, true)
+			draw_circle(sp, 3.2, Color(0.05, 0.08, 0.12, 0.55 * alpha))
+			draw_circle(sp, 2.2, Color(col.r, col.g, col.b, 0.95 * alpha))
 
-		var box := _get_badge_box(Color(col.r, col.g, col.b, 0.85 if prio >= 100 else 0.65), alpha)
+		var box := _get_badge_box(col, is_dimmed)
 		if not is_dimmed and prio >= 100:
 			draw_style_box(_box_glow, placed.grow(2.0))
 		draw_style_box(box, placed)
 
-		var dot_center := Vector2(placed.position.x + 8.0, placed.position.y + 11.0)
-		var dot_col := col.lightened(0.15)
-		dot_col.a = alpha
-		draw_circle(dot_center, 3.0, dot_col)
-		var lbl_col := col.lightened(0.36)
-		lbl_col.a = alpha
+		var strip_w := 2.5 if is_dimmed else 3.0
+		var strip_col := Color(ink_col.r, ink_col.g, ink_col.b, 0.45 if is_dimmed else 1.0)
+		draw_rect(Rect2(placed.position.x + 1.0, placed.position.y + 2.0, strip_w, placed.size.y - 4.0), strip_col, true)
+
+		var dot_center := Vector2(placed.position.x + 10.0, placed.position.y + 11.0)
+		var ink_alpha := 0.65 if is_dimmed else 1.0
+		var semantic_ink := Color(ink_col.r, ink_col.g, ink_col.b, ink_alpha)
+		draw_circle(dot_center, 3.0, semantic_ink)
 		draw_string(
 			_font_bold,
-			Vector2(placed.position.x + 15.0, placed.position.y + 14.5),
+			Vector2(placed.position.x + 17.0, placed.position.y + 14.5),
 			label_txt,
 			HORIZONTAL_ALIGNMENT_LEFT,
-			placed.size.x - 20.0,
+			placed.size.x - 24.0,
 			10,
-			lbl_col
+			semantic_ink
 		)
 
 		if show_envoy:
 			draw_string(
 				_font_ui,
-				Vector2(placed.position.x + 8.0, placed.position.y + 29.0),
+				Vector2(placed.position.x + 10.0, placed.position.y + 29.0),
 				quote_str,
 				HORIZONTAL_ALIGNMENT_LEFT,
-				placed.size.x - 14.0,
+				placed.size.x - 18.0,
 				10,
-				Color(EvoUiStyle.TEXT_PRIMARY.r, EvoUiStyle.TEXT_PRIMARY.g, EvoUiStyle.TEXT_PRIMARY.b, alpha)
+				EvoUiStyle.TEXT_MSG_INK_DIM if is_dimmed else EvoUiStyle.TEXT_MSG_INK
 			)
 
 	return offscreen
@@ -494,9 +499,10 @@ func _draw_offscreen_pings(
 		dir = dir.normalized()
 
 		var col: Color = badge["color"]
+		var ink_col := EvoUiStyle.get_parchment_ink_color(col)
 		var pill_txt := EvoUiStyle.format_interaction_pill(str(badge["event_type"]), lang)
 		var txt_w := _font_bold.get_string_size(pill_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-		var pill_w := clampf(txt_w + 16.0, 62.0, 136.0)
+		var pill_w := clampf(txt_w + 20.0, 66.0, 142.0)
 		var pill_h := 22.0
 		var pill_size := Vector2(pill_w, pill_h)
 
@@ -525,24 +531,26 @@ func _draw_offscreen_pings(
 		used_rects.append(pill_rect.grow(4.0))
 		_drawn_pings += 1
 
-		var box := _get_badge_box(Color(col.r, col.g, col.b, 0.85))
+		var box := _get_badge_box(col, false)
 		draw_style_box(box, pill_rect)
+		draw_rect(Rect2(pill_rect.position.x + 1.0, pill_rect.position.y + 2.0, 3.0, pill_rect.size.y - 4.0), ink_col, true)
 
 		var rx := (pill_w * 0.5 + 3.0) / maxf(absf(dir.x), 0.01)
 		var ry := (pill_h * 0.5 + 3.0) / maxf(absf(dir.y), 0.01)
 		var base_c := pill_rect.get_center() + dir * minf(rx, ry)
 		var tip := base_c + dir * 6.0
 		var tri := PackedVector2Array([tip, base_c + perp * 4.5, base_c - perp * 4.5])
-		draw_colored_polygon(tri, col.lightened(0.20))
+		draw_colored_polygon(tri, ink_col)
+		draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), EvoUiStyle.BG_MSG_PARCHMENT, 1.0, true)
 
 		draw_string(
 			_font_bold,
-			Vector2(pill_rect.position.x + 8.0, pill_rect.position.y + 14.5),
+			Vector2(pill_rect.position.x + 10.0, pill_rect.position.y + 14.5),
 			pill_txt,
 			HORIZONTAL_ALIGNMENT_LEFT,
-			pill_w - 14.0,
+			pill_w - 16.0,
 			10,
-			col.lightened(0.36)
+			ink_col
 		)
 
 
@@ -594,14 +602,24 @@ func _init_styles() -> void:
 	_box_glow.anti_aliasing = true
 
 
-func _get_badge_box(border_col: Color, alpha_scale: float = 1.0) -> StyleBoxFlat:
-	var key := "%s|%.2f" % [border_col.to_html(), alpha_scale]
+func _get_badge_box(accent: Color, is_dimmed: bool = false) -> StyleBoxFlat:
+	var key := "dim" if is_dimmed else accent.to_html(false)
 	if _badge_box_cache.has(key):
 		return _badge_box_cache[key] as StyleBoxFlat
-	var bg := Color("#0C1118E8")
-	bg.a *= alpha_scale
-	var box := _make_pill_box(bg, Color(border_col.r, border_col.g, border_col.b, border_col.a * alpha_scale), 1, 5)
-	box.shadow_color = Color(SHADOW_COL.r, SHADOW_COL.g, SHADOW_COL.b, SHADOW_COL.a * alpha_scale)
+	var bg: Color
+	var border: Color
+	var shadow_a: float
+	if is_dimmed:
+		bg = EvoUiStyle.BG_MSG_PARCHMENT_DIM
+		border = Color(EvoUiStyle.BORDER_MSG_PARCHMENT.r, EvoUiStyle.BORDER_MSG_PARCHMENT.g, EvoUiStyle.BORDER_MSG_PARCHMENT.b, 0.55)
+		shadow_a = SHADOW_COL.a * 0.42
+	else:
+		bg = EvoUiStyle.BG_MSG_PARCHMENT.lerp(accent, 0.07)
+		bg.a = 0.96
+		border = EvoUiStyle.BORDER_MSG_PARCHMENT
+		shadow_a = SHADOW_COL.a
+	var box := _make_pill_box(bg, border, 1, 5)
+	box.shadow_color = Color(SHADOW_COL.r, SHADOW_COL.g, SHADOW_COL.b, shadow_a)
 	_badge_box_cache[key] = box
 	return box
 

@@ -692,33 +692,33 @@ func _rebuild_lens_banner_swatches() -> void:
 	match _active_lens:
 		"food":
 			swatches = [
-				[Color("#DC2626"), EvoUiStyle.tr_text(_lang, "Escaso", "Scarce")],
-				[Color("#F59E0B"), EvoUiStyle.tr_text(_lang, "Moderado", "Moderate")],
-				[Color("#4ADE80"), EvoUiStyle.tr_text(_lang, "Rico", "Rich")],
-				[Color("#059669"), EvoUiStyle.tr_text(_lang, "Abundante", "Abundant")],
-				[Color("#EF4444"), EvoUiStyle.tr_text(_lang, "Borde: degradado", "Rim: degraded")]
+				[EvoUiStyle.LENS_COLORS["food_scarce"], EvoUiStyle.tr_text(_lang, "Escaso", "Scarce")],
+				[EvoUiStyle.LENS_COLORS["food_moderate"], EvoUiStyle.tr_text(_lang, "Moderado", "Moderate")],
+				[EvoUiStyle.LENS_COLORS["food_rich"], EvoUiStyle.tr_text(_lang, "Rico", "Rich")],
+				[EvoUiStyle.LENS_COLORS["food_abundant"], EvoUiStyle.tr_text(_lang, "Abundante", "Abundant")],
+				[EvoUiStyle.STATUS_DANGER, EvoUiStyle.tr_text(_lang, "Borde: degradado", "Rim: degraded")]
 			]
 		"health":
 			swatches = [
-				[Color("#14B8A6"), EvoUiStyle.tr_text(_lang, "Sana", "Healthy")],
-				[Color("#F59E0B"), EvoUiStyle.tr_text(_lang, "Susceptible", "Susceptible")],
-				[Color("#EF4444"), EvoUiStyle.tr_text(_lang, "Riesgo", "At Risk")],
-				[Color("#84CC16"), EvoUiStyle.tr_text(_lang, "Epidemia", "Epidemic")],
-				[Color("#06B6D4"), EvoUiStyle.tr_text(_lang, "Inmune", "Immune")]
+				[EvoUiStyle.LENS_COLORS["health_healthy"], EvoUiStyle.tr_text(_lang, "Sana", "Healthy")],
+				[EvoUiStyle.LENS_COLORS["health_susceptible"], EvoUiStyle.tr_text(_lang, "Susceptible", "Susceptible")],
+				[EvoUiStyle.LENS_COLORS["health_risk"], EvoUiStyle.tr_text(_lang, "Riesgo", "At Risk")],
+				[EvoUiStyle.LENS_COLORS["health_epidemic"], EvoUiStyle.tr_text(_lang, "Epidemia", "Epidemic")],
+				[EvoUiStyle.LENS_COLORS["health_immune"], EvoUiStyle.tr_text(_lang, "Inmune", "Immune")]
 			]
 		"diplomacy":
 			swatches = [
 				[EvoUiStyle.ACCENT_GOLD_BRIGHT, EvoUiStyle.tr_text(_lang, "Seleccionado", "Selected")],
-				[Color("#10B981"), EvoUiStyle.tr_text(_lang, "Aliado", "Ally")],
-				[Color("#F59E0B"), EvoUiStyle.tr_text(_lang, "Comercio", "Trade")],
-				[Color("#A855F7"), EvoUiStyle.tr_text(_lang, "Vasallo", "Vassal")],
-				[Color("#EF4444"), EvoUiStyle.tr_text(_lang, "Rencor", "Feud")]
+				[EvoUiStyle.LENS_COLORS["diplomacy_ally"], EvoUiStyle.tr_text(_lang, "Aliado", "Ally")],
+				[EvoUiStyle.LENS_COLORS["diplomacy_trade"], EvoUiStyle.tr_text(_lang, "Comercio", "Trade")],
+				[EvoUiStyle.LENS_COLORS["diplomacy_vassal"], EvoUiStyle.tr_text(_lang, "Vasallo", "Vassal")],
+				[EvoUiStyle.LENS_COLORS["diplomacy_feud"], EvoUiStyle.tr_text(_lang, "Rencor", "Feud")]
 			]
 		"territory":
 			swatches = [
-				[Color("#10B981"), EvoUiStyle.tr_text(_lang, "Dominio", "Realm")],
+				[EvoUiStyle.FACTION_SLOT_COLORS["A"], EvoUiStyle.tr_text(_lang, "Dominio", "Realm")],
 				[EvoUiStyle.ACCENT_GOLD_BRIGHT, EvoUiStyle.tr_text(_lang, "Borde oro: Linaje", "Gold rim: Lineage")],
-				[Color("#64748B"), EvoUiStyle.tr_text(_lang, "Salvaje", "Wild")]
+				[EvoUiStyle.TEXT_MUTED, EvoUiStyle.tr_text(_lang, "Salvaje", "Wild")]
 			]
 
 	for item in swatches:
@@ -929,24 +929,24 @@ func _rebuild_legend_content() -> void:
 
 	match _active_lens:
 		"food":
-			_add_legend_row(Color("#DC2626"), EvoUiStyle.tr_text(_lang, "Escaso · Biomasa muy baja", "Scarce · Very low biomass"))
-			_add_legend_row(Color("#F59E0B"), EvoUiStyle.tr_text(_lang, "Moderado · Reserva intermedia", "Moderate · Mid-level food"))
-			_add_legend_row(Color("#4ADE80"), EvoUiStyle.tr_text(_lang, "Rico · Alta fertilidad", "Rich · High fertility"))
-			_add_legend_row(Color("#059669"), EvoUiStyle.tr_text(_lang, "Abundante · Biomasa plena", "Abundant · Peak biomass"))
-			_add_legend_row(Color("#EF4444"), EvoUiStyle.tr_text(_lang, "Borde rojo sólido · Suelo degradado (K/Kmax < 60%)", "Solid red rim · Degraded soil (K/Kmax < 60%)"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["food_scarce"], EvoUiStyle.tr_text(_lang, "Escaso · Biomasa muy baja", "Scarce · Very low biomass"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["food_moderate"], EvoUiStyle.tr_text(_lang, "Moderado · Reserva intermedia", "Moderate · Mid-level food"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["food_rich"], EvoUiStyle.tr_text(_lang, "Rico · Alta fertilidad", "Rich · High fertility"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["food_abundant"], EvoUiStyle.tr_text(_lang, "Abundante · Biomasa plena", "Abundant · Peak biomass"))
+			_add_legend_row(EvoUiStyle.STATUS_DANGER, EvoUiStyle.tr_text(_lang, "Borde rojo sólido · Suelo degradado (K/Kmax < 60%)", "Solid red rim · Degraded soil (K/Kmax < 60%)"))
 		"health":
-			_add_legend_row(Color("#14B8A6"), EvoUiStyle.tr_text(_lang, "Sana · Salubridad ≥ 75% (resiste contagio)", "Healthy · Salubrity ≥ 75% (resists contagion)"))
-			_add_legend_row(Color("#F59E0B"), EvoUiStyle.tr_text(_lang, "Susceptible · Salubridad 45–74%", "Susceptible · Salubrity 45–74%"))
-			_add_legend_row(Color("#EF4444"), EvoUiStyle.tr_text(_lang, "En riesgo · Salubridad < 45%", "At Risk · Salubrity < 45%"))
-			_add_legend_row(Color("#84CC16"), EvoUiStyle.tr_text(_lang, "Epidemia activa y contagio", "Active epidemic & contagion"))
-			_add_legend_row(Color("#06B6D4"), EvoUiStyle.tr_text(_lang, "Inmune · Inmunidad post-epidemia", "Immune · Post-epidemic immunity"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["health_healthy"], EvoUiStyle.tr_text(_lang, "Sana · Salubridad ≥ 75% (resiste contagio)", "Healthy · Salubrity ≥ 75% (resists contagion)"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["health_susceptible"], EvoUiStyle.tr_text(_lang, "Susceptible · Salubridad 45–74%", "Susceptible · Salubrity 45–74%"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["health_risk"], EvoUiStyle.tr_text(_lang, "En riesgo · Salubridad < 45%", "At Risk · Salubrity < 45%"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["health_epidemic"], EvoUiStyle.tr_text(_lang, "Epidemia activa y contagio", "Active epidemic & contagion"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["health_immune"], EvoUiStyle.tr_text(_lang, "Inmune · Inmunidad post-epidemia", "Immune · Post-epidemic immunity"))
 		"diplomacy":
 			_add_legend_row(EvoUiStyle.ACCENT_GOLD_BRIGHT, EvoUiStyle.tr_text(_lang, "Asentamiento seleccionado", "Selected settlement"))
-			_add_legend_row(Color("#10B981"), EvoUiStyle.tr_text(_lang, "Aliado · Pacto formal activo", "Ally · Active formal pact"))
-			_add_legend_row(Color("#F59E0B"), EvoUiStyle.tr_text(_lang, "Comercio · Socio comercial", "Trade · Trading partner"))
-			_add_legend_row(Color("#A855F7"), EvoUiStyle.tr_text(_lang, "Vasallo / Señor tributario", "Vassal / Tributary overlord"))
-			_add_legend_row(Color("#EF4444"), EvoUiStyle.tr_text(_lang, "Rencor · Asedio u hostilidad", "Feud · Siege or hostility"))
-			_add_legend_row(Color("#38BDF8"), EvoUiStyle.tr_text(_lang, "Tregua activa", "Active truce"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["diplomacy_ally"], EvoUiStyle.tr_text(_lang, "Aliado · Pacto formal activo", "Ally · Active formal pact"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["diplomacy_trade"], EvoUiStyle.tr_text(_lang, "Comercio · Socio comercial", "Trade · Trading partner"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["diplomacy_vassal"], EvoUiStyle.tr_text(_lang, "Vasallo / Señor tributario", "Vassal / Tributary overlord"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["diplomacy_feud"], EvoUiStyle.tr_text(_lang, "Rencor · Asedio u hostilidad", "Feud · Siege or hostility"))
+			_add_legend_row(EvoUiStyle.LENS_COLORS["diplomacy_truce"], EvoUiStyle.tr_text(_lang, "Tregua activa", "Active truce"))
 		"territory":
 			if _last_state != null:
 				var shown: Dictionary = {}
@@ -967,7 +967,7 @@ func _rebuild_legend_content() -> void:
 			for b_id in EvoTypes.BIOMES:
 				_add_legend_row(EvoUiStyle.get_biome_color(b_id), EvoUiStyle.get_biome_label(b_id, _lang))
 			_add_legend_row(EvoUiStyle.STATUS_WARN, EvoUiStyle.tr_text(_lang, "Clima · Sequía (-35%), Helada (-25%), Floración (+25%)", "Weather · Drought (-35%), Frost (-25%), Bloom (+25%)"))
-			_add_legend_row(Color("#92400E"), EvoUiStyle.tr_text(_lang, "Salud ecológica · El suelo agotado (< 65% K) se seca", "Ecological health · Depleted soil (< 65% K) dries out"))
+			_add_legend_row(EvoUiStyle.get_biome_color("arid_steppe").darkened(0.25), EvoUiStyle.tr_text(_lang, "Salud ecológica · El suelo agotado (< 65% K) se seca", "Ecological health · Depleted soil (< 65% K) dries out"))
 			_add_legend_row(EvoUiStyle.ACCENT_BRASS, EvoUiStyle.tr_text(_lang, "Rutas en tierra · Caminos, arcos de pacto y caravanas", "Ground routes · Stone roads, pact arches & caravans"))
 
 	_legend_vbox.add_child(EvoUiWidgets.make_section_header(
