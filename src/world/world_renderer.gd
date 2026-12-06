@@ -27,7 +27,7 @@ var highlighted_lineage_id: String = ""
 var hovered_hex_id: String = ""
 var hovered_deme_id: String = ""
 var interaction_filter: String = "all"
-var show_intentions: bool = true
+var show_intentions: bool = false
 var replay_seconds: float = 2.0
 var replay_speed_scale: float = 1.0
 
@@ -155,7 +155,7 @@ func set_world_state(state: EvoTypes.WorldState) -> void:
 func set_show_intentions(enabled: bool) -> void:
 	show_intentions = enabled
 	if world_state != null:
-		interactions.rebuild(world_state, selected_deme_id, show_intentions)
+		interactions.rebuild(world_state, selected_deme_id, show_intentions, lang)
 		interactions.set_interaction_filter(interaction_filter)
 
 
@@ -187,7 +187,7 @@ func refresh() -> void:
 	terrain.update_selection(world_state, selected_hex_id, hovered_hex_id, _brush_hexes_for(hovered_hex_id))
 	flora.rebuild(world_state)
 	settlements.rebuild(world_state, selected_deme_id, highlighted_lineage_id)
-	interactions.rebuild(world_state, selected_deme_id, show_intentions)
+	interactions.rebuild(world_state, selected_deme_id, show_intentions, lang)
 	interactions.set_interaction_filter(interaction_filter)
 
 
@@ -199,14 +199,14 @@ func refresh_overlay(state: EvoTypes.WorldState = null) -> void:
 	terrain.update_lens(world_state, active_lens, selected_deme_id, highlighted_lineage_id)
 	terrain.update_selection(world_state, selected_hex_id, hovered_hex_id, _brush_hexes_for(hovered_hex_id))
 	settlements.rebuild(world_state, selected_deme_id, highlighted_lineage_id)
-	interactions.rebuild(world_state, selected_deme_id, show_intentions)
+	interactions.rebuild(world_state, selected_deme_id, show_intentions, lang)
 	interactions.set_interaction_filter(interaction_filter)
 
 
 func refresh_village_decisions() -> void:
 	if world_state == null:
 		return
-	interactions.rebuild(world_state, selected_deme_id, show_intentions)
+	interactions.rebuild(world_state, selected_deme_id, show_intentions, lang)
 	interactions.set_interaction_filter(interaction_filter)
 
 
@@ -299,6 +299,7 @@ func get_settlement_label_data() -> Array[Dictionary]:
 			"pact_count": int(pact_counts[deme.id]) if pact_counts.has(deme.id) else 0,
 			"action_type": act_key,
 			"action_tag": EvoUiStyle.get_interaction_tag(act_key),
+			"action_label": str(EvoUiStyle.get_interaction_callout(act_key, lang)["label"]),
 			"action_color": EvoUiStyle.get_interaction_color(act_key)
 		})
 

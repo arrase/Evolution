@@ -14,7 +14,7 @@ static var primary_model: String = DEFAULT_PRIMARY_MODEL
 static var systemone_model: String = DEFAULT_SYSTEMONE_MODEL
 static var secondary_model: String = DEFAULT_SECONDARY_MODEL
 static var dual_model_duel: bool = false
-static var show_intentions_overlay: bool = true
+static var show_intentions_overlay: bool = false
 static var config_path_override: String = ""
 
 

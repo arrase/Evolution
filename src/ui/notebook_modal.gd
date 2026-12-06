@@ -291,14 +291,15 @@ func _matches_entry(entry: EvoTypes.ChronicleEntry, selected_deme_name: String) 
 		if not id_match and not name_match:
 			return false
 	if _search_query != "":
-		var haystack := "%s %s %s %s %s %s %s" % [
+		var haystack := "%s %s %s %s %s %s %s %s" % [
 			entry.title,
 			entry.causal_explanation,
 			entry.actor_name,
 			entry.target_name,
 			entry.reason,
 			entry.hex_id,
-			EvoUiStyle.get_event_type_label(entry.event_type, _lang)
+			EvoUiStyle.get_event_type_label(entry.event_type, _lang),
+			EvoUiStyle.format_interaction_pill(entry.event_type, _lang)
 		]
 		if not haystack.to_lower().contains(_search_query):
 			return false
@@ -380,10 +381,7 @@ func _create_entry_card(entry: EvoTypes.ChronicleEntry) -> Control:
 	vbox.add_child(top_hbox)
 
 	var type_pill := EvoUiWidgets.StatusPill.new()
-	type_pill.set_status(
-		"%s · %s" % [EvoUiStyle.get_interaction_tag(entry.event_type), EvoUiStyle.get_event_type_label(entry.event_type, _lang)],
-		ev_color
-	)
+	type_pill.set_status(EvoUiStyle.format_interaction_pill(entry.event_type, _lang), ev_color, "", false)
 	top_hbox.add_child(type_pill)
 
 	if entry.actor_name != "":

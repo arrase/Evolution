@@ -30,7 +30,7 @@ const LIVE_ONLY_EVENT_TYPES: Array[String] = [
 
 const MILESTONE_HOLD_SEC: float = 4.5
 const MILESTONE_FADE_SEC: float = 0.4
-const TOAST_HOLD_SEC: float = 3.0
+const TOAST_HOLD_SEC: float = 3.6
 const TOAST_FADE_SEC: float = 0.35
 
 static var _coord_strip_regex: RegEx = null
@@ -63,6 +63,7 @@ var _milestone_summary_lbl: Label
 var _milestone_timer: float = 0.0
 
 # Toast Pill Widgets
+var _toast_anchor: CenterContainer
 var _toast_pill: PanelContainer
 var _toast_dot: ColorRect
 var _toast_lbl: Label
@@ -148,15 +149,36 @@ func show_milestone(title: String, summary: String, accent: Color = EvoUiStyle.A
 	_milestone_banner.modulate.a = 1.0
 	_milestone_banner.visible = true
 	_milestone_timer = MILESTONE_HOLD_SEC + MILESTONE_FADE_SEC
+	if _toast_anchor != null and _toast_pill.visible:
+		_toast_anchor.offset_top = 124
+		_toast_anchor.offset_bottom = 158
 
 
 func show_toast(message: String, color: Color = EvoUiStyle.ACCENT_GOLD_BRIGHT) -> void:
 	if not _built:
 		setup(_lang)
-	_toast_pill.add_theme_stylebox_override("panel", EvoUiStyle.make_pill_style(color, 0.72, 14, 6))
+	var style := StyleBoxFlat.new()
+	var bg := EvoUiStyle.BG_MODAL_SHELL.lerp(color, 0.14)
+	bg.a = 0.94
+	style.bg_color = bg
+	style.border_color = Color(color.r, color.g, color.b, 0.82)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(EvoUiStyle.RADIUS_PILL)
+	style.anti_aliasing = true
+	style.anti_aliasing_size = 1.0
+	style.content_margin_left = 14
+	style.content_margin_right = 14
+	style.content_margin_top = 6
+	style.content_margin_bottom = 6
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.52)
+	style.shadow_size = 12
+	style.shadow_offset = Vector2(0, 4)
+	_toast_pill.add_theme_stylebox_override("panel", style)
 	_toast_dot.color = color
-	_toast_lbl.text = message
-	_toast_lbl.add_theme_color_override("font_color", color.lightened(0.32))
+	_toast_lbl.text = message if message.length() <= 92 else (message.substr(0, 91) + "…")
+	_toast_lbl.add_theme_color_override("font_color", EvoUiStyle.TEXT_PRIMARY)
+	_toast_anchor.offset_top = 124 if _milestone_banner.visible else 64
+	_toast_anchor.offset_bottom = _toast_anchor.offset_top + 34
 	_toast_pill.modulate.a = 1.0
 	_toast_pill.visible = true
 	_toast_timer = TOAST_HOLD_SEC + TOAST_FADE_SEC
@@ -237,8 +259,13 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 		gen_lbl.text = "G%d" % int(item["generation"])
 		gen_lbl.add_theme_color_override("font_color", EvoUiStyle.ACCENT_GOLD_BRIGHT if is_current else EvoUiStyle.TEXT_MUTED)
 
+		var tag_pill := slot["tag_pill"] as PanelContainer
+		var pill_key := ev_col.to_html()
+		if str(slot["tag_pill_key"]) != pill_key:
+			slot["tag_pill_key"] = pill_key
+			tag_pill.add_theme_stylebox_override("panel", EvoUiStyle.make_pill_style(ev_col, 0.65, 6, 1))
 		var tag_lbl := slot["tag_lbl"] as Label
-		tag_lbl.text = EvoUiStyle.get_interaction_tag(ev_type)
+		tag_lbl.text = EvoUiStyle.format_interaction_pill(ev_type, _lang)
 		tag_lbl.add_theme_color_override("font_color", ev_col.lightened(0.32))
 
 		(slot["actors_lbl"] as Label).text = str(item["line1"])
@@ -389,10 +416,14 @@ func _create_pooled_row(parent: VBoxContainer) -> Dictionary:
 	gen_lbl.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_XS)
 	line1.add_child(gen_lbl)
 
+	var tag_pill := PanelContainer.new()
+	tag_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line1.add_child(tag_pill)
+
 	var tag_lbl := Label.new()
-	tag_lbl.add_theme_font_override("font", EvoUiStyle.get_mono_font())
-	tag_lbl.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_XS)
-	line1.add_child(tag_lbl)
+	tag_lbl.add_theme_font_override("font", EvoUiStyle.get_ui_semibold_font())
+	tag_lbl.add_theme_font_size_override("font_size", 10)
+	tag_pill.add_child(tag_lbl)
 
 	var actors_lbl := Label.new()
 	actors_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -423,6 +454,8 @@ func _create_pooled_row(parent: VBoxContainer) -> Dictionary:
 	var slot := {
 		"panel": panel,
 		"gen_lbl": gen_lbl,
+		"tag_pill": tag_pill,
+		"tag_pill_key": "",
 		"tag_lbl": tag_lbl,
 		"actors_lbl": actors_lbl,
 		"badge_lbl": badge_lbl,
@@ -490,19 +523,21 @@ func _build_milestone_banner() -> void:
 
 
 func _build_toast_pill() -> void:
+	_toast_anchor = CenterContainer.new()
+	_toast_anchor.anchor_left = 0.0
+	_toast_anchor.anchor_right = 1.0
+	_toast_anchor.anchor_top = 0.0
+	_toast_anchor.anchor_bottom = 0.0
+	_toast_anchor.offset_top = 64
+	_toast_anchor.offset_bottom = 98
+	_toast_anchor.z_index = 26
+	_toast_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_toast_anchor)
+
 	_toast_pill = PanelContainer.new()
 	_toast_pill.visible = false
-	_toast_pill.anchor_left = 0.5
-	_toast_pill.anchor_right = 0.5
-	_toast_pill.anchor_top = 0.0
-	_toast_pill.anchor_bottom = 0.0
-	_toast_pill.offset_left = -190
-	_toast_pill.offset_right = 190
-	_toast_pill.offset_top = 124
-	_toast_pill.offset_bottom = 156
-	_toast_pill.z_index = 26
 	_toast_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_toast_pill)
+	_toast_anchor.add_child(_toast_pill)
 
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -517,8 +552,6 @@ func _build_toast_pill() -> void:
 	hb.add_child(_toast_dot)
 
 	_toast_lbl = Label.new()
-	_toast_lbl.clip_text = true
-	_toast_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_toast_lbl.add_theme_font_override("font", EvoUiStyle.get_ui_semibold_font())
 	_toast_lbl.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_SM)
 	_toast_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -606,7 +639,7 @@ func _build_live_event_row(generation: int, ev: Dictionary) -> Dictionary:
 		detail = EvoUiStyle.tr_text(_lang, "Bloqueado (%s)" % str(ev["cause"]), "Blocked (%s)" % str(ev["cause"]))
 	elif ev_t == "ally_support" and ev.has("role"):
 		detail = EvoUiStyle.tr_text(_lang, "Refuerzo (%s)" % str(ev["role"]), "Reinforcement (%s)" % str(ev["role"]))
-	var line2 := ("%s · %s" % [verb, detail]) if detail != "" else verb
+	var line2 := detail if detail != "" else EvoUiStyle.get_event_type_label(ev_t, _lang)
 
 	var from_hex := str(ev["from_hex"])
 	var to_hex := str(ev["to_hex"])
@@ -650,7 +683,6 @@ func _build_chronicle_row(
 	if str(badge_info["text"]) == "":
 		badge_info = _extract_badge_from_title(lead.title)
 
-	var verb := EvoI18n.event_verb(lead.event_type, _lang)
 	var envoy := str(live_match["envoy"]).strip_edges() if live_match.has("envoy") else ""
 	var detail := ""
 	if envoy != "":
@@ -662,7 +694,7 @@ func _build_chronicle_row(
 	else:
 		detail = lead.causal_explanation.strip_edges()
 
-	var line2 := ("%s · %s" % [verb, detail]) if (detail != "" and not detail.to_lower().begins_with(verb.to_lower())) else (detail if detail != "" else verb)
+	var line2 := detail if detail != "" else EvoUiStyle.get_event_type_label(lead.event_type, _lang)
 	return {
 		"generation": lead.generation,
 		"event_type": lead.event_type,

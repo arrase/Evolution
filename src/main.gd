@@ -187,6 +187,7 @@ func _connect_signals() -> void:
 
 	hud.lab_modal.strategy_saved.connect(_on_strategy_saved)
 	hud.lab_modal.strategy_assigned.connect(_on_strategy_assigned)
+	hud.hotbar_dock.lineage_clear_requested.connect(_on_lineage_clear_requested)
 
 
 func load_preset(preset_id: String, strategy_a_id: String = "", strategy_b_id: String = "") -> void:
@@ -247,12 +248,14 @@ func load_preset(preset_id: String, strategy_a_id: String = "", strategy_b_id: S
 		world_renderer.selected_hex_id = "0,0"
 
 	hud.set_playing_state(false)
+	hud.hotbar_dock.set_highlighted_lineage("")
 	hud.sync_selection(world_renderer.selected_deme_id, world_renderer.selected_hex_id)
 	hud.setup(world_state, lang)
 	world_renderer.set_interaction_filter(hud.get_interaction_filter())
 	world_renderer.set_world_state(world_state)
 
 	camera.reset_camera(true)
+	camera.set_yaw(EvoCameraController.get_scenario_default_yaw(world_state.preset_id), true)
 	_fit_camera_to_world(true)
 
 
@@ -351,6 +354,8 @@ func step_generation() -> void:
 		_pending_manual_step = true
 		return
 	_pending_manual_step = false
+	var prev_weather := world_state.weather_phase
+	var prev_sea := world_state.sea_level
 	var res := EvoTurnEngine.advance_generation(world_state, lang)
 	_sync_selection_after_world_mutation()
 
@@ -359,12 +364,121 @@ func step_generation() -> void:
 		hud.set_playing_state(false)
 
 	hud.refresh(world_state)
+	_emit_turn_story_toast(prev_weather, prev_sea)
 	var spd_idx := clampi(speed_index, 0, STEP_INTERVALS.size() - 1)
 	world_renderer.replay_seconds = STEP_INTERVALS[spd_idx]
 	world_renderer.replay_speed_scale = REPLAY_SPEED_SCALES[spd_idx]
 	world_renderer.refresh()
 	if follow_events_enabled and not world_state.turn_events.is_empty():
 		_focus_camera_on_priority_turn_event()
+
+
+func _emit_turn_story_toast(prev_weather: String, prev_sea: float) -> void:
+	if world_state == null:
+		return
+	if world_state.weather_phase != prev_weather:
+		var w_key := "toast.weather." + world_state.weather_phase
+		var w_msg := EvoI18n.t(lang, w_key, {"turns": str(maxi(1, world_state.weather_turns_left))})
+		var w_col := EvoUiStyle.ACCENT_GOLD_BRIGHT
+		match world_state.weather_phase:
+			"drought":
+				w_col = EvoUiStyle.STATUS_WARN
+			"frost":
+				w_col = Color("#93C5FD")
+			"wet_bloom":
+				w_col = EvoUiStyle.STATUS_INFO
+		hud.banners_toasts.show_toast(w_msg, w_col)
+		return
+
+	if absf(world_state.sea_level - prev_sea) > 0.005:
+		var pct := str(int(round(world_state.sea_level * 100.0)))
+		if world_state.sea_level > prev_sea:
+			hud.banners_toasts.show_toast(EvoI18n.t(lang, "toast.sea_rise", {"pct": pct}), EvoUiStyle.STATUS_INFO)
+		else:
+			hud.banners_toasts.show_toast(EvoI18n.t(lang, "toast.sea_fall", {"pct": pct}), Color("#2DD4BF"))
+		return
+
+	var headline := _build_turn_headline_toast()
+	if not headline.is_empty():
+		hud.banners_toasts.show_toast(str(headline["text"]), headline["color"] as Color)
+
+
+func _build_turn_headline_toast() -> Dictionary:
+	if world_state == null or world_state.turn_events.is_empty():
+		return {}
+	var ranked: Array[Dictionary] = []
+	var seen_pairs: Dictionary = {}
+	for ev in world_state.turn_events:
+		var ev_type := str(ev["type"])
+		if ev_type == "weather" or ev_type == "none":
+			continue
+		var rank := _turn_event_priority(ev_type)
+		if rank >= 50:
+			continue
+		var fa := str(ev["from_deme"]) if ev.has("from_deme") else ""
+		var fb := str(ev["to_deme"]) if ev.has("to_deme") else ""
+		var pair_sig := "%s|%s" % [ev_type, EvoTypes.make_pair_key(fa, fb) if (fa != "" and fb != "") else fa]
+		if ev_type in ["trade", "pact", "walled_union", "union", "merge", "symbiosis"] and seen_pairs.has(pair_sig):
+			continue
+		seen_pairs[pair_sig] = true
+		ranked.append({"rank": rank, "ev": ev})
+
+	if ranked.is_empty():
+		return {}
+	ranked.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["rank"]) < int(b["rank"])
+	)
+
+	var snippets: Array[String] = []
+	var count := mini(2, ranked.size())
+	for i in range(count):
+		snippets.append(_format_headline_event(ranked[i]["ev"] as Dictionary))
+
+	var top_type := str((ranked[0]["ev"] as Dictionary)["type"])
+	return {
+		"text": "G%d · %s" % [world_state.generation, " · ".join(snippets)],
+		"color": EvoUiStyle.get_interaction_color(top_type)
+	}
+
+
+func _format_headline_event(ev: Dictionary) -> String:
+	var ev_type := str(ev["type"])
+	var callout := EvoUiStyle.get_interaction_callout(ev_type, lang)
+	var icon := str(callout["icon"])
+	var lbl := str(callout["label"])
+	var actor := _short_toast_actor(str(ev["actor_name"]) if ev.has("actor_name") else "")
+	var target := _short_toast_actor(str(ev["target_name"]) if ev.has("target_name") else "")
+	var cas := int(ev["casualties"]) if ev.has("casualties") else 0
+	var mag := int(round(float(ev["magnitude"]))) if ev.has("magnitude") else 0
+	var delta_str := ""
+	if cas > 0:
+		delta_str = " (-%d)" % cas
+	elif mag > 0 and ev_type in ["raid", "pillage", "trade", "aid", "tribute", "demand_tribute"]:
+		delta_str = " (+%d)" % mag
+
+	if actor != "" and target != "" and actor != target:
+		if ev_type in ["pact", "walled_union", "union", "merge", "trade", "symbiosis"]:
+			return "%s %s: %s ↔ %s%s" % [icon, lbl, actor, target, delta_str]
+		if ev_type in ["war", "conquer", "raid", "pillage", "siege", "betrayal", "revolt", "tribute", "demand_tribute", "aid", "epidemic_spread"]:
+			return "%s %s → %s%s" % [icon, actor, target, delta_str]
+		return "%s %s · %s → %s%s" % [icon, lbl, actor, target, delta_str]
+	if actor != "":
+		return "%s %s · %s%s" % [icon, lbl, actor, delta_str]
+	return "%s %s" % [icon, lbl]
+
+
+static func _short_toast_actor(raw_name: String) -> String:
+	var s := raw_name.strip_edges()
+	var paren_idx := s.find(" (")
+	if paren_idx > 0:
+		s = s.substr(0, paren_idx).strip_edges()
+	for prefix in ["Homínidos del ", "Homínidos de la ", "Clan del ", "Clan de la "]:
+		if s.begins_with(prefix):
+			s = s.substr(prefix.length()).strip_edges()
+			break
+	if s.length() > 16:
+		return s.substr(0, 15) + "…"
+	return s
 
 
 func _get_right_inset_px() -> float:
@@ -377,8 +491,7 @@ func _fit_camera_to_world(immediate: bool = false) -> void:
 	if world_state == null:
 		camera.reset_camera(immediate)
 		return
-	var bounds := EvoWorldCoords.map_bounds_xz(world_state)
-	camera.fit_map_bounds(bounds[0], bounds[1], _get_right_inset_px(), immediate)
+	camera.fit_world(world_state, _get_right_inset_px(), immediate)
 
 
 func _focus_camera_on_hex_or_pair(from_hex: String, to_hex: String) -> void:
@@ -427,12 +540,24 @@ static func _turn_event_priority(ev_type: String) -> int:
 			return 4
 		"siege":
 			return 5
-		"raid":
+		"raid", "pillage":
 			return 6
 		"raid_repelled", "war_repelled":
 			return 7
 		"vassal", "pact", "break_pact":
 			return 8
+		"epidemic", "epidemic_spread", "famine", "tragedy_of_commons":
+			return 9
+		"tribute", "demand_tribute", "aid":
+			return 10
+		"colonize", "refugee_flight", "city_split":
+			return 11
+		"trade", "symbiosis", "offer_pact", "offer_union":
+			return 12
+		"cultural_innovation", "baldwin_trait", "fortify":
+			return 14
+		"proposal_rejected", "envoy", "ally_support", "trade_blocked":
+			return 16
 	return 99
 
 
@@ -540,10 +665,12 @@ func _on_state_imported(new_state: EvoTypes.WorldState) -> void:
 	world_renderer.selected_deme_id = sel_deme
 	world_renderer.selected_hex_id = sel_hex
 	world_renderer.highlighted_lineage_id = ""
+	hud.hotbar_dock.set_highlighted_lineage("")
 	hud.sync_selection(sel_deme, sel_hex)
 	EvoDecisionModel.evaluate_all_demes(world_state, lang)
 	world_renderer.set_world_state(world_state)
 	hud.refresh(world_state)
+	camera.set_yaw(EvoCameraController.get_scenario_default_yaw(world_state.preset_id), true)
 	_fit_camera_to_world(true)
 
 
@@ -647,7 +774,12 @@ func _on_camera_preset_requested(action: String, value: float) -> void:
 		_fit_camera_to_world(false)
 	elif action == "reset":
 		camera.reset_camera(false)
+		if world_state != null:
+			camera.set_yaw(EvoCameraController.get_scenario_default_yaw(world_state.preset_id), false)
 		_fit_camera_to_world(false)
+	elif action == "reset_orbit":
+		var target_yaw := EvoCameraController.get_scenario_default_yaw(world_state.preset_id) if world_state != null else EvoCameraRig3D.DEFAULT_YAW
+		camera.set_yaw(target_yaw, false)
 	else:
 		camera.apply_preset(action)
 
@@ -693,7 +825,12 @@ func _on_hud_hex_jump_requested(hex_id: String, deme_id: String) -> void:
 
 func _on_lineage_highlight_requested(lineage_id: String) -> void:
 	world_renderer.highlighted_lineage_id = lineage_id
+	hud.hotbar_dock.set_highlighted_lineage(lineage_id)
 	world_renderer.refresh_overlay(world_state)
+
+
+func _on_lineage_clear_requested() -> void:
+	hud._on_lineage_highlight_from_modal("")
 
 
 func _on_inject_trait_requested(_deme_id: String, _trait_id: String) -> void:

@@ -289,6 +289,86 @@ const INTERACTION_TAGS: Dictionary = {
 	"none": "IDL"
 }
 
+const INTERACTION_CALLOUTS: Dictionary = {
+	# Conflict
+	"war": ["⚔", "Guerra", "War"],
+	"conquer": ["⚔", "Conquista", "Conquer"],
+	"conflict": ["⚔", "Conflicto", "Conflict"],
+	"siege": ["🏰", "Asedio", "Siege"],
+	"raid": ["🔥", "Saqueo", "Raid"],
+	"pillage": ["🔥", "Pillaje", "Pillage"],
+	"betrayal": ["💔", "Traición", "Betrayal"],
+	"betray": ["💔", "Traición", "Betrayal"],
+	"revolt": ["✊", "Rebelión", "Revolt"],
+	"vendetta": ["⚔", "Vendetta", "Feud"],
+	"feud": ["⚔", "Rencor", "Feud"],
+	"war_repelled": ["🛡", "Repelido", "Repelled"],
+	"raid_repelled": ["🛡", "Repelido", "Repelled"],
+	"fortify": ["🛡", "Fortificar", "Fortify"],
+	"defense": ["🛡", "Defensa", "Defense"],
+	"ally_support": ["🛡", "Refuerzo", "Support"],
+	# Diplomacy
+	"pact": ["🤝", "Pacto", "Pact"],
+	"offer_pact": ["✉", "Propone Pacto", "Offer Pact"],
+	"accept_pact": ["🤝", "Pacto", "Pact"],
+	"diplomacy": ["🤝", "Diplomacia", "Diplomacy"],
+	"aid": ["✚", "Ayuda", "Aid"],
+	"cooperate": ["🤝", "Cooperar", "Cooperate"],
+	"truce": ["🕊", "Tregua", "Truce"],
+	"break_pact": ["💔", "Rompe Pacto", "Break Pact"],
+	"proposal_rejected": ["✖", "Rechazo", "Rejected"],
+	"envoy": ["✉", "Enviado", "Envoy"],
+	"vassal": ["👑", "Vasallo", "Vassal"],
+	"walled_union": ["🏛", "Unión", "Union"],
+	"union": ["🏛", "Unión", "Union"],
+	"merge": ["🏛", "Unión", "Union"],
+	"absorption": ["🏛", "Absorción", "Absorbed"],
+	"offer_union": ["🏛", "Propone Unión", "Offer Union"],
+	"accept_union": ["🏛", "Unión", "Union"],
+	"unite": ["🏛", "Unión", "Union"],
+	# Economy
+	"trade": ["⚖", "Comercio", "Trade"],
+	"exchange": ["⚖", "Comercio", "Trade"],
+	"trade_blocked": ["⛔", "Bloqueado", "Blocked"],
+	"tribute": ["👑", "Tributo", "Tribute"],
+	"demand_tribute": ["👑", "Exige Tributo", "Tribute"],
+	"pay_tribute": ["👑", "Tributo", "Tribute"],
+	"symbiosis": ["🌿", "Simbiosis", "Symbiosis"],
+	"economy": ["🌾", "Economía", "Economy"],
+	"harvest": ["🌾", "Cosecha", "Harvest"],
+	"forage": ["🌾", "Forrajeo", "Forage"],
+	"intensify": ["⛏", "Explotar", "Exploit"],
+	"overexploit": ["⛏", "Explotar", "Exploit"],
+	# Ecology & Evolution
+	"colonize": ["🌱", "Colonia", "Settle"],
+	"settle": ["🌱", "Colonia", "Settle"],
+	"migration": ["🌱", "Colonia", "Settle"],
+	"migrate": ["🌱", "Colonia", "Settle"],
+	"refugee_flight": ["🏃", "Refugiados", "Refugees"],
+	"city_split": ["⚡", "Escisión", "City Split"],
+	"epidemic": ["☣", "Epidemia", "Plague"],
+	"epidemic_spread": ["☣", "Contagio", "Plague"],
+	"plague": ["☣", "Epidemia", "Plague"],
+	"epidemic_recovered": ["✚", "Inmune", "Immune"],
+	"famine": ["⚠", "Hambruna", "Famine"],
+	"tragedy_of_commons": ["⚠", "Colapso K", "Depleted"],
+	"extinction": ["☠", "Extinción", "Extinction"],
+	"total_extinction": ["☠", "Extinción", "Extinction"],
+	"baldwin_trait": ["🧬", "Baldwin", "Baldwin"],
+	"baldwin": ["🧬", "Baldwin", "Baldwin"],
+	"cultural_innovation": ["✦", "Innovación", "Innovation"],
+	"innovate": ["✦", "Innovar", "Innovate"],
+	"cultural_schism": ["✦", "Cisma", "Schism"],
+	"cultural_loss": ["⚠", "Pérdida", "Loss"],
+	"allopatric_speciation": ["🧬", "Especiación", "Speciation"],
+	"speciation": ["🧬", "Especiación", "Speciation"],
+	"weather": ["🌤", "Clima", "Weather"],
+	"single_survivor": ["👑", "Hegemonía", "Hegemony"],
+	"ecological_equilibrium": ["🌿", "Equilibrio", "Equilibrium"],
+	"milestone": ["★", "Hito", "Milestone"],
+	"none": ["•", "Calma", "Idle"]
+}
+
 static var _cached_theme: Theme = null
 static var _cached_display_font: Font = null
 static var _cached_ui_font: Font = null
@@ -801,6 +881,21 @@ static func get_interaction_tag(event_type: String) -> String:
 	if INTERACTION_TAGS.has(event_type):
 		return str(INTERACTION_TAGS[event_type])
 	return "EVT"
+
+
+static func get_interaction_callout(ev_type: String, lang: String = "es") -> Dictionary:
+	if INTERACTION_CALLOUTS.has(ev_type):
+		var entry: Array = INTERACTION_CALLOUTS[ev_type]
+		return {
+			"icon": str(entry[0]),
+			"label": str(entry[2]) if lang == "en" else str(entry[1])
+		}
+	return {"icon": "•", "label": EvoI18n.event_verb(ev_type, lang)}
+
+
+static func format_interaction_pill(ev_type: String, lang: String = "es") -> String:
+	var c := get_interaction_callout(ev_type, lang)
+	return "%s %s" % [str(c["icon"]), str(c["label"])]
 
 
 # ==============================================================================

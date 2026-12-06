@@ -684,10 +684,7 @@ func _create_interaction_card(ev: Dictionary) -> Control:
 	vb.add_child(top_row)
 
 	var type_pill := EvoUiWidgets.StatusPill.new()
-	type_pill.set_status(
-		"%s · %s" % [EvoUiStyle.get_interaction_tag(ev_type), EvoUiStyle.get_event_type_label(ev_type, _lang)],
-		ev_color
-	)
+	type_pill.set_status(EvoUiStyle.format_interaction_pill(ev_type, _lang), ev_color, "", false)
 	top_row.add_child(type_pill)
 
 	if actor_name != "":

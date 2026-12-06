@@ -14,7 +14,7 @@ signal quit_requested()
 
 const CAMERA_PRESETS: Array[Dictionary] = [
 	{"i18n": "camera.low_diorama", "action": "pitch", "value": 30.0},
-	{"i18n": "camera.isometric", "action": "pitch", "value": 44.0},
+	{"i18n": "camera.isometric", "action": "pitch", "value": 55.0},
 	{"i18n": "camera.tactical", "action": "pitch", "value": 58.0},
 	{"i18n": "camera.strategic_top", "action": "pitch", "value": 72.0},
 	{"i18n": "camera.fit_map", "action": "fit", "value": 0.0},
@@ -149,7 +149,10 @@ func set_language(lang: String) -> void:
 
 	_cam_hdr_lbl.text = EvoI18n.t(_lang, "camera.title").to_upper()
 	for i in range(CAMERA_PRESETS.size()):
-		_cam_buttons[i].text = EvoI18n.t(_lang, str(CAMERA_PRESETS[i]["i18n"]))
+		var preset := CAMERA_PRESETS[i]
+		var lbl := EvoI18n.t(_lang, str(preset["i18n"]))
+		_cam_buttons[i].text = lbl
+		_cam_buttons[i].tooltip_text = "%s (%d°)" % [lbl, int(preset["value"])] if str(preset["action"]) == "pitch" else lbl
 
 	_data_hdr_lbl.text = EvoUiStyle.tr_text(_lang, "IDIOMA Y GUARDADO", "LANGUAGE & DATA")
 	_lang_lbl.text = EvoI18n.t(_lang, "top.lang")

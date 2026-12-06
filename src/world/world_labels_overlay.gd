@@ -5,8 +5,10 @@ const MAX_VISIBLE_BADGES: int = 5
 const MAX_OFFSCREEN_PINGS: int = 3
 const OFFSCREEN_MIN_PRIORITY: int = 60
 
-const SAFE_TOP: float = 62.0
+const SAFE_TOP: float = 64.0
 const SAFE_BOTTOM_PAD: float = 68.0
+const SAFE_BOTTOM_BANNER_PAD: float = 104.0
+const SAFE_BOTTOM_TRAY_PAD: float = 128.0
 const SAFE_LEFT: float = 14.0
 const SAFE_RIGHT_EXPANDED: float = 356.0
 const SAFE_RIGHT_COLLAPSED: float = 16.0
@@ -19,18 +21,23 @@ const SHADOW_COL := Color(0.0, 0.0, 0.0, 0.48)
 
 const DEOVERLAP_OFFSETS: Array[Vector2] = [
 	Vector2(0.0, 0.0),
-	Vector2(0.0, -24.0),
-	Vector2(0.0, 24.0),
-	Vector2(34.0, -16.0),
-	Vector2(-34.0, -16.0),
-	Vector2(34.0, 18.0),
-	Vector2(-34.0, 18.0),
-	Vector2(0.0, -48.0),
-	Vector2(0.0, 48.0),
-	Vector2(58.0, 0.0),
-	Vector2(-58.0, 0.0),
-	Vector2(48.0, -38.0),
-	Vector2(-48.0, -38.0)
+	Vector2(0.0, -26.0),
+	Vector2(0.0, 26.0),
+	Vector2(38.0, -18.0),
+	Vector2(-38.0, -18.0),
+	Vector2(38.0, 20.0),
+	Vector2(-38.0, 20.0),
+	Vector2(0.0, -52.0),
+	Vector2(0.0, 52.0),
+	Vector2(66.0, 0.0),
+	Vector2(-66.0, 0.0),
+	Vector2(56.0, -40.0),
+	Vector2(-56.0, -40.0),
+	Vector2(56.0, 42.0),
+	Vector2(-56.0, 42.0),
+	Vector2(0.0, -78.0),
+	Vector2(88.0, -24.0),
+	Vector2(-88.0, -24.0)
 ]
 
 var world_renderer: EvoWorldRenderer = null
@@ -111,10 +118,12 @@ func _draw() -> void:
 	var safe_rect := _compute_safe_rect(vp_size)
 	var occupied: Array[Rect2] = []
 
-	# Reserve bottom-left chronicle feed footprint when expanded
-	var feed_open: bool = hud != null and hud.banners_toasts != null and not bool(hud.banners_toasts.is_collapsed())
-	if feed_open:
-		occupied.append(Rect2(0.0, vp_size.y - 260.0, 356.0, 260.0))
+	# Reserve bottom-left chronicle feed footprint
+	if hud != null and hud.banners_toasts != null:
+		if bool(hud.banners_toasts.is_collapsed()):
+			occupied.append(Rect2(0.0, vp_size.y - 110.0, 340.0, 110.0))
+		else:
+			occupied.append(Rect2(0.0, vp_size.y - 302.0, 340.0, 302.0))
 
 	var building_rects: Array[Rect2] = []
 	_draw_settlement_nameplates(cam, safe_rect, occupied, building_rects)
@@ -127,8 +136,14 @@ func _draw() -> void:
 func _compute_safe_rect(vp_size: Vector2) -> Rect2:
 	var inspector_open: bool = hud != null and hud.inspector_panel != null and not bool(hud.inspector_panel.is_collapsed())
 	var right_margin := SAFE_RIGHT_EXPANDED if inspector_open else SAFE_RIGHT_COLLAPSED
+	var bottom_pad := SAFE_BOTTOM_PAD
+	if hud != null and hud.hotbar_dock != null:
+		if hud.hotbar_dock.is_tray_open():
+			bottom_pad = SAFE_BOTTOM_TRAY_PAD
+		elif hud.hotbar_dock.is_status_banner_visible():
+			bottom_pad = SAFE_BOTTOM_BANNER_PAD
 	var w := maxf(180.0, vp_size.x - SAFE_LEFT - right_margin)
-	var h := maxf(160.0, vp_size.y - SAFE_TOP - SAFE_BOTTOM_PAD)
+	var h := maxf(160.0, vp_size.y - SAFE_TOP - bottom_pad)
 	return Rect2(SAFE_LEFT, SAFE_TOP, w, h)
 
 
@@ -189,13 +204,25 @@ func _measure_settlement_pill(item: Dictionary) -> Dictionary:
 	var name_w := _font_bold.get_string_size(short_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 	var pop_w := _font_mono.get_string_size(pop_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 
-	var pips := _build_status_pips(item)
+	var lang := world_renderer.lang
+	var pips := _build_status_pips(item, lang)
 	var show_action := bool(item["is_selected"]) or bool(item["is_hovered"])
+	var raw_act := str(item["action_label"]) if item.has("action_label") else str(EvoUiStyle.get_interaction_callout(str(item["action_type"]), lang)["label"])
+	var action_label := _truncate(raw_act, 16)
+	var action_w := (_font_bold.get_string_size(action_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0) if show_action else 0.0
 	var has_footer := not pips.is_empty() or show_action
 
+	var footer_w := 16.0
+	for pip in pips:
+		var pw := _font_bold.get_string_size(str(pip["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
+		pip["width"] = pw
+		footer_w += pw + 4.0
+	if show_action:
+		footer_w += action_w + 4.0
+
 	var row1_w := 9.0 + roman_w + 5.0 + name_w + 10.0 + pop_w + 8.0
-	var pill_w := clampf(row1_w, 134.0, 218.0)
-	var pill_h := 44.0 if has_footer else 30.0
+	var pill_w := clampf(maxf(row1_w, footer_w if has_footer else 0.0), 138.0, 260.0)
+	var pill_h := 46.0 if has_footer else 30.0
 
 	return {
 		"size": Vector2(pill_w, pill_h),
@@ -205,22 +232,24 @@ func _measure_settlement_pill(item: Dictionary) -> Dictionary:
 		"pop_str": pop_str,
 		"pop_w": pop_w,
 		"pips": pips,
+		"action_label": action_label,
+		"action_w": action_w,
 		"show_action": show_action,
 		"has_footer": has_footer
 	}
 
 
-func _build_status_pips(item: Dictionary) -> Array[Dictionary]:
+func _build_status_pips(item: Dictionary, lang: String) -> Array[Dictionary]:
 	var pips: Array[Dictionary] = []
 	if bool(item["is_besieged"]):
-		pips.append({"text": "SGE", "color": EvoUiStyle.STATUS_DANGER})
+		pips.append({"text": EvoUiStyle.format_interaction_pill("siege", lang), "color": EvoUiStyle.STATUS_DANGER})
 	if bool(item["is_infected"]):
-		pips.append({"text": "EPI", "color": Color("#84CC16")})
+		pips.append({"text": EvoUiStyle.format_interaction_pill("epidemic", lang), "color": Color("#84CC16")})
 	if bool(item["is_starving"]) and pips.size() < 2:
-		pips.append({"text": "FAM", "color": Color("#F97316")})
+		pips.append({"text": EvoUiStyle.format_interaction_pill("famine", lang), "color": Color("#F97316")})
 	var pacts := int(item["pact_count"])
 	if pacts > 0 and pips.size() < 2:
-		pips.append({"text": "P×%d" % pacts, "color": Color("#10B981")})
+		pips.append({"text": "🤝 ×%d" % pacts, "color": Color("#10B981")})
 	return pips
 
 
@@ -308,7 +337,7 @@ func _render_settlement_pill(rect: Rect2, item: Dictionary, layout: Dictionary) 
 	var sal_col := Color("#84CC16") if bool(item["is_infected"]) else (EvoUiStyle.STATUS_INFO if sal_r >= 0.65 else EvoUiStyle.STATUS_WARN)
 	_draw_micro_bar(Rect2(x + left_w + gap, bar_y, right_w, 3.0), sal_r, sal_col)
 
-	# Optional Row 3: Status pips (<= 2) + action tag (on select/hover)
+	# Optional Row 3: Plain-word crisis/pact chips (<= 2) + plain action label (on select/hover)
 	if bool(layout["has_footer"]):
 		var fx := x
 		var fy := rect.position.y + 28.0
@@ -316,23 +345,23 @@ func _render_settlement_pill(rect: Rect2, item: Dictionary, layout: Dictionary) 
 		for pip_dict in pips:
 			var txt := str(pip_dict["text"])
 			var pcol: Color = pip_dict["color"]
-			var pw := _font_mono.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 8.0
-			var pr := Rect2(fx, fy, pw, 12.0)
+			var pw: float = float(pip_dict["width"])
+			var pr := Rect2(fx, fy, pw, 14.0)
 			draw_rect(pr, Color(pcol.r, pcol.g, pcol.b, 0.22), true)
 			draw_rect(pr, Color(pcol.r, pcol.g, pcol.b, 0.72), false, 1.0)
-			draw_string(_font_mono, Vector2(fx + 4.0, fy + 9.2), txt, HORIZONTAL_ALIGNMENT_LEFT, pw, 9, pcol.lightened(0.32))
+			draw_string(_font_bold, Vector2(fx + 5.0, fy + 10.6), txt, HORIZONTAL_ALIGNMENT_LEFT, pw - 4.0, 10, pcol.lightened(0.32))
 			fx += pw + 4.0
 
 		if bool(layout["show_action"]):
-			var act_tag := str(item["action_tag"])
+			var act_lbl := str(layout["action_label"])
 			var act_col: Color = item["action_color"]
-			var aw := _font_mono.get_string_size(act_tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 8.0
+			var aw: float = float(layout["action_w"])
 			var ax := rect.end.x - aw - 7.0
 			if ax >= fx + 2.0:
-				var ar := Rect2(ax, fy, aw, 12.0)
+				var ar := Rect2(ax, fy, aw, 14.0)
 				draw_rect(ar, Color(act_col.r, act_col.g, act_col.b, 0.22), true)
 				draw_rect(ar, Color(act_col.r, act_col.g, act_col.b, 0.68), false, 1.0)
-				draw_string(_font_mono, Vector2(ax + 4.0, fy + 9.2), act_tag, HORIZONTAL_ALIGNMENT_LEFT, aw, 9, act_col.lightened(0.32))
+				draw_string(_font_bold, Vector2(ax + 5.0, fy + 10.6), act_lbl, HORIZONTAL_ALIGNMENT_LEFT, aw - 4.0, 10, act_col.lightened(0.32))
 
 
 func _draw_interaction_badges(
@@ -341,6 +370,7 @@ func _draw_interaction_badges(
 	occupied: Array[Rect2]
 ) -> Array[Dictionary]:
 	var badges := world_renderer.get_interaction_badges()
+	var lang := world_renderer.lang
 	var offscreen: Array[Dictionary] = []
 	var drawn := 0
 
@@ -358,15 +388,18 @@ func _draw_interaction_badges(
 		if drawn >= MAX_VISIBLE_BADGES:
 			continue
 
-		var label_txt := _truncate(str(badge["label"]), 22)
+		var raw_label := str(badge["label"]).strip_edges()
+		if raw_label == "":
+			raw_label = EvoUiStyle.format_interaction_pill(str(badge["event_type"]), lang)
+		var label_txt := _truncate(raw_label, 26)
 		var envoy_txt := str(badge["envoy"]).strip_edges()
 		var show_envoy := envoy_txt != "" and (drawn < 2 or prio >= 100)
 		var quote_str := "«%s»" % _truncate(envoy_txt, 32) if show_envoy else ""
 
-		var lbl_w := _font_mono.get_string_size(label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		var lbl_w := _font_bold.get_string_size(label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		var quote_w := _font_ui.get_string_size(quote_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x if show_envoy else 0.0
-		var pill_w := clampf(maxf(lbl_w + 20.0, quote_w + 18.0), 58.0, 214.0)
-		var pill_h := 34.0 if show_envoy else 20.0
+		var pill_w := clampf(maxf(lbl_w + 22.0, quote_w + 18.0), 66.0, 236.0)
+		var pill_h := 36.0 if show_envoy else 22.0
 		var pill_size := Vector2(pill_w, pill_h)
 
 		var ideal_pos := Vector2(sp.x - pill_w * 0.5, sp.y - pill_h - 10.0)
@@ -384,12 +417,11 @@ func _draw_interaction_badges(
 			draw_style_box(_box_glow, placed.grow(2.0))
 		draw_style_box(box, placed)
 
-		# Semantic dot + crisp mono label
-		var dot_center := Vector2(placed.position.x + 8.0, placed.position.y + 10.0)
+		var dot_center := Vector2(placed.position.x + 8.0, placed.position.y + 11.0)
 		draw_circle(dot_center, 3.0, col.lightened(0.15))
 		draw_string(
-			_font_mono,
-			Vector2(placed.position.x + 15.0, placed.position.y + 13.5),
+			_font_bold,
+			Vector2(placed.position.x + 15.0, placed.position.y + 14.5),
 			label_txt,
 			HORIZONTAL_ALIGNMENT_LEFT,
 			placed.size.x - 20.0,
@@ -400,7 +432,7 @@ func _draw_interaction_badges(
 		if show_envoy:
 			draw_string(
 				_font_ui,
-				Vector2(placed.position.x + 8.0, placed.position.y + 27.5),
+				Vector2(placed.position.x + 8.0, placed.position.y + 29.0),
 				quote_str,
 				HORIZONTAL_ALIGNMENT_LEFT,
 				placed.size.x - 14.0,
@@ -420,13 +452,14 @@ func _draw_offscreen_pings(
 		return
 
 	var center := safe_rect.get_center()
-	var inset := safe_rect.grow(-22.0)
+	var inset := safe_rect.grow(-24.0)
 	var half := inset.size * 0.5
 	if half.x <= 10.0 or half.y <= 10.0:
 		return
 
+	var lang := world_renderer.lang
 	var count := mini(MAX_OFFSCREEN_PINGS, candidates.size())
-	var used_spots: Array[Vector2] = []
+	var used_rects: Array[Rect2] = []
 
 	for i in range(count):
 		var badge := candidates[i]
@@ -439,36 +472,54 @@ func _draw_offscreen_pings(
 			dir = Vector2.RIGHT
 		dir = dir.normalized()
 
+		var col: Color = badge["color"]
+		var pill_txt := EvoUiStyle.format_interaction_pill(str(badge["event_type"]), lang)
+		var txt_w := _font_bold.get_string_size(pill_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		var pill_w := clampf(txt_w + 16.0, 62.0, 136.0)
+		var pill_h := 22.0
+		var pill_size := Vector2(pill_w, pill_h)
+
 		var tx := (half.x / absf(dir.x)) if absf(dir.x) > 1e-4 else INF
 		var ty := (half.y / absf(dir.y)) if absf(dir.y) > 1e-4 else INF
 		var edge_pos := center + dir * minf(tx, ty)
 
-		# Slight nudge if two off-screen pings collide on the same edge
+		var min_p := safe_rect.position + Vector2(8.0, 8.0)
+		var max_p := safe_rect.end - pill_size - Vector2(8.0, 8.0)
+		if max_p.x < min_p.x or max_p.y < min_p.y:
+			continue
+
 		var perp := Vector2(-dir.y, dir.x)
-		for prev in used_spots:
-			if edge_pos.distance_to(prev) < 34.0:
-				edge_pos = (edge_pos + perp * 34.0).clamp(inset.position, inset.end)
-		used_spots.append(edge_pos)
+		var pill_pos := (edge_pos - pill_size * 0.5).clamp(min_p, max_p)
+		var pill_rect := Rect2(pill_pos, pill_size)
+		for _try in range(4):
+			var hit := false
+			for prev_rect in used_rects:
+				if pill_rect.intersects(prev_rect):
+					pill_pos = (pill_pos + perp * (pill_h + 8.0)).clamp(min_p, max_p)
+					pill_rect = Rect2(pill_pos, pill_size)
+					hit = true
+					break
+			if not hit:
+				break
+		used_rects.append(pill_rect.grow(4.0))
 		_drawn_pings += 1
 
-		var col: Color = badge["color"]
-		var tag := EvoUiStyle.get_interaction_tag(str(badge["event_type"]))
-		var pill_rect := Rect2(edge_pos - Vector2(22.0, 10.0), Vector2(44.0, 20.0))
 		var box := _get_badge_box(Color(col.r, col.g, col.b, 0.85))
 		draw_style_box(box, pill_rect)
 
-		# Directional chevron outside the pill edge
-		var tip := edge_pos + dir * 16.0
-		var base_c := edge_pos + dir * 10.0
+		var rx := (pill_w * 0.5 + 3.0) / maxf(absf(dir.x), 0.01)
+		var ry := (pill_h * 0.5 + 3.0) / maxf(absf(dir.y), 0.01)
+		var base_c := pill_rect.get_center() + dir * minf(rx, ry)
+		var tip := base_c + dir * 6.0
 		var tri := PackedVector2Array([tip, base_c + perp * 4.5, base_c - perp * 4.5])
 		draw_colored_polygon(tri, col.lightened(0.20))
 
 		draw_string(
-			_font_mono,
-			Vector2(pill_rect.position.x + 8.0, pill_rect.position.y + 13.5),
-			tag,
+			_font_bold,
+			Vector2(pill_rect.position.x + 8.0, pill_rect.position.y + 14.5),
+			pill_txt,
 			HORIZONTAL_ALIGNMENT_LEFT,
-			34.0,
+			pill_w - 14.0,
 			10,
 			col.lightened(0.36)
 		)

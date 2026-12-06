@@ -61,8 +61,11 @@ var _popover_close_btn: Button
 
 var _weather_pill: PanelContainer
 var _weather_glyph: EvoUiWidgets.VectorGlyph
+var _weather_phase_lbl: Label
+var _weather_phase_sep: Label
 var _gen_label: Label
 var _sea_label: Label
+var _last_weather_pill_key: String = ""
 var _thinking_pill: PanelContainer
 var _thinking_lbl: Label
 var _pressure_pill: PanelContainer
@@ -175,14 +178,29 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 	_sea_label.text = "%d%%" % sea_pct
 
 	var w_visual := _weather_visual(state.weather_phase)
-	_weather_glyph.set_glyph(str(w_visual["glyph"]), w_visual["color"] as Color, 14.0)
+	var w_col: Color = w_visual["color"] as Color
+	_weather_glyph.set_glyph(str(w_visual["glyph"]), w_col, 14.0)
+
+	var is_special_weather := state.weather_phase != "normal"
+	_weather_phase_lbl.visible = is_special_weather
+	_weather_phase_sep.visible = is_special_weather
+	if is_special_weather:
+		var short_w := EvoI18n.t(lang, "weather.short." + state.weather_phase)
+		_weather_phase_lbl.text = "%s %dt" % [short_w, maxi(1, state.weather_turns_left)]
+		_weather_phase_lbl.add_theme_color_override("font_color", w_col.lightened(0.28))
+	if _last_weather_pill_key != state.weather_phase:
+		_last_weather_pill_key = state.weather_phase
+		var pill_box := EvoUiStyle.make_card_panel(6, 3, EvoUiStyle.RADIUS_MD, w_col) if is_special_weather else EvoUiStyle.make_card_panel(6, 3, EvoUiStyle.RADIUS_MD)
+		_weather_pill.add_theme_stylebox_override("panel", pill_box)
 
 	var season_lbl := EvoI18n.t(lang, "top.season." + state.season)
 	var cur_w := EvoI18n.t(lang, "weather." + state.weather_phase)
+	var cur_eff := EvoI18n.t(lang, "weather.effect." + state.weather_phase)
 	var nxt_w := EvoI18n.t(lang, "weather." + state.next_weather_phase)
-	_weather_pill.tooltip_text = "%s · %s\n%s\n%s: %d%%" % [
+	_weather_pill.tooltip_text = "%s · %s (%s)\n%s\n%s: %d%%" % [
 		season_lbl,
 		cur_w,
+		cur_eff,
 		EvoI18n.t(lang, "weather.forecast", {"next": nxt_w, "turns": str(state.weather_turns_left)}),
 		EvoI18n.t(lang, "tool.sea_level"),
 		sea_pct
@@ -298,7 +316,7 @@ func _build_left_cluster(parent: HBoxContainer) -> void:
 	parent.add_child(left_hb)
 
 	preset_option = OptionButton.new()
-	preset_option.custom_minimum_size = Vector2(158, 30)
+	preset_option.custom_minimum_size = Vector2(150, 30)
 	preset_option.fit_to_longest_item = false
 	preset_option.clip_text = true
 	preset_option.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -406,6 +424,21 @@ func _build_right_cluster(parent: HBoxContainer) -> void:
 
 	_weather_glyph = EvoUiWidgets.VectorGlyph.new("weather_sun", EvoUiStyle.ACCENT_GOLD_BRIGHT, 14.0)
 	w_hb.add_child(_weather_glyph)
+
+	_weather_phase_lbl = Label.new()
+	_weather_phase_lbl.visible = false
+	EvoUiStyle.style_label(_weather_phase_lbl, "secondary")
+	_weather_phase_lbl.add_theme_font_override("font", EvoUiStyle.get_ui_semibold_font())
+	_weather_phase_lbl.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_XS)
+	_weather_phase_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	w_hb.add_child(_weather_phase_lbl)
+
+	_weather_phase_sep = Label.new()
+	_weather_phase_sep.text = "·"
+	_weather_phase_sep.visible = false
+	EvoUiStyle.style_label(_weather_phase_sep, "muted")
+	_weather_phase_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	w_hb.add_child(_weather_phase_sep)
 
 	_gen_label = Label.new()
 	_gen_label.text = "A1 · G0"
