@@ -7,6 +7,7 @@ static func run(r) -> void:
 	_test_3d_world_pipeline(r)
 	_test_obsidian_atlas_hud_and_modals(r)
 	_test_domain_regressions_and_stats(r)
+	_test_clarity_and_stability_regressions(r)
 
 
 static func _boot_main_scene(r) -> EvoMainController:
@@ -1366,3 +1367,288 @@ static func _test_domain_regressions_and_stats(r) -> void:
 		and rd.last_population_delta == -7,
 		"WorldState JSON round-trip preserves stats_history and Deme health/vital fields"
 	)
+
+
+static func _mesh_has_valid_outward_normals(mesh: ArrayMesh) -> bool:
+	if mesh == null or mesh.get_surface_count() == 0:
+		return false
+	var arrays := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	if verts.size() < 3 or verts.size() != norms.size():
+		return false
+	for n in norms:
+		if not n.is_finite() or n.length() < 0.9:
+			return false
+	var center := mesh.get_aabb().get_center()
+	var outward_flux := 0.0
+	for i in range(0, verts.size() - 2, 3):
+		var v0 := verts[i]
+		var v1 := verts[i + 1]
+		var v2 := verts[i + 2]
+		var cw_area_n := (v2 - v0).cross(v1 - v0)
+		var centroid := (v0 + v1 + v2) / 3.0
+		outward_flux += (centroid - center).dot(cw_area_n)
+	return outward_flux > 0.0
+
+
+static func _test_clarity_and_stability_regressions(r) -> void:
+	print("-- Testing Rift Framing, Climate/Flora Stability, Tactical 3D Interactions & Clarity Cues --")
+
+	# 1. Rift Valley visibility & camera framing
+	var rift_yaw := EvoCameraController.get_scenario_default_yaw("preset-rift-savanna")
+	var realms_yaw := EvoCameraController.get_scenario_default_yaw("preset-four-realms")
+	var darwin_yaw := EvoCameraController.get_scenario_default_yaw("preset-darwin-archipelago")
+	r._assert(
+		absf(rift_yaw - 0.5236) < 0.001
+		and is_equal_approx(realms_yaw, 0.18)
+		and is_equal_approx(darwin_yaw, 0.0),
+		"EvoCameraController scenario default yaws frame Rift (+30 deg), Four Realms (0.18), and Darwin (0.0)"
+	)
+	r._assert(
+		is_equal_approx(EvoCameraRig3D.DEFAULT_PITCH_DEG, 55.0),
+		"EvoCameraRig3D.DEFAULT_PITCH_DEG is locked at 55.0"
+	)
+
+	var hm_cell := EvoTypes.HexCell.new()
+	hm_cell.biome = "high_mountain"
+	hm_cell.altitude = 0.88
+	var hm_y := EvoWorldCoords.cell_top_y(hm_cell, 0.15)
+	r._assert(
+		hm_y >= 0.68 and hm_y <= 0.88 and hm_y < 0.90,
+		"EvoWorldCoords.cell_top_y for high_mountain (alt=0.88) stays in zero-occlusion range 0.68..0.88 (< 0.90; got %.3f)" % hm_y
+	)
+
+	# 2. Wobble & climate stability
+	var atmos := EvoWorldAtmosphere3D.new()
+	var climate_cases := [
+		["normal_wet_warm", "wet_warm", "normal"],
+		["normal_dry_cold", "dry_cold", "normal"],
+		["wet_bloom", "wet_warm", "wet_bloom"],
+		["drought", "dry_cold", "drought"],
+		["frost", "dry_cold", "frost"]
+	]
+	atmos.apply_climate("wet_warm", "normal", true)
+	var base_sun_rot := atmos.sun_light.rotation_degrees
+	var sun_rot_stable := true
+	for cc in climate_cases:
+		var season_id := str(cc[1])
+		var weather_id := str(cc[2])
+		atmos.apply_climate(season_id, weather_id, true)
+		if atmos._resolve_preset_key(season_id, weather_id) != str(cc[0]) \
+				or not atmos.sun_light.rotation_degrees.is_equal_approx(base_sun_rot):
+			sun_rot_stable = false
+			break
+	r._assert(sun_rot_stable, "EvoWorldAtmosphere3D keeps sun_light.rotation_degrees identical across all 5 climate presets")
+
+	atmos.apply_climate("dry_cold", "drought", true)
+	r._assert(
+		atmos.fill_light.light_color.b > atmos.fill_light.light_color.r
+		and atmos.environment.fog_light_color.b > atmos.environment.fog_light_color.r,
+		"EvoWorldAtmosphere3D drought fill and fog colors remain cool blue (b > r)"
+	)
+	atmos.free()
+
+	var flora := EvoFloraProps3D.new()
+	var crop_mmi := flora._mm_nodes["crop_patch"] as MultiMeshInstance3D
+	var reeds_mmi := flora._mm_nodes["coastal_reeds"] as MultiMeshInstance3D
+	var pasture_mmi := flora._mm_nodes["pasture_pen"] as MultiMeshInstance3D
+	r._assert(
+		crop_mmi.material_override == flora._rigid_mat and not (crop_mmi.material_override is ShaderMaterial),
+		"EvoFloraProps3D assigns rigid material (not wind shader) to crop_patch"
+	)
+	r._assert(
+		reeds_mmi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		and crop_mmi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		and pasture_mmi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"EvoFloraProps3D disables shadow casting on low ground props (reeds, crops, pasture)"
+	)
+	flora.free()
+
+	# 3. Calm tactical 3D interactions & new actor meshes
+	EvoWorldMeshKit.clear_cache()
+	r._assert(
+		_mesh_has_valid_outward_normals(EvoWorldMeshKit.get_tactical_arrowhead_mesh())
+		and _mesh_has_valid_outward_normals(EvoWorldMeshKit.get_envoy_figure_mesh())
+		and _mesh_has_valid_outward_normals(EvoWorldMeshKit.get_standard_bearer_mesh()),
+		"EvoWorldMeshKit builds valid non-empty outward-normal ArrayMeshes for arrowhead, envoy figure, and standard bearer"
+	)
+
+	var apex_low := EvoInteractions3D._arc_apex_height("trade", false)
+	var apex_mid := EvoInteractions3D._arc_apex_height("war", false)
+	var apex_high := EvoInteractions3D._arc_apex_height("pact", false)
+	var apex_spire := EvoInteractions3D._arc_apex_height("symbiosis", false)
+	r._assert(
+		is_equal_approx(apex_low, 0.30)
+		and is_equal_approx(apex_mid, 0.44)
+		and is_equal_approx(apex_high, 0.58)
+		and is_equal_approx(apex_spire, 0.72)
+		and apex_low < apex_mid and apex_mid < apex_high and apex_high < apex_spire,
+		"EvoInteractions3D stratifies low tactical arc apex clearances at 0.30 < 0.44 < 0.58 < 0.72"
+	)
+
+	var st_tac := EvoPresets.create_preset_world("preset-four-realms", "en")
+	_reset_savanna_board(st_tac)
+	var dk := st_tac.demes.keys()
+	var td0: EvoTypes.Deme = st_tac.demes[dk[0]]
+	var td1: EvoTypes.Deme = st_tac.demes[dk[1]]
+	var td2: EvoTypes.Deme = st_tac.demes[dk[2]]
+	var td3: EvoTypes.Deme = st_tac.demes[dk[3]]
+	_place_deme(st_tac, td0, ["-2,0"], 180, 160.0)
+	_place_deme(st_tac, td1, ["0,0"], 180, 160.0)
+	_place_deme(st_tac, td2, ["2,0"], 180, 160.0)
+	_place_deme(st_tac, td3, ["2,-2"], 180, 160.0)
+	td0.chosen_action = EvoActionMenu.option("trade", td1.id)
+	st_tac.turn_events = [
+		{"type": "pact", "from_hex": td0.hex_id, "to_hex": td1.hex_id, "from_deme": td0.id, "to_deme": td1.id, "actor_name": td0.name, "target_name": td1.name},
+		{"type": "vassal", "from_hex": td0.hex_id, "to_hex": td1.hex_id, "from_deme": td0.id, "to_deme": td1.id, "actor_name": td0.name, "target_name": td1.name},
+		{"type": "symbiosis", "from_hex": td0.hex_id, "to_hex": td1.hex_id, "from_deme": td0.id, "to_deme": td1.id, "actor_name": td0.name, "target_name": td1.name},
+		{"type": "raid", "from_hex": td2.hex_id, "to_hex": td3.hex_id, "from_deme": td2.id, "to_deme": td3.id, "actor_name": td2.name, "target_name": td3.name, "magnitude": 12.0}
+	]
+	st_tac.last_turn_events = st_tac.turn_events.duplicate(true)
+
+	var inter := EvoInteractions3D.new()
+	inter.rebuild(st_tac, td0.id, false, "es")
+	var selected_dim := -1.0
+	var unrelated_dim := -1.0
+	for entry in inter._arc_entries:
+		if bool(entry["is_intention"]):
+			continue
+		var shader_dim := float((entry["ribbon_mat"] as ShaderMaterial).get_shader_parameter("dim_factor"))
+		if str(entry["event_type"]) == "pact":
+			selected_dim = shader_dim
+		elif str(entry["event_type"]) == "raid":
+			unrelated_dim = shader_dim
+	r._assert(
+		is_equal_approx(selected_dim, 1.0) and absf(unrelated_dim - 0.28) < 0.02,
+		"EvoInteractions3D applies selection-scoped dimming (selected=%.2f, unrelated=%.2f)" % [selected_dim, unrelated_dim]
+	)
+
+	var cryptic_tags := ["PCT", "VAS", "SYM", "PLAN"]
+	var badges_es := inter.get_active_badges()
+	var es_joined := ""
+	var es_has_cryptic := false
+	for b in badges_es:
+		var lbl := str(b["label"])
+		es_joined += lbl + " | "
+		for tag in cryptic_tags:
+			if tag in lbl:
+				es_has_cryptic = true
+	r._assert(
+		not es_has_cryptic
+		and "Pacto" in es_joined
+		and "Vasallo" in es_joined
+		and "Simbiosis" in es_joined
+		and "→ ⚖ Comercio" in es_joined,
+		"EvoInteractions3D rebuild(..., 'es') emits plain Spanish badges with zero cryptic acronyms"
+	)
+
+	inter.rebuild(st_tac, td0.id, false, "en")
+	var badges_en := inter.get_active_badges()
+	var en_joined := ""
+	var en_has_cryptic := false
+	for b in badges_en:
+		var lbl := str(b["label"])
+		en_joined += lbl + " | "
+		for tag in cryptic_tags:
+			if tag in lbl:
+				en_has_cryptic = true
+	r._assert(
+		not en_has_cryptic
+		and "Pact" in en_joined
+		and "Vassal" in en_joined
+		and "Symbiosis" in en_joined
+		and "→ ⚖ Trade" in en_joined,
+		"EvoInteractions3D rebuild(..., 'en') emits plain English badges with zero cryptic acronyms"
+	)
+	inter.free()
+
+	# 4. Plain-language UX & explained visual cues
+	var callout_types := [
+		"war", "raid", "siege", "pact", "offer_pact", "aid", "vassal",
+		"walled_union", "trade", "tribute", "symbiosis", "colonize",
+		"epidemic_spread", "cultural_innovation", "envoy"
+	]
+	var callouts_valid := true
+	for ev_type in callout_types:
+		var c_es := EvoUiStyle.get_interaction_callout(ev_type, "es")
+		var c_en := EvoUiStyle.get_interaction_callout(ev_type, "en")
+		var p_es := EvoUiStyle.format_interaction_pill(ev_type, "es")
+		var p_en := EvoUiStyle.format_interaction_pill(ev_type, "en")
+		if str(c_es["icon"]).is_empty() or str(c_es["label"]).is_empty() \
+				or str(c_en["icon"]).is_empty() or str(c_en["label"]).is_empty() \
+				or not (str(c_es["icon"]) in p_es and str(c_es["label"]) in p_es) \
+				or not (str(c_en["icon"]) in p_en and str(c_en["label"]) in p_en):
+			callouts_valid = false
+			break
+	r._assert(
+		callouts_valid
+		and EvoUiStyle.get_interaction_callout("trade", "es")["label"] == "Comercio"
+		and EvoUiStyle.get_interaction_callout("trade", "en")["label"] == "Trade"
+		and EvoUiStyle.get_interaction_callout("raid", "es")["label"] == "Saqueo"
+		and EvoUiStyle.get_interaction_callout("raid", "en")["label"] == "Raid",
+		"EvoUiStyle.get_interaction_callout and format_interaction_pill return icon + localized ES/EN labels"
+	)
+
+	r._assert(
+		not EvoUserSettings.show_intentions_overlay,
+		"EvoUserSettings.show_intentions_overlay defaults to false"
+	)
+
+	var main := _boot_main_scene(r)
+	var hud: EvoMainHud = main.hud
+	var dock: EvoHudHotbarDock = hud.hotbar_dock
+	var top_bar: EvoHudTopBar = hud.top_bar
+
+	r._assert(
+		absf(main.camera.get_yaw() - 0.5236) < 0.001 and is_equal_approx(main.camera.get_pitch_deg(), 55.0),
+		"Default preset-rift-savanna boots camera at +30 deg yaw and 55 deg pitch"
+	)
+
+	dock.set_lens("biome", true)
+	r._assert(not dock._lens_banner.visible, "EvoHudHotbarDock hides Active Lens Banner on 'biome' lens")
+	var all_non_biome_banners_ok := true
+	for lens_id in ["food", "health", "diplomacy", "territory"]:
+		dock.set_lens(lens_id, true)
+		if not dock._lens_banner.visible or not dock.is_status_banner_visible() or dock._lens_swatches_row.get_child_count() == 0:
+			all_non_biome_banners_ok = false
+			break
+	r._assert(
+		all_non_biome_banners_ok,
+		"EvoHudHotbarDock shows Active Lens Banner with swatches for every non-biome lens"
+	)
+	dock.set_lens("biome", true)
+	r._assert(not dock._lens_banner.visible, "EvoHudHotbarDock hides Active Lens Banner again when reset to 'biome'")
+
+	r._assert(not dock._lineage_chip.visible, "EvoHudHotbarDock hides Active Lineage Highlight chip when no lineage is highlighted")
+	var first_lin_id := str(main.world_state.lineage_tree.keys()[0])
+	main._on_lineage_highlight_requested(first_lin_id)
+	r._assert(
+		dock._lineage_chip.visible and dock.is_status_banner_visible() and not dock._lineage_chip_lbl.text.is_empty(),
+		"EvoHudHotbarDock displays Active Lineage Highlight chip when highlighted_lineage_id != ''"
+	)
+	main._on_lineage_highlight_requested("")
+	r._assert(not dock._lineage_chip.visible, "EvoHudHotbarDock hides Active Lineage Highlight chip when cleared")
+
+	main.world_state.weather_phase = "normal"
+	top_bar.refresh(main.world_state, "es")
+	r._assert(not top_bar._weather_phase_lbl.visible, "EvoHudTopBar hides special weather text on 'normal' weather")
+
+	main.world_state.weather_phase = "drought"
+	main.world_state.weather_turns_left = 3
+	top_bar.refresh(main.world_state, "es")
+	var pill_es_texts: Array[String] = []
+	_collect_label_texts(top_bar._weather_pill, pill_es_texts)
+	r._assert(
+		top_bar._weather_phase_lbl.visible and "Sequía" in " ".join(pill_es_texts),
+		"EvoHudTopBar displays localized Spanish weather text ('Sequía') inside _weather_pill"
+	)
+
+	top_bar.refresh(main.world_state, "en")
+	var pill_en_texts: Array[String] = []
+	_collect_label_texts(top_bar._weather_pill, pill_en_texts)
+	r._assert(
+		top_bar._weather_phase_lbl.visible and "Drought" in " ".join(pill_en_texts),
+		"EvoHudTopBar displays localized English weather text ('Drought') inside _weather_pill"
+	)
+	main.free()
