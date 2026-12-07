@@ -2069,4 +2069,60 @@ static func _test_v1_integration_regressions(r) -> void:
 		"Perf #6: EvoWorldLabelsOverlay caches measured settlement payloads and skips idle redraws when unchanged"
 	)
 
+	# 12. HUD popovers & blocking Ollama modal sit above persistent chrome in tree order (hit-testing)
+	var hit_sv := SubViewport.new()
+	hit_sv.size = Vector2i(1600, 960)
+	hit_sv.gui_disable_input = false
+	r.root.add_child(hit_sv)
+	var hit_hud := EvoMainHud.new()
+	hit_sv.add_child(hit_hud)
+	hit_hud.setup(main.world_state, "es")
+	r._assert(
+		hit_hud.inspector_panel.get_index() < hit_hud.banners_toasts.get_index()
+		and hit_hud.banners_toasts.get_index() < hit_hud.hotbar_dock.get_index()
+		and hit_hud.hotbar_dock.get_index() < hit_hud.top_bar.get_index()
+		and hit_hud.top_bar.get_index() < hit_hud.stats_strip.get_chart_drawer().get_index()
+		and hit_hud.stats_strip.get_chart_drawer().get_index() < hit_hud.top_bar.get_matchup_popover().get_index()
+		and hit_hud.top_bar.get_matchup_popover().get_index() < hit_hud.settings_modals.get_index()
+		and hit_hud.settings_modals.get_index() < hit_hud.notebook_modal.get_index(),
+		"HUD tree order matches back-to-front visual stacking for GUI hit-testing"
+	)
+
+	var probe_motion := InputEventMouseMotion.new()
+	hit_hud.settings_modals.set_settings_open(true)
+	probe_motion.position = Vector2(1420.0, 280.0)
+	probe_motion.global_position = probe_motion.position
+	hit_sv.push_input(probe_motion)
+	var settings_hit := hit_sv.gui_get_hovered_control()
+	r._assert(
+		settings_hit != null and hit_hud.settings_modals.is_ancestor_of(settings_hit),
+		"Settings popover captures pointer input over expanded right Inspector panel"
+	)
+
+	hit_hud.settings_modals.set_settings_open(false)
+	hit_hud.banners_toasts.show_milestone("Hit Test", "Overlap check")
+	hit_hud.stats_strip.set_chart_open(true)
+	probe_motion.position = Vector2(580.0, 90.0)
+	probe_motion.global_position = probe_motion.position
+	hit_sv.push_input(probe_motion)
+	var chart_hit := hit_sv.gui_get_hovered_control()
+	var chart_drawer := hit_hud.stats_strip.get_chart_drawer()
+	r._assert(
+		chart_hit != null and (chart_hit == chart_drawer or chart_drawer.is_ancestor_of(chart_hit)),
+		"Chart drawer captures pointer input over active Milestone banner"
+	)
+
+	hit_hud.stats_strip.set_chart_open(false)
+	hit_hud.banners_toasts.clear_transient_banners()
+	hit_hud.settings_modals.show_ollama_offline_popup()
+	probe_motion.position = Vector2(1420.0, 480.0)
+	probe_motion.global_position = probe_motion.position
+	hit_sv.push_input(probe_motion)
+	var ollama_hit := hit_sv.gui_get_hovered_control()
+	r._assert(
+		ollama_hit != null and hit_hud.settings_modals.is_ancestor_of(ollama_hit),
+		"Blocking Ollama modal intercepts pointer input over right Inspector panel"
+	)
+	hit_sv.free()
+
 	main.free()

@@ -320,32 +320,32 @@ func _set_startup_blocked(blocked: bool) -> void:
 
 
 func _build_ui() -> void:
-	# 1. Scoreboard + Top Command Bar + Floating Popovers
-	stats_strip = EvoHudStatsStrip.new()
-	stats_strip.setup(_lang)
-	stats_strip.diplomacy_requested.connect(open_diplomacy_modal)
-	stats_strip.chart_toggled.connect(_on_popover_opened.bind("chart"))
+	# Godot GUI hit-testing follows reverse scene-tree order and ignores z_index,
+	# so children are added back-to-front (base HUD -> floating popovers -> modals).
 
-	top_bar = EvoHudTopBar.new()
-	top_bar.setup(stats_strip, _lang)
-	add_child(top_bar)
-	add_child(top_bar.get_matchup_popover())
-	add_child(stats_strip.get_chart_drawer())
+	# 1. Collapsible Right Inspector Panel
+	inspector_panel = EvoHudInspectorPanel.new()
+	add_child(inspector_panel)
+	inspector_panel.setup(_lang)
+	inspector_panel.deme_selected.connect(_on_inspector_deme_selected)
+	inspector_panel.hex_jump_requested.connect(_on_modal_jump_to_hex)
+	inspector_panel.lineage_highlight_requested.connect(_on_inspector_lineage_highlight)
+	inspector_panel.open_forge_requested.connect(_on_open_forge_requested)
+	inspector_panel.relation_hovered.connect(chronicle_entry_hovered.emit)
+	inspector_panel.relation_unhovered.connect(chronicle_entry_unhovered.emit)
+	inspector_panel.relation_clicked.connect(chronicle_entry_clicked.emit)
+	deme_strategy_label = inspector_panel.get_strategy_label()
 
-	strategy_a_option = top_bar.strategy_a_option
-	strategy_b_option = top_bar.strategy_b_option
+	# 2. Live Chronicle Feed, Milestone Banner & Toasts
+	banners_toasts = EvoHudBannersToasts.new()
+	add_child(banners_toasts)
+	banners_toasts.setup(_lang)
+	banners_toasts.entry_hovered.connect(chronicle_entry_hovered.emit)
+	banners_toasts.entry_unhovered.connect(chronicle_entry_unhovered.emit)
+	banners_toasts.entry_clicked.connect(chronicle_entry_clicked.emit)
+	banners_toasts.open_full_chronicle_requested.connect(open_notebook_modal)
 
-	top_bar.preset_selected.connect(preset_selected.emit)
-	top_bar.matchup_changed.connect(matchup_changed.emit)
-	top_bar.matchup_reset_requested.connect(matchup_reset_requested.emit)
-	top_bar.matchup_popover_toggled.connect(_on_popover_opened.bind("matchup"))
-	top_bar.notebook_requested.connect(open_notebook_modal)
-	top_bar.tree_requested.connect(open_tree_modal)
-	top_bar.diplomacy_requested.connect(open_diplomacy_modal)
-	top_bar.lab_requested.connect(open_lab_modal)
-	top_bar.settings_toggled.connect(_on_settings_toggled)
-
-	# 2. Bottom Playback / Lenses / Interaction-Filter Dock & Terraform Tray
+	# 3. Bottom Playback / Lenses / Interaction-Filter Dock & Terraform Tray
 	hotbar_dock = EvoHudHotbarDock.new()
 	hotbar_dock.setup(_lang)
 	add_child(hotbar_dock)
@@ -361,7 +361,33 @@ func _build_ui() -> void:
 	hotbar_dock.tool_changed.connect(tool_changed.emit)
 	hotbar_dock.sea_level_change_requested.connect(sea_level_change_requested.emit)
 
-	# 3. Settings Popover & Blocking Ollama Modal
+	# 4. Scoreboard + Top Command Bar
+	stats_strip = EvoHudStatsStrip.new()
+	stats_strip.setup(_lang)
+	stats_strip.diplomacy_requested.connect(open_diplomacy_modal)
+	stats_strip.chart_toggled.connect(_on_popover_opened.bind("chart"))
+
+	top_bar = EvoHudTopBar.new()
+	top_bar.setup(stats_strip, _lang)
+	add_child(top_bar)
+
+	strategy_a_option = top_bar.strategy_a_option
+	strategy_b_option = top_bar.strategy_b_option
+
+	top_bar.preset_selected.connect(preset_selected.emit)
+	top_bar.matchup_changed.connect(matchup_changed.emit)
+	top_bar.matchup_reset_requested.connect(matchup_reset_requested.emit)
+	top_bar.matchup_popover_toggled.connect(_on_popover_opened.bind("matchup"))
+	top_bar.notebook_requested.connect(open_notebook_modal)
+	top_bar.tree_requested.connect(open_tree_modal)
+	top_bar.diplomacy_requested.connect(open_diplomacy_modal)
+	top_bar.lab_requested.connect(open_lab_modal)
+	top_bar.settings_toggled.connect(_on_settings_toggled)
+
+	# 5. Floating Popovers & Blocking Ollama Modal
+	add_child(stats_strip.get_chart_drawer())
+	add_child(top_bar.get_matchup_popover())
+
 	settings_modals = EvoHudSettingsModals.new()
 	settings_modals.setup(_lang)
 	add_child(settings_modals)
@@ -372,28 +398,6 @@ func _build_ui() -> void:
 	settings_modals.language_changed.connect(language_changed.emit)
 	settings_modals.startup_blocked_changed.connect(_on_startup_blocked_changed)
 	settings_modals.quit_requested.connect(quit_requested.emit)
-
-	# 4. Collapsible Right Inspector Panel
-	inspector_panel = EvoHudInspectorPanel.new()
-	add_child(inspector_panel)
-	inspector_panel.setup(_lang)
-	inspector_panel.deme_selected.connect(_on_inspector_deme_selected)
-	inspector_panel.hex_jump_requested.connect(_on_modal_jump_to_hex)
-	inspector_panel.lineage_highlight_requested.connect(_on_inspector_lineage_highlight)
-	inspector_panel.open_forge_requested.connect(_on_open_forge_requested)
-	inspector_panel.relation_hovered.connect(chronicle_entry_hovered.emit)
-	inspector_panel.relation_unhovered.connect(chronicle_entry_unhovered.emit)
-	inspector_panel.relation_clicked.connect(chronicle_entry_clicked.emit)
-	deme_strategy_label = inspector_panel.get_strategy_label()
-
-	# 5. Live Chronicle Feed, Milestone Banner & Toasts
-	banners_toasts = EvoHudBannersToasts.new()
-	add_child(banners_toasts)
-	banners_toasts.setup(_lang)
-	banners_toasts.entry_hovered.connect(chronicle_entry_hovered.emit)
-	banners_toasts.entry_unhovered.connect(chronicle_entry_unhovered.emit)
-	banners_toasts.entry_clicked.connect(chronicle_entry_clicked.emit)
-	banners_toasts.open_full_chronicle_requested.connect(open_notebook_modal)
 
 	# 6. Full-screen Modals
 	_build_modals()
