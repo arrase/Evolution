@@ -208,11 +208,6 @@ static func expire_proposals(state: EvoTypes.WorldState, lang: String = "en") ->
 	state.disused_connections = updated_disused
 
 
-static func tick(state: EvoTypes.WorldState, lang: String = "en") -> void:
-	tick_timers(state)
-	expire_proposals(state, lang)
-
-
 static func _record_rejected_proposal(state: EvoTypes.WorldState, pair_key: String, rel: EvoTypes.Relation, lang: String) -> void:
 	var proposer_id := rel.proposal_from
 	var responder_id := EvoRelationsStore.pair_partner(pair_key, proposer_id)

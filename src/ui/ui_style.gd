@@ -543,31 +543,6 @@ static func style_option_button(opt: OptionButton) -> void:
 	style_popup_menu(opt.get_popup())
 
 
-static func style_line_edit(edit: Control) -> void:
-	edit.add_theme_stylebox_override("normal", make_button_style(BG_INPUT, BORDER_DEFAULT, 1, 8, 5))
-	edit.add_theme_stylebox_override("focus", make_button_style(BG_INPUT, ACCENT_BRASS, 1, 8, 5))
-	edit.add_theme_color_override("font_color", TEXT_PRIMARY)
-	edit.add_theme_color_override("font_placeholder_color", TEXT_MUTED)
-	edit.add_theme_color_override("caret_color", ACCENT_GOLD_BRIGHT)
-	edit.add_theme_font_override("font", get_ui_font())
-	edit.add_theme_font_size_override("font_size", FONT_SIZE_SM)
-
-
-static func style_tab_bar(tabs: TabBar) -> void:
-	var tab_unselected := _make_flat_box(Color(0.0, 0.0, 0.0, 0.0), Color.TRANSPARENT, 0, RADIUS_SM, 10, 6)
-	var tab_hovered := _make_flat_box(Color("#1B2636AA"), Color.TRANSPARENT, 0, RADIUS_SM, 10, 6)
-	var tab_selected := _make_flat_box(Color("#1B2636E8"), ACCENT_BRASS, 0, RADIUS_SM, 10, 6)
-	tab_selected.border_width_bottom = 2
-	tabs.add_theme_stylebox_override("tab_unselected", tab_unselected)
-	tabs.add_theme_stylebox_override("tab_hovered", tab_hovered)
-	tabs.add_theme_stylebox_override("tab_selected", tab_selected)
-	tabs.add_theme_color_override("font_unselected_color", TEXT_SECONDARY)
-	tabs.add_theme_color_override("font_hovered_color", TEXT_PRIMARY)
-	tabs.add_theme_color_override("font_selected_color", ACCENT_GOLD_BRIGHT)
-	tabs.add_theme_font_override("font", get_ui_semibold_font())
-	tabs.add_theme_font_size_override("font_size", FONT_SIZE_SM)
-
-
 static func style_progress_bar(bar: ProgressBar, fill_color: Color) -> void:
 	var key := fill_color.to_html()
 	if bar.has_meta("_evo_progress_color") and str(bar.get_meta("_evo_progress_color")) == key:

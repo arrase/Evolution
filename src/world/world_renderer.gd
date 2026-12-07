@@ -235,10 +235,6 @@ func refresh_tool_preview() -> void:
 	terrain.update_selection(world_state, selected_hex_id, hovered_hex_id, _brush_hexes_for(hovered_hex_id))
 
 
-func refresh_overlay(state: EvoTypes.WorldState = null) -> void:
-	refresh_selection(state)
-
-
 func refresh_village_decisions() -> void:
 	if world_state == null:
 		return

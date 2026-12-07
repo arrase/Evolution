@@ -1,8 +1,6 @@
 class_name EvoOllamaClient
 extends RefCounted
 
-const DEFAULT_OLLAMA_HOST: String = EvoOllamaHttp.DEFAULT_HOST
-const DEFAULT_OLLAMA_PORT: int = EvoOllamaHttp.DEFAULT_PORT
 const STATUS_TIMEOUT_MS: int = EvoOllamaHttp.STATUS_TIMEOUT_MS
 const EVAL_TIMEOUT_MS: int = EvoOllamaHttp.EVAL_TIMEOUT_MS
 const PULL_STALL_TIMEOUT_MS: int = EvoOllamaHttp.PULL_STALL_TIMEOUT_MS

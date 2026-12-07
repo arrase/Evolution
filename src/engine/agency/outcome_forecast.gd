@@ -32,10 +32,6 @@ static func _signed_food(value: float) -> String:
 	return "+%d" % n if n >= 0 else str(n)
 
 
-static func union_kind(a: EvoTypes.Deme, b: EvoTypes.Deme) -> String:
-	return EvoPayoffs.union_kind(a, b)
-
-
 static func _prospective_village_tier(deme: EvoTypes.Deme, next_def_tier: int) -> int:
 	if deme.population >= 380 or (deme.population >= 280 and (next_def_tier >= 2 or deme.merged_count >= 1 or deme.urban_hex_ids.size() > 1)):
 		return 4
@@ -627,17 +623,6 @@ static func describe_menu(
 	turn_ctx: Dictionary = {}
 ) -> Dictionary:
 	return format_menu_verbose(compute_menu_forecasts(deme, menu, state, hops_map, raid_cache, turn_ctx))
-
-
-static func describe_menu_compact(
-	deme: EvoTypes.Deme,
-	menu: Array[Dictionary],
-	state: EvoTypes.WorldState,
-	hops_map: Dictionary = {},
-	raid_cache: Dictionary = {},
-	turn_ctx: Dictionary = {}
-) -> Array[String]:
-	return format_menu_compact(compute_menu_forecasts(deme, menu, state, hops_map, raid_cache, turn_ctx))
 
 
 static func describe(deme: EvoTypes.Deme, opt: Dictionary, state: EvoTypes.WorldState) -> String:

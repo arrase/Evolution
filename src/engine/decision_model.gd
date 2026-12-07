@@ -1,8 +1,6 @@
 class_name EvoDecisionModel
 extends RefCounted
 
-static var _last_completed_deme_ids: Array[String] = []
-
 
 static func resolve_model_for_slot(
 	faction_slot: String,
@@ -28,10 +26,6 @@ static func check_ollama_status(force_refresh: bool = false) -> Dictionary:
 
 static func get_eval_progress() -> Dictionary:
 	return EvoOllamaClient.get_eval_progress()
-
-
-static func get_last_completed_deme_ids() -> Array[String]:
-	return _last_completed_deme_ids.duplicate()
 
 
 ## Builds one O(D + R) per-turn cache shared across menu building, forecasts, and situation reports.
@@ -198,9 +192,9 @@ static func apply_completed_live_results(state: EvoTypes.WorldState, lang: Strin
 	var popped := EvoOllamaClient.pop_newly_completed(last_seen_rev)
 	var current_rev := int(popped["revision"])
 	var newly_completed: Dictionary = popped["newly_completed"]
-	_last_completed_deme_ids.clear()
+	var completed_ids: Array[String] = []
 	if newly_completed.is_empty():
-		return {"updated": false, "dom_changed": false, "revision": current_rev, "completed_ids": []}
+		return {"updated": false, "dom_changed": false, "revision": current_rev, "completed_ids": completed_ids}
 
 	var any_updated := false
 	var any_changed := false
@@ -213,7 +207,7 @@ static func apply_completed_live_results(state: EvoTypes.WorldState, lang: Strin
 		var prev_posture := deme.defense_posture
 		var entry: Dictionary = newly_completed[deme_id]
 		EvoActionPolicy.apply_live_result(deme, entry, state, lang)
-		_last_completed_deme_ids.append(str(deme_id))
+		completed_ids.append(str(deme_id))
 		if str(deme.chosen_action["key"]) != prev_key or deme.domestic_action != prev_dom or deme.defense_posture != prev_posture:
 			any_changed = true
 		any_updated = true
@@ -222,7 +216,7 @@ static func apply_completed_live_results(state: EvoTypes.WorldState, lang: Strin
 		"updated": any_updated,
 		"dom_changed": any_changed,
 		"revision": current_rev,
-		"completed_ids": _last_completed_deme_ids.duplicate()
+		"completed_ids": completed_ids
 	}
 
 

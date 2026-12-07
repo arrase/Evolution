@@ -218,7 +218,7 @@ func _update_static_labels() -> void:
 
 
 func _mark_all_dirty_and_rebuild_active() -> void:
-	_cached_stats = EvoTypes.compute_world_stats(_world_state) if _world_state != null else {}
+	_cached_stats = EvoWorldStats.compute_world_stats(_world_state) if _world_state != null else {}
 	_update_header_pills(_cached_stats)
 	_dirty_tabs = [true, true, true]
 	_ensure_active_tab_built()
@@ -232,7 +232,7 @@ func _ensure_active_tab_built() -> void:
 			_rebuild_interactions()
 		2:
 			if _cached_stats.is_empty() and _world_state != null:
-				_cached_stats = EvoTypes.compute_world_stats(_world_state)
+				_cached_stats = EvoWorldStats.compute_world_stats(_world_state)
 			_rebuild_standings(_cached_stats)
 	_dirty_tabs[_active_tab] = false
 
@@ -952,7 +952,7 @@ func _make_deme_chip_button(d: EvoTypes.Deme) -> Control:
 func _resolve_deme_slot(d: EvoTypes.Deme) -> String:
 	if d.faction_slot != "":
 		return d.faction_slot
-	return "B" if EvoTypes._is_side_b_deme(_world_state, d) else "A"
+	return "B" if EvoWorldStats._is_side_b_deme(_world_state, d) else "A"
 
 
 func _resolve_slot_meta(slot: String, side_dict: Dictionary) -> Dictionary:

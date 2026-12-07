@@ -65,10 +65,6 @@ static func vector(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> EvoTypes.
 	return EvoCatalog.get_deme_vector(deme, state)
 
 
-static func invalidate_vector_caches(state: EvoTypes.WorldState) -> void:
-	state.bump_traits_catalog_version()
-
-
 static func union_kind(a: EvoTypes.Deme, b: EvoTypes.Deme) -> String:
 	return "walled_union" if (a.get_village_tier() >= 2 and b.get_village_tier() >= 2 and a.defense_tier >= 1 and b.defense_tier >= 1) else "absorption"
 

@@ -216,20 +216,3 @@ static func update_isolation(state: EvoTypes.WorldState) -> void:
 			d.isolation_turns = 0
 		else:
 			d.isolation_turns += 1
-
-
-# Wave-2 compatibility shims for untouched tests/test_ui_and_world.gd.
-# Remove once test_ui_and_world.gd calls EvoTypes.strip_migration_suffix and EvoUnionMerge.unite.
-
-static func strip_migration_suffix(id_str: String) -> String:
-	return EvoTypes.strip_migration_suffix(id_str)
-
-
-static func unite(
-	a: EvoTypes.Deme,
-	b: EvoTypes.Deme,
-	state: EvoTypes.WorldState,
-	lang: String,
-	income_by_deme: Dictionary = {}
-) -> bool:
-	return EvoUnionMerge.unite(a, b, state, lang, income_by_deme)

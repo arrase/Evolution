@@ -97,7 +97,7 @@ static func _test_payoffs_and_canonical_scenarios(r) -> void:
 
 	# Canonical Scenario 3: Tribute demand from last turn -> pay_tribute option appears and quantifies vassalage & casus belli
 	state.generation = 2
-	var rel: EvoTypes.Relation = EvoTypes.get_relation(state, att.id, def.id)
+	var rel: EvoTypes.Relation = EvoRelationsStore.get_relation(state, att.id, def.id)
 	rel.proposal_from = att.id
 	rel.proposal_kind = "tribute"
 	rel.proposal_amount = 24.0
@@ -308,7 +308,7 @@ static func _test_rural_defense_postures_and_scorched_ruins(r) -> void:
 
 static func _test_tragedy_of_the_commons(r) -> void:
 	print("-- Testing Tragedy of the Commons via Repeated Intensify --")
-	var island := EvoCatalog.create_preset_world("preset-finite-island", "es")
+	var island := EvoPresets.create_preset_world("preset-finite-island", "es")
 	var tragedy_occurred := false
 	var tragedy_hex_id := ""
 	for _g in range(14):
@@ -351,7 +351,7 @@ static func _test_fortify_innovate_baldwin_and_speciation(r) -> void:
 	r._assert(fortify_logs >= 2, "Upgrading to Tier 2 and Tier 3 logs 'fortify' ChronicleEntries")
 
 	# 2. Paid Innovate action & Cultural Innovation milestone (caps at MAX_EMERGENT_CULTURAL == 3)
-	var state_c := EvoCatalog.create_preset_world("preset-rift-savanna", "es")
+	var state_c := EvoPresets.create_preset_world("preset-rift-savanna", "es")
 	var east_c: EvoTypes.Deme = state_c.demes["deme-rift-east"]
 	east_c.cultural_trait_ids.clear()
 	east_c.energy_reserves = 10.0
@@ -375,7 +375,7 @@ static func _test_fortify_innovate_baldwin_and_speciation(r) -> void:
 	r._assert(entries_c4.is_empty() and east_c.cultural_trait_ids.size() == EvoActionMenu.MAX_EMERGENT_CULTURAL, "Cultural innovation caps at MAX_EMERGENT_CULTURAL (3) emergent traits")
 
 	# 3. Baldwin assimilation
-	var state_b := EvoCatalog.create_preset_world("preset-rift-savanna", "es")
+	var state_b := EvoPresets.create_preset_world("preset-rift-savanna", "es")
 	var east_b: EvoTypes.Deme = state_b.demes["deme-rift-east"]
 	east_b.baldwin_counters["intensify"] = 8
 	east_b.domestic_action = "intensify"
@@ -385,7 +385,7 @@ static func _test_fortify_innovate_baldwin_and_speciation(r) -> void:
 	r._assert(int(east_b.baldwin_counters["intensify"]) == 0, "Baldwin counter resets to 0 after assimilation")
 
 	# 4. Allopatric speciation
-	var state_s := EvoCatalog.create_preset_world("preset-darwin-archipelago", "es")
+	var state_s := EvoPresets.create_preset_world("preset-darwin-archipelago", "es")
 	state_s.generation = 12
 	var founder: EvoTypes.Deme = state_s.demes["deme-darwin-founder"]
 	(state_s.cells[founder.hex_id] as EvoTypes.HexCell).deme_ids.erase(founder.id)
@@ -430,7 +430,7 @@ static func _test_diplomacy_trade_aid_pacts_and_tribute(r) -> void:
 	d1.chosen_action = EvoActionMenu.option("trade", d2.id)
 	d2.chosen_action = EvoActionMenu.option("trade", d1.id)
 	EvoBiophysPhase.run_biophysical_phase(state, "en")
-	var tr_rel := EvoTypes.get_relation(state, d1.id, d2.id)
+	var tr_rel := EvoRelationsStore.get_relation(state, d1.id, d2.id)
 	r._assert(tr_rel.trust > 0.0 and not d2.cultural_trait_ids.has("cul-fire-processing"), "Single low-trust trade raises bilateral trust without premature cultural diffusion")
 	tr_rel.opinion_a_to_b = 0.45
 	tr_rel.opinion_b_to_a = 0.45
@@ -452,7 +452,7 @@ static func _test_diplomacy_trade_aid_pacts_and_tribute(r) -> void:
 	d1.chosen_action = EvoActionMenu.option("aid", d2.id)
 	d2.chosen_action = EvoActionMenu.option("none")
 	EvoDiplomacyPhase.resolve(state, "en")
-	var aid_rel := EvoTypes.get_relation(state, d1.id, d2.id)
+	var aid_rel := EvoRelationsStore.get_relation(state, d1.id, d2.id)
 	r._assert(
 		d2.energy_reserves > 20.0 and d1.reputation > rep_before and aid_rel.get_favor(d2.id) >= 0.35,
 		"Aid transfers food reserves, raises sender reputation, and records gratitude favor on recipient"
@@ -460,7 +460,7 @@ static func _test_diplomacy_trade_aid_pacts_and_tribute(r) -> void:
 	r._assert(state.chronicle.any(func(e: EvoTypes.ChronicleEntry) -> bool: return e.event_type == "aid" and e.actor_name == d1.name and e.target_name == d2.name), "Aid logs ChronicleEntry with actor and target names")
 
 	# 3. 2-turn offer_pact proposal, acceptance, and peaceful break_pact
-	var rel: EvoTypes.Relation = EvoTypes.get_relation(state, d1.id, d2.id)
+	var rel: EvoTypes.Relation = EvoRelationsStore.get_relation(state, d1.id, d2.id)
 	rel.pact_turns = 0
 	rel.feud_turns = 3
 	EvoRelations.clear_proposal(rel)
@@ -469,14 +469,14 @@ static func _test_diplomacy_trade_aid_pacts_and_tribute(r) -> void:
 	d1.chosen_action = EvoActionMenu.option("offer_pact", d2.id)
 	d2.chosen_action = EvoActionMenu.option("none")
 	EvoDiplomacyPhase.resolve(state, "en")
-	r._assert(not EvoTypes.is_pact_active(state, d1.id, d2.id) and rel.proposal_from == d1.id and rel.proposal_kind == "pact", "Single-sided offer_pact posts 2-turn proposal without sealing unilaterally")
+	r._assert(not EvoRelationsStore.is_pact_active(state, d1.id, d2.id) and rel.proposal_from == d1.id and rel.proposal_kind == "pact", "Single-sided offer_pact posts 2-turn proposal without sealing unilaterally")
 	state.generation += 1
 	var d2_resp_menu := EvoActionMenu.build(d2, state)
 	r._assert(d2_resp_menu.any(func(o: Dictionary) -> bool: return str(o["type"]) == "accept_pact" and str(o["target"]) == d1.id), "Open pact proposal unlocks accept_pact response on next turn")
 	d1.chosen_action = EvoActionMenu.option("none")
 	d2.chosen_action = EvoActionMenu.option("accept_pact", d1.id)
 	EvoDiplomacyPhase.resolve(state, "en")
-	r._assert(EvoTypes.is_pact_active(state, d1.id, d2.id) and rel.feud_turns == 0, "accept_pact seals alliance and clears active feud_turns")
+	r._assert(EvoRelationsStore.is_pact_active(state, d1.id, d2.id) and rel.feud_turns == 0, "accept_pact seals alliance and clears active feud_turns")
 	var has_pact_chronicle := state.chronicle.any(func(e: EvoTypes.ChronicleEntry) -> bool: return e.event_type == "pact")
 	r._assert(has_pact_chronicle, "Pact formation logs 'pact' ChronicleEntry")
 	r._assert(EvoPayoffs.pact_multiplier(d1, state) > 1.0, "Active pact provides harvest multiplier bonus")
@@ -537,7 +537,7 @@ static func _test_diplomacy_trade_aid_pacts_and_tribute(r) -> void:
 	d2.chosen_action = EvoActionMenu.option("revolt", d1.id)
 	EvoConflictPhase.resolve(state, "en")
 	r._assert(
-		rel.vassal_of == "" and rel.vassal_turns == 0 and EvoTypes.is_vendetta_active(state, d1.id, d2.id),
+		rel.vassal_of == "" and rel.vassal_turns == 0 and EvoRelationsStore.is_vendetta_active(state, d1.id, d2.id),
 		"revolt terminates vassalage and ignites war feud"
 	)
 	r._assert(state.chronicle.any(func(e: EvoTypes.ChronicleEntry) -> bool: return e.event_type == "revolt"), "revolt logs 'revolt' ChronicleEntry")
@@ -558,7 +558,7 @@ static func _test_diplomacy_trade_aid_pacts_and_tribute(r) -> void:
 	EvoDiplomacyPhase.resolve(state, "en")
 	EvoConflictPhase.resolve(state, "en")
 	r._assert(
-		EvoTypes.is_vendetta_active(state, d1.id, d2.id)
+		EvoRelationsStore.is_vendetta_active(state, d1.id, d2.id)
 		and int(d1.casus_belli[d2.id]) == 2
 		and is_equal_approx(d2.energy_reserves, d2_res_before_refuse),
 		"Refusing tribute grants 2-turn casus_belli and feud without firing a phantom free raid"
@@ -592,7 +592,7 @@ static func _test_conflict_raids_betrayal_conquest_and_kin_feuds(r) -> void:
 	EvoConflictPhase.resolve(state_r, "en")
 	r._assert(r_att.energy_reserves > 25.0 and r_def.energy_reserves < 150.0, "Adjacent raid loots food reserves from defender")
 	r._assert(farm_cell.has_ruins and farm_cell.ruin_turns == 3 and farm_cell.land_use == "wild" and farm_cell.owner_deme_id == "", "Raid on open_harvest defender burns field into 3-turn ruins")
-	r._assert(EvoTypes.is_vendetta_active(state_r, r_att.id, r_def.id), "Raid activates bilateral feud/vendetta")
+	r._assert(EvoRelationsStore.is_vendetta_active(state_r, r_att.id, r_def.id), "Raid activates bilateral feud/vendetta")
 
 	# 2. Distance-2 Reach vs Distance-3 Territorial Border Raid:
 	# Distance-2 unclaimed wilderness grants NO contact; claiming intervening field ("1,0") reaches urban conquer + granary loot;
@@ -673,7 +673,7 @@ static func _test_conflict_raids_betrayal_conquest_and_kin_feuds(r) -> void:
 	kin_a.population = 200
 	kin_a.energy_reserves = 150.0
 	var kin_b := EvoSettlementPhase.found_camp(kin_a, camp_hex, state_kin)
-	var kin_rel := EvoTypes.get_relation(state_kin, kin_a.id, kin_b.id)
+	var kin_rel := EvoRelationsStore.get_relation(state_kin, kin_a.id, kin_b.id)
 	r._assert(
 		kin_b.lineage_id == kin_a.lineage_id
 		and is_equal_approx(kin_rel.trust, 0.55)
@@ -714,7 +714,7 @@ static func _test_conflict_raids_betrayal_conquest_and_kin_feuds(r) -> void:
 	kin_b.chosen_action = EvoActionMenu.option("betray", kin_a.id)
 	kin_a.chosen_action = EvoActionMenu.option("none")
 	EvoConflictPhase.resolve(state_kin, "en")
-	r._assert(kin_rel.feud_turns > 0 and not EvoTypes.is_pact_active(state_kin, kin_a.id, kin_b.id), "Kin betrayal shatters pact and ignites blood feud (feud_turns > 0)")
+	r._assert(kin_rel.feud_turns > 0 and not EvoRelationsStore.is_pact_active(state_kin, kin_a.id, kin_b.id), "Kin betrayal shatters pact and ignites blood feud (feud_turns > 0)")
 
 	# 4. Opportunistic Betrayal + Third-Party Ally Alert
 	var state_b := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-cooperation", "strat-trade")
@@ -728,9 +728,9 @@ static func _test_conflict_raids_betrayal_conquest_and_kin_feuds(r) -> void:
 	b_ally.name = "Third Ally"
 	state_b.demes[b_ally.id] = b_ally
 	_place_deme(state_b, b_ally, "-1,0")
-	EvoTypes.get_relation(state_b, b_att.id, b_vic.id).pact_turns = 4
-	EvoTypes.get_relation(state_b, b_vic.id, b_ally.id).pact_turns = 4
-	EvoTypes.get_relation(state_b, b_att.id, b_ally.id).trust = 0.50
+	EvoRelationsStore.get_relation(state_b, b_att.id, b_vic.id).pact_turns = 4
+	EvoRelationsStore.get_relation(state_b, b_vic.id, b_ally.id).pact_turns = 4
+	EvoRelationsStore.get_relation(state_b, b_att.id, b_ally.id).trust = 0.50
 
 	b_att.population = 160
 	b_att.energy_reserves = 20.0
@@ -740,9 +740,9 @@ static func _test_conflict_raids_betrayal_conquest_and_kin_feuds(r) -> void:
 	b_vic.chosen_action = EvoActionMenu.option("none")
 	b_ally.chosen_action = EvoActionMenu.option("none")
 	EvoConflictPhase.resolve(state_b, "en")
-	r._assert(not EvoTypes.is_pact_active(state_b, b_att.id, b_vic.id) and EvoTypes.is_vendetta_active(state_b, b_att.id, b_vic.id), "Betrayal shatters pact and sets deep feud")
+	r._assert(not EvoRelationsStore.is_pact_active(state_b, b_att.id, b_vic.id) and EvoRelationsStore.is_vendetta_active(state_b, b_att.id, b_vic.id), "Betrayal shatters pact and sets deep feud")
 	r._assert(b_att.energy_reserves > 20.0 and b_vic.energy_reserves < 160.0, "Betrayal plunders surprise loot from victim")
-	r._assert(b_att.reputation < 0.0 and EvoTypes.get_relation(state_b, b_att.id, b_ally.id).trust < 0.50, "Betrayal damages global reputation and third-party ally trust")
+	r._assert(b_att.reputation < 0.0 and EvoRelationsStore.get_relation(state_b, b_att.id, b_ally.id).trust < 0.50, "Betrayal damages global reputation and third-party ally trust")
 	r._assert(not state_b.disused_connections.is_empty(), "Betrayal records severed road in state.disused_connections")
 
 	# 5. Territorial Conquest & Monotonic next_deme_seq Warband IDs (2 simultaneous conquests on same generation)
@@ -782,7 +782,7 @@ static func _test_conflict_raids_betrayal_conquest_and_kin_feuds(r) -> void:
 	var wb1_id := (state_w.cells["1,0"] as EvoTypes.HexCell).deme_ids[0]
 	var wb2_id := (state_w.cells["1,3"] as EvoTypes.HexCell).deme_ids[0]
 	r._assert(wb1_id != w_def1.id and wb2_id != w_def2.id and wb1_id != wb2_id, "Two simultaneous conquests produce distinct warband Deme IDs (%s vs %s)" % [wb1_id, wb2_id])
-	var wb1_rel := EvoTypes.get_relation(state_w, w_att1.id, wb1_id)
+	var wb1_rel := EvoRelationsStore.get_relation(state_w, w_att1.id, wb1_id)
 	r._assert(wb1_rel.pact_turns >= 1 and wb1_rel.trust >= 0.60 and wb1_rel.truce_turns >= 1, "Conquering warband initializes allied pact/trust relation with its parent attacker")
 	r._assert(state_w.next_deme_seq == 5, "Monotonic next_deme_seq increments once per newly spawned warband")
 	var has_war_chronicle := state_w.chronicle.any(func(e: EvoTypes.ChronicleEntry) -> bool: return e.event_type == "war")
@@ -803,7 +803,7 @@ static func _test_multi_hex_fusion_corridors_and_partial_conquest(r) -> void:
 	u1_b.population = 70
 	u1_b.defense_tier = 0
 	var u1_b_color := u1_b.color
-	var u1_rel := EvoTypes.get_relation(state_u1, u1_a.id, u1_b.id)
+	var u1_rel := EvoRelationsStore.get_relation(state_u1, u1_a.id, u1_b.id)
 	u1_rel.pact_turns = 4
 	u1_rel.opinion_a_to_b = 0.60
 	u1_rel.opinion_b_to_a = 0.60
@@ -839,12 +839,12 @@ static func _test_multi_hex_fusion_corridors_and_partial_conquest(r) -> void:
 	u2_b.energy_reserves = 95.0
 	u2_a.defense_tier = 1
 	u2_b.defense_tier = 1
-	var u2_ab_rel := EvoTypes.get_relation(state_u2, u2_a.id, u2_b.id)
+	var u2_ab_rel := EvoRelationsStore.get_relation(state_u2, u2_a.id, u2_b.id)
 	u2_ab_rel.pact_turns = 4
 	u2_ab_rel.opinion_a_to_b = 0.60
 	u2_ab_rel.opinion_b_to_a = 0.60
 	u2_ab_rel.sync_trust()
-	var u2_b3_rel := EvoTypes.get_relation(state_u2, u2_b.id, third_partner.id)
+	var u2_b3_rel := EvoRelationsStore.get_relation(state_u2, u2_b.id, third_partner.id)
 	u2_b3_rel.pact_turns = 5
 	u2_b3_rel.opinion_a_to_b = 0.65
 	u2_b3_rel.opinion_b_to_a = 0.65
@@ -866,7 +866,7 @@ static func _test_multi_hex_fusion_corridors_and_partial_conquest(r) -> void:
 	r._assert((state_u2.cells["0,0"] as EvoTypes.HexCell).deme_ids == [u2_a.id] and (state_u2.cells["1,0"] as EvoTypes.HexCell).deme_ids == [u2_a.id], "Both urban hexes point cell.deme_ids == [survivor.id]")
 	r._assert(u2_a.population == 285 and is_equal_approx(u2_a.energy_reserves, 205.0) and u2_a.defense_tier >= 2, "Fused Deme merges population, energy_reserves, and upgrades defense_tier >= 2")
 	r._assert(u2_a.cultural_trait_ids.has("cul-interdeme-barter") and u2_a.biological_trait_ids.has("bio-encephalization"), "Fused Deme inherits compatible cultural_knowledge and biological adaptation_traits from partner")
-	r._assert(EvoTypes.get_relation(state_u2, u2_a.id, third_partner.id).pact_turns == 5, "Fused Deme inherits external diplomatic relations from absorbed partner")
+	r._assert(EvoRelationsStore.get_relation(state_u2, u2_a.id, third_partner.id).pact_turns == 5, "Fused Deme inherits external diplomatic relations from absorbed partner")
 
 	# 3. Expansion to a 3rd urban hex (MAX_URBAN_HEXES == 3) and rejection of 4th hex union
 	u2_a.population = 225
@@ -881,11 +881,11 @@ static func _test_multi_hex_fusion_corridors_and_partial_conquest(r) -> void:
 
 	fourth_partner.population = 400
 	fourth_partner.defense_tier = 2
-	EvoTypes.get_relation(state_u2, u2_a.id, fourth_partner.id).pact_turns = 5
+	EvoRelationsStore.get_relation(state_u2, u2_a.id, fourth_partner.id).pact_turns = 5
 	var menu_at_cap := EvoActionMenu.build(u2_a, state_u2)
 	r._assert(not menu_at_cap.any(func(o: Dictionary) -> bool: return str(o["type"]) == "unite" and str(o["target"]) == fourth_partner.id), "ActionMenu excludes 4th urban hex union once city reaches MAX_URBAN_HEXES (3)")
-	EvoSettlementPhase.unite(u2_a, fourth_partner, state_u2, "en")
-	r._assert(u2_a.urban_hex_ids.size() == 3 and state_u2.demes.has(fourth_partner.id), "EvoSettlementPhase.unite rejects 4th urban hex union")
+	EvoUnionMerge.unite(u2_a, fourth_partner, state_u2, "en")
+	r._assert(u2_a.urban_hex_ids.size() == 3 and state_u2.demes.has(fourth_partner.id), "EvoUnionMerge.unite rejects 4th urban hex union")
 
 	# 4. Partial District Conquest: strips only conquered district, shrinks pop & reserves, transfers/frees fields, keeps survivor alive
 	var state_pc := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
@@ -996,7 +996,7 @@ static func _test_multi_hex_fusion_corridors_and_partial_conquest(r) -> void:
 
 static func _test_player_interventions_and_multi_gen_stability(r) -> void:
 	print("-- Testing Player Interventions, 25-Gen Stability & Inspector Integration --")
-	var state := EvoCatalog.create_preset_world("preset-rift-savanna", "es")
+	var state := EvoPresets.create_preset_world("preset-rift-savanna", "es")
 	state.selective_pressure_points = 100
 	var targets: Array[String] = ["0,0"]
 
@@ -1016,7 +1016,7 @@ static func _test_player_interventions_and_multi_gen_stability(r) -> void:
 
 	# 25 Generations stability + 1-deme-per-hex invariant across all 3 presets
 	for preset_id in EvoCatalog.PRESET_IDS:
-		var p_state := EvoCatalog.create_preset_world(preset_id, "es")
+		var p_state := EvoPresets.create_preset_world(preset_id, "es")
 		var max_demes_per_cell := 0
 		for _g in range(25):
 			EvoTurnEngine.advance_generation(p_state, "es")
@@ -1030,7 +1030,7 @@ static func _test_player_interventions_and_multi_gen_stability(r) -> void:
 	var state_pact := EvoPresets.create_preset_world("preset-finite-island", "en")
 	var p_d1: EvoTypes.Deme = state_pact.demes["deme-island-1"]
 	var p_d2: EvoTypes.Deme = state_pact.demes["deme-island-2"]
-	EvoTypes.get_relation(state_pact, p_d1.id, p_d2.id).pact_turns = 5
+	EvoRelationsStore.get_relation(state_pact, p_d1.id, p_d2.id).pact_turns = 5
 	var pact_summary := EvoHudInspectorPanel.format_active_pacts_summary(state_pact, "en", p_d1)
 	r._assert(pact_summary.contains("🤝"), "EvoHudInspectorPanel.format_active_pacts_summary displays active pact partner")
 	var pact_rel_lines := EvoHudInspectorPanel.build_deme_relations_lines(state_pact, "en", p_d1)
@@ -1099,11 +1099,11 @@ static func _test_epidemic_contagion_and_immunity(r) -> void:
 	(state.cells["0,1"] as EvoTypes.HexCell).carrying_capacity = 450.0
 	(state.cells["0,1"] as EvoTypes.HexCell).humidity = 0.5
 
-	EvoTypes.get_relation(state, d_source.id, d_susceptible.id).pact_turns = 3
-	EvoTypes.get_relation(state, d_source.id, d_healthy.id).pact_turns = 3
+	EvoRelationsStore.get_relation(state, d_source.id, d_susceptible.id).pact_turns = 3
+	EvoRelationsStore.get_relation(state, d_source.id, d_healthy.id).pact_turns = 3
 
 	state.generation = 1
-	EvoEpidemicSalubrity._run_epidemic_phase(state, "en", [])
+	EvoEpidemicSalubrity.run_epidemic_phase(state, "en")
 
 	r._assert(d_susceptible.infection_turns == 2, "Susceptible pact partner (salubrity < 0.70) catches contagion with infection_turns == 2")
 	r._assert(d_healthy.infection_turns == 0, "Healthy pact partner (salubrity >= 0.70) resists epidemic contagion")
@@ -1111,14 +1111,14 @@ static func _test_epidemic_contagion_and_immunity(r) -> void:
 
 	state.generation = 2
 	state.turn_events.clear()
-	EvoEpidemicSalubrity._run_epidemic_phase(state, "en", [])
+	EvoEpidemicSalubrity.run_epidemic_phase(state, "en")
 	r._assert(d_source.infection_turns == 0 and d_source.immunity_turns == 6, "Recovered deme transitions to infection_turns == 0 and immunity_turns == 6")
 
 	d_source.salubrity = 0.15
 	d_source.population = 180
 	state.generation = 3
 	state.turn_events.clear()
-	EvoEpidemicSalubrity._run_epidemic_phase(state, "en", [])
+	EvoEpidemicSalubrity.run_epidemic_phase(state, "en")
 	r._assert(d_source.infection_turns == 0 and d_source.immunity_turns == 5, "Immune deme (immunity_turns > 0) cannot be reinfected even when salubrity < 0.35 and population >= 130")
 
 

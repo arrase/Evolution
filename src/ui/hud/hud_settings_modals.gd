@@ -25,6 +25,16 @@ const CAMERA_PRESETS: Array[Dictionary] = [
 	{"i18n": "camera.reset_orbit", "action": "reset_orbit", "value": 0.0}
 ]
 
+const _UNPROBED_STATUS: Dictionary = {
+	"probed": false,
+	"probe_running": false,
+	"status_revision": 0,
+	"connected": false,
+	"chat_models": [],
+	"decision_models": [],
+	"missing_models": []
+}
+
 var _lang: String = "es"
 var _last_state: EvoTypes.WorldState = null
 var _last_status: Dictionary = {}
@@ -358,12 +368,6 @@ func apply_ollama_snapshot(
 			)
 
 
-func poll_ollama(state: EvoTypes.WorldState) -> void:
-	var status := EvoDecisionModel.check_ollama_status(false)
-	var pull_st := EvoOllamaClient.get_pull_state() if _pull_in_progress else {}
-	apply_ollama_snapshot(state, status, pull_st)
-
-
 func show_ollama_offline_popup() -> void:
 	if _ollama_modal == null:
 		return
@@ -423,10 +427,7 @@ func apply_decision_models_update(state: EvoTypes.WorldState) -> void:
 
 
 func _resolve_status() -> Dictionary:
-	if not _last_status.is_empty():
-		return _last_status
-	_last_status = EvoDecisionModel.check_ollama_status(false)
-	return _last_status
+	return _last_status if not _last_status.is_empty() else _UNPROBED_STATUS
 
 
 func _fit_settings_popup() -> void:

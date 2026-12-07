@@ -6,7 +6,6 @@ const REPLAY_SPEED_SCALES: Array[float] = [0.75, 1.0, 1.8]
 
 @onready var world_renderer: EvoWorldRenderer = $WorldRenderer
 @onready var camera: EvoCameraController = $CameraController
-@onready var ui_layer: CanvasLayer = $HudLayer
 @onready var labels_overlay: EvoWorldLabelsOverlay = $HudLayer/WorldLabelsOverlay
 @onready var hud: EvoMainHud = $HudLayer/MainHud
 
@@ -72,7 +71,7 @@ func _process(delta: float) -> void:
 	var async_res := EvoDecisionModel.apply_completed_live_results(world_state, lang, _last_model_revision)
 	_last_model_revision = int(async_res["revision"])
 	if bool(async_res["updated"]):
-		var completed_ids: Array[String] = EvoDecisionModel.get_last_completed_deme_ids()
+		var completed_ids: Array[String] = async_res["completed_ids"]
 		var sel_deme := hud.get_selected_deme_id()
 		if sel_deme != "" and completed_ids.has(sel_deme):
 			hud.refresh_inspector_only(world_state)

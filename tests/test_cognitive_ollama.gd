@@ -23,7 +23,7 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	var dm_inst := EvoDecisionModel.new()
 	r._assert(not dm_inst.has_method("evaluate_deme_heuristic"), "EvoDecisionModel has no evaluate_deme_heuristic fallback")
 
-	var rift := EvoCatalog.create_preset_world("preset-rift-savanna", "en", "strat-cooperation", "strat-war")
+	var rift := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-cooperation", "strat-war")
 	var west: EvoTypes.Deme = rift.demes["deme-rift-west"]
 	var east: EvoTypes.Deme = rift.demes["deme-rift-east"]
 
@@ -38,7 +38,7 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 
 	# Generation-0 immediate dist-2 social contact across all 4 presets (3 1v1 + 1 four-realms)
 	for pid in EvoCatalog.PRESET_IDS:
-		var pw := EvoCatalog.create_preset_world(pid, "en", "strat-cooperation", "strat-war")
+		var pw := EvoPresets.create_preset_world(pid, "en", "strat-cooperation", "strat-war")
 		var expected_demes := 4 if pid == "preset-four-realms" else 2
 		r._assert(pw.demes.size() == expected_demes, "Preset %s initializes with %d demes at Generation 0" % [pid, expected_demes])
 		for did in pw.demes.keys():
@@ -68,7 +68,7 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	r._assert(all_forecasts_nonempty, "EvoOutcomeForecast.describe produces quantified payoff text for every feasible option")
 
 	# Unclaimed wilderness vs. physical border contact (distance-2 and distance-3)
-	var border_world := EvoCatalog.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
+	var border_world := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-war", "strat-cooperation")
 	for cid in border_world.cells.keys():
 		var c: EvoTypes.HexCell = border_world.cells[cid]
 		c.deme_ids.clear()
@@ -142,7 +142,7 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	)
 
 	# Balanced category quotas with 4 adjacent peaceful neighbors (never truncates raid/conquer/demand_tribute) + break_pact & revolt
-	var quad_world := EvoCatalog.create_preset_world("preset-four-realms", "en")
+	var quad_world := EvoPresets.create_preset_world("preset-four-realms", "en")
 	var hub: EvoTypes.Deme = quad_world.demes["deme-realm-forest"]
 	hub.hex_id = "0,0"
 	hub.urban_hex_ids = ["0,0"]
@@ -188,11 +188,11 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	var ally_rel := EvoTypes.Relation.new()
 	ally_rel.pact_turns = 2
 	ally_rel.trust = 0.40
-	quad_world.relations[EvoTypes.make_pair_key(hub.id, other_ids[0])] = ally_rel
+	quad_world.relations[EvoRelationsStore.make_pair_key(hub.id, other_ids[0])] = ally_rel
 	var vassal_rel := EvoTypes.Relation.new()
 	vassal_rel.vassal_turns = 3
 	vassal_rel.vassal_of = other_ids[1]
-	quad_world.relations[EvoTypes.make_pair_key(hub.id, other_ids[1])] = vassal_rel
+	quad_world.relations[EvoRelationsStore.make_pair_key(hub.id, other_ids[1])] = vassal_rel
 	var treaty_menu := EvoActionMenu.build(hub, quad_world)
 	r._assert(
 		treaty_menu.any(func(o: Dictionary) -> bool: return str(o["key"]) == "break_pact:" + other_ids[0])
@@ -268,7 +268,7 @@ static func _test_decision_model_and_systemone_payload(r) -> void:
 	)
 
 	# Batched /v1/systemone shared-state multi-deme payload
-	var four_realms := EvoCatalog.create_preset_world("preset-four-realms", "en")
+	var four_realms := EvoPresets.create_preset_world("preset-four-realms", "en")
 	var fr_demes: Array[EvoTypes.Deme] = []
 	var fr_jobs: Array[Dictionary] = []
 	for did in ["deme-realm-forest", "deme-realm-steppe"]:
@@ -341,7 +341,7 @@ static func _test_slot_routing_and_deterministic_turn_sampling(r) -> void:
 		"Single-pinned default (dual_model_duel=false) routes all slots to primary active model"
 	)
 
-	var world := EvoCatalog.create_preset_world("preset-rift-savanna", "en", "strat-expansion", "strat-trade")
+	var world := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-expansion", "strat-trade")
 	var da: EvoTypes.Deme = world.demes["deme-rift-west"]
 	var db: EvoTypes.Deme = world.demes["deme-rift-east"]
 	EvoDecisionModel.reassign_world_models(world)

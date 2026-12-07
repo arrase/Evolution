@@ -190,12 +190,6 @@ static func get_focus_priority(ev_type: String) -> int:
 	return 99
 
 
-static func get_visual_priority(ev_type: String) -> int:
-	if INTERACTION_META.has(ev_type):
-		return int((INTERACTION_META[ev_type] as Dictionary)["visual_priority"])
-	return 48
-
-
 static func resolve_deme_color(
 	deme: EvoTypes.Deme,
 	state: EvoTypes.WorldState,

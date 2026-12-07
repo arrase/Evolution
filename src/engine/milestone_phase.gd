@@ -307,21 +307,3 @@ static func run_milestone_phase(
 	var added_entries := _award_milestones(state, candidates, lang)
 	added_entries.append_array(EvoMacroOutcomes.evaluate_macro_outcomes(state, lang))
 	return added_entries
-
-
-# --- Wave-2 compatibility shims (remove once agency/decision_model migrate) ---
-static func _slugify(text: String) -> String:
-	return EvoTraitSynthesis.slugify(text)
-
-
-static func count_emergent_cultural_traits(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> int:
-	return EvoPayoffs.count_emergent_cultural_traits(deme, state)
-
-
-static func synthesize_milestone_trait(
-	state: EvoTypes.WorldState,
-	deme: EvoTypes.Deme,
-	trigger_type: String,
-	lang: String = "es"
-) -> EvoTypes.TraitDef:
-	return EvoTraitSynthesis.synthesize_milestone_trait(state, deme, trigger_type, lang)

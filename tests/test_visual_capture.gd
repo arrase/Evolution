@@ -157,7 +157,7 @@ func _run_captures() -> void:
 	main.hud.inspector_panel.set_tab("overview")
 
 	# 5. screenshot_settings_popover.png (Settings & AI Engine popover)
-	main.hud.settings_modals.poll_ollama(main.world_state)
+	main.hud.settings_modals.apply_ollama_snapshot(main.world_state, EvoDecisionModel.check_ollama_status(false))
 	main.hud.settings_modals.set_settings_open(true)
 	await _wait_and_save(main, "screenshot_settings_popover.png")
 	main.hud.settings_modals.set_settings_open(false)

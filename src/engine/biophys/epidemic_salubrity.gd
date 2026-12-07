@@ -205,8 +205,3 @@ static func run_epidemic_phase(state: EvoTypes.WorldState, lang: String) -> void
 	var was_active_or_immune := _tick_active_epidemics(state, lang)
 	_roll_spontaneous_outbreaks(state, lang, was_active_or_immune)
 	_apply_contagion(state, lang, newly_infected)
-
-
-# Wave-2 compatibility shim for untouched test_ui_and_world.gd:338.
-static func _run_epidemic_phase(state: EvoTypes.WorldState, lang: String, _legacy_flows: Array = []) -> void:
-	run_epidemic_phase(state, lang)

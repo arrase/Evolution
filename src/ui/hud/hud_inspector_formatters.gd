@@ -5,24 +5,18 @@ extends RefCounted
 # Domain Formatters & Data Extractors for Inspector & Diplomacy Views
 # ==============================================================================
 
-const SALUBRITY_OUTBREAK_THRESHOLD: float = 0.48
-const SALUBRITY_RESIST_THRESHOLD: float = 0.70
-const FOOD_DANGER_THRESHOLD: float = 0.70
-const FOOD_OK_THRESHOLD: float = 0.95
-
-
 static func salubrity_color(salubrity: float) -> Color:
-	if salubrity < SALUBRITY_OUTBREAK_THRESHOLD:
+	if salubrity < EvoEpidemicSalubrity.SALUBRITY_OUTBREAK_THRESHOLD:
 		return EvoUiStyle.STATUS_DANGER
-	if salubrity < SALUBRITY_RESIST_THRESHOLD:
+	if salubrity < EvoEpidemicSalubrity.SALUBRITY_CONTAGION_THRESHOLD:
 		return EvoUiStyle.STATUS_WARN
 	return EvoUiStyle.STATUS_OK
 
 
 static func food_ratio_color(ratio: float) -> Color:
-	if ratio < FOOD_DANGER_THRESHOLD:
+	if ratio < EvoPayoffs.FOOD_ADEQUACY_SCARCE:
 		return EvoUiStyle.STATUS_DANGER
-	if ratio < FOOD_OK_THRESHOLD:
+	if ratio < EvoPayoffs.FOOD_ADEQUACY_SUFFICIENT:
 		return EvoUiStyle.STATUS_WARN
 	return EvoUiStyle.STATUS_OK
 
@@ -159,7 +153,7 @@ static func format_active_pacts_summary(world_state: EvoTypes.WorldState, lang: 
 		if other_id == d.id:
 			continue
 		var od: EvoTypes.Deme = world_state.demes[other_id]
-		if od.population > 0 and EvoTypes.is_pact_active(world_state, d.id, other_id):
+		if od.population > 0 and EvoRelationsStore.is_pact_active(world_state, d.id, other_id):
 			allies.append("🤝 " + format_short_deme_label(od))
 	if allies.is_empty():
 		return EvoI18n.t(lang, "inspector_no_pacts")
@@ -186,7 +180,7 @@ static func collect_pending_alerts(state: EvoTypes.WorldState, d: EvoTypes.Deme,
 		})
 
 	for pk_var in state.relations.keys():
-		var partner_id := EvoTypes.pair_partner(str(pk_var), d.id)
+		var partner_id := EvoRelationsStore.pair_partner(str(pk_var), d.id)
 		if partner_id == "" or not state.demes.has(partner_id):
 			continue
 		var od: EvoTypes.Deme = state.demes[partner_id]
@@ -235,7 +229,7 @@ static func collect_pending_alerts(state: EvoTypes.WorldState, d: EvoTypes.Deme,
 
 static func has_pending_proposal(state: EvoTypes.WorldState, d: EvoTypes.Deme) -> bool:
 	for pk_var in state.relations.keys():
-		var partner_id := EvoTypes.pair_partner(str(pk_var), d.id)
+		var partner_id := EvoRelationsStore.pair_partner(str(pk_var), d.id)
 		if partner_id != "" and state.demes.has(partner_id):
 			var rel: EvoTypes.Relation = state.relations[pk_var]
 			if rel.proposal_kind != "" and (state.demes[partner_id] as EvoTypes.Deme).population > 0:
@@ -301,12 +295,12 @@ static func _collect_related_deme_ids(world_state: EvoTypes.WorldState, d: EvoTy
 	var seen: Dictionary = {d.id: true}
 
 	for pk_var in world_state.relations.keys():
-		_append_living_partner(world_state, seen, related_ids, EvoTypes.pair_partner(str(pk_var), d.id))
+		_append_living_partner(world_state, seen, related_ids, EvoRelationsStore.pair_partner(str(pk_var), d.id))
 
 	for other_id in world_state.demes.keys():
 		if not seen.has(other_id):
 			var od: EvoTypes.Deme = world_state.demes[other_id]
-			if od.population > 0 and EvoActionMenu.has_social_contact(d, od, world_state):
+			if od.population > 0 and EvoSpatial.has_social_contact(d, od, world_state):
 				seen[other_id] = true
 				related_ids.append(other_id)
 
@@ -340,7 +334,7 @@ static func _append_living_partner(
 
 
 static func _deme_pair_salience(state: EvoTypes.WorldState, d: EvoTypes.Deme, other_id: String) -> float:
-	var pk := EvoTypes.make_pair_key(d.id, other_id)
+	var pk := EvoRelationsStore.make_pair_key(d.id, other_id)
 	var rel: EvoTypes.Relation = state.relations[pk] if state.relations.has(pk) else null
 	var cb_turns := int(d.casus_belli[other_id]) if d.casus_belli.has(other_id) else 0
 	var is_besieging := d.under_siege_turns > 0 and d.besieged_by_id == other_id
@@ -354,7 +348,7 @@ static func _build_single_relation_line(
 	other_id: String
 ) -> Dictionary:
 	var od: EvoTypes.Deme = world_state.demes[other_id]
-	var pk := EvoTypes.make_pair_key(d.id, other_id)
+	var pk := EvoRelationsStore.make_pair_key(d.id, other_id)
 	var rel: EvoTypes.Relation = world_state.relations[pk] if world_state.relations.has(pk) else null
 	var has_rel := rel != null
 

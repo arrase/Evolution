@@ -106,10 +106,6 @@ static func get_village_tier_label_for_tier(tier: int, lang: String = "es") -> S
 			return tr_text(lang, "I · Campamento", "I · Camp")
 
 
-static func get_village_tier_label_for_deme(deme: EvoTypes.Deme, lang: String = "es") -> String:
-	return get_village_tier_label_for_tier(deme.get_village_tier(), lang)
-
-
 static func get_village_tier_label(
 	population: int,
 	lang: String = "es",
