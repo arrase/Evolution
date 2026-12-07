@@ -803,7 +803,7 @@ static func _test_obsidian_atlas_hud_and_modals(r) -> void:
 	var expected_signals: Array[String] = [
 		"preset_selected", "matchup_changed", "matchup_reset_requested", "state_imported",
 		"play_pause_toggled", "step_generation_requested", "speed_changed", "follow_events_toggled",
-		"intentions_toggled", "language_changed", "settings_changed", "decision_models_changed",
+		"intentions_toggled", "language_changed", "settings_changed",
 		"cognitive_settings_changed", "camera_preset_requested", "tool_changed",
 		"sea_level_change_requested", "lens_changed", "interaction_filter_changed",
 		"deme_selected", "hex_jump_requested", "lineage_highlight_requested",
@@ -814,32 +814,36 @@ static func _test_obsidian_atlas_hud_and_modals(r) -> void:
 	for sig in expected_signals:
 		if not hud.has_signal(sig):
 			missing_sigs.append(sig)
-	r._assert(expected_signals.size() == 27 and missing_sigs.is_empty(), "EvoMainHud exposes all 27 canonical signals including interaction_filter_changed")
+	r._assert(expected_signals.size() == 26 and missing_sigs.is_empty(), "EvoMainHud exposes all 26 canonical signals including interaction_filter_changed")
 
-	# 4. Cognitive settings, Dual-Model Duel, & Ollama Blocking Popups
+	# 4. Single-Model Ollama Settings & Blocking Popups
 	EvoUserSettings.config_path_override = ""
 	r._assert(EvoUserSettings.get_config_dir() == OS.get_user_data_dir(), "Default config dir points to OS.get_user_data_dir()")
 	EvoUserSettings.config_path_override = r._suite_cfg_path
-	r._assert(EvoUserSettings.cognitive_mode == EvoUserSettings.MODE_CHAT_JSON and not EvoUserSettings.dual_model_duel, "Default cognitive engine uses chat_json single-pinned model")
-	r._assert(EvoDecisionModel.resolve_model_for_slot("A") == EvoUserSettings.DEFAULT_PRIMARY_MODEL and EvoDecisionModel.resolve_model_for_slot("B") == EvoUserSettings.DEFAULT_PRIMARY_MODEL, "Slots A & B share single pinned chat model by default")
-	r._assert(not hud.settings_modals._secondary_row.visible, "Settings popover hides secondary model row when dual_model_duel is false")
+	r._assert(EvoUserSettings.model == EvoUserSettings.DEFAULT_MODEL, "Default Ollama model is gemma4:e4b-it-qat")
 
 	var test_cfg_path := ProjectSettings.globalize_path("user://test_evolution_settings.json")
 	EvoUserSettings.config_path_override = test_cfg_path
-	EvoUserSettings.primary_model = "custom-dec-a:4b"
-	EvoUserSettings.secondary_model = "custom-dec-b:4b"
-	EvoUserSettings.dual_model_duel = true
+	EvoUserSettings.model = "custom-chat:4b"
 	EvoUserSettings.save_settings()
-	EvoUserSettings.primary_model = EvoUserSettings.DEFAULT_PRIMARY_MODEL
-	EvoUserSettings.secondary_model = EvoUserSettings.DEFAULT_SECONDARY_MODEL
-	EvoUserSettings.dual_model_duel = false
+	EvoUserSettings.model = EvoUserSettings.DEFAULT_MODEL
 	EvoUserSettings.load_settings()
-	r._assert(EvoUserSettings.primary_model == "custom-dec-a:4b" and EvoUserSettings.secondary_model == "custom-dec-b:4b" and EvoUserSettings.dual_model_duel, "Settings JSON round-trip preserves dual_model_duel and Strategy A/B models")
-	hud.settings_modals.apply_decision_models_update(main.world_state)
+	r._assert(EvoUserSettings.model == "custom-chat:4b", "Settings JSON round-trip preserves active Ollama model")
+	hud.settings_modals.apply_model_update(main.world_state)
 	hud.set_language("en")
-	r._assert(hud.settings_modals._secondary_row.visible and "Strategy A" in hud.settings_modals._primary_model_lbl.text and "Strategy B" in hud.settings_modals._secondary_model_lbl.text, "Enabling dual_model_duel reveals Strategy A/B selectors in settings popover")
-	r._assert("custom-dec-a:4b" in hud.settings_modals._models_diag_lbl.text and "custom-dec-b:4b" in hud.settings_modals._models_diag_lbl.text, "Settings diagnostic readout reflects both duel models")
-	r._assert("custom-dec-a:4b" in hud.top_bar.settings_button.tooltip_text and "custom-dec-b:4b" in hud.top_bar.settings_button.tooltip_text, "Top bar settings tooltip reflects active duel models")
+	hud.settings_modals.refresh_model_selector({
+		"probed": true,
+		"probe_running": false,
+		"status_revision": 2,
+		"connected": true,
+		"ready": true,
+		"model_tag": "custom-chat:4b",
+		"chat_models": ["gemma4:e4b-it-qat", "custom-chat:4b"],
+		"missing_models": []
+	})
+	r._assert(hud.settings_modals._model_opt.item_count == 2 and str(hud.settings_modals._model_opt.get_item_metadata(hud.settings_modals._model_opt.selected)) == "custom-chat:4b", "Settings model dropdown populates installed chat models and selects active model")
+	r._assert("custom-chat:4b" in hud.settings_modals._models_diag_lbl.text, "Settings diagnostic readout reflects active Ollama model")
+	r._assert("custom-chat:4b" in hud.top_bar.settings_button.tooltip_text, "Top bar settings tooltip reflects active Ollama model")
 
 	# Ollama offline & missing models blocking popups
 	var quit_signals: Array[int] = [0]
@@ -854,19 +858,16 @@ static func _test_obsidian_atlas_hud_and_modals(r) -> void:
 	hud.settings_modals.dismiss_ollama_modal()
 	r._assert(not hud.settings_modals.is_ollama_modal_visible() and quit_signals[0] == 1, "Dismissing Ollama offline popup emits quit_requested")
 
-	hud.settings_modals.show_missing_models_popup(["missing-dec:4b"])
-	r._assert(hud.settings_modals.is_ollama_modal_visible() and "missing-dec:4b" in hud.settings_modals._modal_desc_lbl.text, "Missing models popup lists missing model tags")
+	hud.settings_modals.show_missing_models_popup(["missing-chat:4b"])
+	r._assert(hud.settings_modals.is_ollama_modal_visible() and "missing-chat:4b" in hud.settings_modals._modal_desc_lbl.text, "Missing models popup lists missing model tags")
 	hud.settings_modals.dismiss_ollama_modal()
 	r._assert(not hud.settings_modals.is_ollama_modal_visible() and quit_signals[0] == 2, "Dismissing missing models popup emits quit_requested")
 
 	hud._set_startup_blocked(false)
 	DirAccess.remove_absolute(test_cfg_path)
 	EvoUserSettings.config_path_override = r._suite_cfg_path
-	EvoUserSettings.cognitive_mode = EvoUserSettings.MODE_CHAT_JSON
-	EvoUserSettings.primary_model = EvoUserSettings.DEFAULT_PRIMARY_MODEL
-	EvoUserSettings.secondary_model = EvoUserSettings.DEFAULT_SECONDARY_MODEL
-	EvoUserSettings.dual_model_duel = false
-	hud.settings_modals.apply_decision_models_update(main.world_state)
+	EvoUserSettings.model = EvoUserSettings.DEFAULT_MODEL
+	hud.settings_modals.apply_model_update(main.world_state)
 
 	# 5. Zero Popup Overlap invariant across all popovers & modals
 	hud.top_bar.set_matchup_open(true)
@@ -1283,7 +1284,6 @@ static func _test_domain_regressions_and_stats(r) -> void:
 	r._assert(EvoTypes.strip_migration_suffix("deme-rift-west") == "deme-rift-west", "strip_migration_suffix preserves root ID")
 	r._assert(EvoTypes.strip_migration_suffix("deme-rift-west-m3-0_0") == "deme-rift-west", "strip_migration_suffix strips migration suffix")
 	r._assert(EvoTypes.strip_migration_suffix("deme-rift-west-w2") == "deme-rift-west", "strip_migration_suffix strips warband suffix")
-	r._assert(EvoDecisionModel.resolve_model_for_slot("B", "d3:4b", "tev1:4b") == "tev1:4b", "resolve_model_for_slot assigns Slot B to secondary model")
 
 	var mountain_cell := EvoTypes.HexCell.new()
 	mountain_cell.id = "0,1"
@@ -1362,18 +1362,20 @@ static func _test_domain_regressions_and_stats(r) -> void:
 			pf_ext_key = str(opt["key"])
 			break
 	EvoOllamaClient.seed_deme_result(pf_w.id, {
-		"probabilities": {pf_ext_key: 0.99, "none": 0.01},
-		"domestic_probabilities": {"intensify": 0.99, "forage": 0.01},
-		"posture_probabilities": {"open_harvest": 0.10, "patrol_fields": 0.80, "mobilized_garrison": 0.10},
-		"confidence": 0.93
+		"chosen_action_key": pf_ext_key,
+		"domestic_action": "intensify",
+		"defense_posture": "patrol_fields",
+		"reason": "Boost harvest while guarding borders.",
+		"envoy": "",
+		"plan": "Stabilize reserves."
 	})
 	EvoDecisionModel.evaluate_all_demes(st_pf, "es", false)
 	r._assert(
-		is_equal_approx(pf_w.last_confidence, 0.93)
+		pf_w.last_reason == "Boost harvest while guarding borders."
 		and pf_w.defense_posture == "patrol_fields"
 		and pf_w.domestic_action == "intensify"
 		and str(pf_w.chosen_action.get("key", "")) == pf_ext_key,
-		"evaluate_all_demes applies seeded Ollama external action, domestic_action & posture"
+		"evaluate_all_demes applies seeded Ollama external action, domestic_action, posture & reason"
 	)
 	EvoOllamaClient.clear_cache()
 
@@ -2044,12 +2046,12 @@ static func _test_v1_integration_regressions(r) -> void:
 	# 10. BUG-P1-20 & BUG-P2-17: Ollama status_revision/probe_running gating & empty download unblock
 	var sm := hud.settings_modals
 	sm.show_ollama_offline_popup()
-	sm._last_status = {"probed": true, "connected": false, "status_revision": 3, "probe_running": false, "chat_models": [], "decision_models": [], "missing_models": []}
+	sm._last_status = {"probed": true, "connected": false, "ready": false, "model_tag": EvoUserSettings.DEFAULT_MODEL, "status_revision": 3, "probe_running": false, "chat_models": [], "missing_models": []}
 	sm._on_retry_ollama_pressed()
 	# Stale revision 3 (or probe_running == true) must NOT re-open offline popup prematurely
-	sm.apply_ollama_snapshot(main.world_state, {"probed": true, "connected": false, "status_revision": 3, "probe_running": true, "chat_models": [], "decision_models": [], "missing_models": []})
+	sm.apply_ollama_snapshot(main.world_state, {"probed": true, "connected": false, "ready": false, "model_tag": EvoUserSettings.DEFAULT_MODEL, "status_revision": 3, "probe_running": true, "chat_models": [], "missing_models": []})
 	r._assert(not sm._startup_models_checked, "BUG-P1-20: Retry connection waits for fresh status_revision > awaiting and probe_running == false")
-	sm.apply_ollama_snapshot(main.world_state, {"probed": true, "connected": true, "status_revision": 4, "probe_running": false, "chat_models": ["gemma4:e4b-it-qat"], "decision_models": ["tev1:4b"], "missing_models": []})
+	sm.apply_ollama_snapshot(main.world_state, {"probed": true, "connected": true, "ready": true, "model_tag": "gemma4:e4b-it-qat", "status_revision": 4, "probe_running": false, "chat_models": ["gemma4:e4b-it-qat"], "missing_models": []})
 	r._assert(sm._startup_models_checked and not sm.is_ollama_modal_visible() and not sm.is_startup_blocked(), "BUG-P1-20: Fresh connected probe settles retry and unblocks startup")
 	sm.show_missing_models_popup(["missing:1b"])
 	sm._pending_missing_models.clear()

@@ -106,10 +106,10 @@ func _run_captures() -> void:
 	var ollama_status := await _wait_status_probe()
 	_ollama_live = (
 		OS.get_environment("EVO_CAPTURE_OFFLINE") != "1"
-		and bool(ollama_status.get("both_ready", false))
+		and bool(ollama_status.get("ready", false))
 	)
-	print("[CAPTURE MODE] ollama_live=%s mode=%s model=%s" % [
-		str(_ollama_live), EvoUserSettings.cognitive_mode, EvoUserSettings.get_active_model("A")
+	print("[CAPTURE MODE] ollama_live=%s model=%s" % [
+		str(_ollama_live), EvoUserSettings.model
 	])
 
 	# 1. screenshot_rift_savanna.png (5 live generations, village selected, default 3D diorama view)

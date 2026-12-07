@@ -9,31 +9,29 @@ All randomness routes through `state.rng` for deterministic, reproducible histor
 
 ---
 
-## 1. Nine-Stage Turn Loop
+## 1. Eight-Stage Turn Loop
 
-`EvoTurnEngine.advance_generation(state, lang)` runs **nine** sequential stages every generation:
+`EvoTurnEngine.advance_generation(state, lang)` runs **eight** sequential stages every generation:
 
 ```mermaid
 flowchart TD
-    S1["1. Apply Completed Live Results<br/>EvoDecisionModel.apply_completed_live_results"] --> S2["2. Finalize Turn Decisions<br/>EvoDecisionModel.finalize_turn_decisions"]
-    S2 --> S3["3. Environmental Phase<br/>EvoEnvPhase.run_environmental_phase"]
-    S3 --> S4["4. Deliver Diplomatic Envoys<br/>EvoTurnEngine._deliver_envoys"]
-    S4 --> S5["5. Biophysical Phase (Pre-Pass + 13 Sub-Steps)<br/>EvoBiophysPhase.run_biophysical_phase"]
-    S5 --> S6["6. Milestones, Schisms &amp; Speciation<br/>EvoMilestonePhase.run_milestone_phase"]
-    S6 --> S7["7. Annotate Events &amp; Snapshot Flows<br/>EvoTurnEngine._annotate_turn_events_and_snapshot"]
-    S7 --> S8["8. Record Macro Telemetry<br/>EvoTypes.record_turn_stats (200-Gen Window)"]
-    S8 --> S9["9. Dispatch Next Async Evaluation<br/>EvoDecisionModel.evaluate_all_demes"]
+    S1["1. Apply Completed Live Results<br/>EvoDecisionModel.apply_completed_live_results"] --> S2["2. Environmental Phase<br/>EvoEnvPhase.run_environmental_phase"]
+    S2 --> S3["3. Deliver Diplomatic Envoys<br/>EvoTurnEngine._deliver_envoys"]
+    S3 --> S4["4. Biophysical Phase (Pre-Pass + 13 Sub-Steps)<br/>EvoBiophysPhase.run_biophysical_phase"]
+    S4 --> S5["5. Milestones, Schisms &amp; Speciation<br/>EvoMilestonePhase.run_milestone_phase"]
+    S5 --> S6["6. Annotate Events &amp; Snapshot Flows<br/>EvoTurnEngine._annotate_turn_events_and_snapshot"]
+    S6 --> S7["7. Record Macro Telemetry<br/>EvoWorldStats.record_turn_stats (200-Gen Window)"]
+    S7 --> S8["8. Dispatch Next Async Evaluation<br/>EvoDecisionModel.evaluate_all_demes"]
 ```
 
-1. **Apply Completed Live Results (`apply_completed_live_results(state, lang, -1)`)**: Drains completed HTTP responses from `EvoOllamaClient` before turn math runs so cached decisions and probability distributions are up to date.
-2. **Finalize Turn Decisions (`finalize_turn_decisions(state)`)**: Locks in each living deme's `defense_posture`, `domestic_action`, and external `chosen_action` in sorted `deme_id` order (`chat_json` preserves its coherent JSON choice directly; `systemone_batched` samples deterministically via `state.rng` with $T = 0.45$).
-3. **Environmental Phase (`run_environmental_phase(state, lang)`)**: Prunes stale relations, increments `state.generation`, ages/prunes `disused_connections` (`age > 2`), advances the telegraphed multi-turn weather cycle (`normal`, `wet_bloom`, `drought`, `frost`; setting `season` to `dry_cold` during `drought`/`frost` and `wet_warm` otherwise), runs 8-turn glacial sea-level transitions and submersion/mountain evacuations (`"refugee_flight"`, `-20%` reserves), regenerates tile $K$ and resources $R$ with seasonal and weather multipliers (`drought: 0.65x`, `frost: 0.75x`, `normal: 1.00x`, `wet_bloom: 1.25x`), decays `ruin_turns`, and grants **`+15` selective pressure mana**.
-4. **Deliver Envoys (`_deliver_envoys(state)`)**: Expires `inbox` messages older than `2` turns (`generation - turn > 2`) and delivers each settlement's `last_envoy_sent` into its target settlement's `inbox` (capped at `4` entries, deduplicated against the latest entry).
-5. **Biophysical Phase (`run_biophysical_phase(state, lang)`)**: Runs the Baldwin counter pre-pass and `_collect_hostile_pairs()`, then executes all `13` deterministic economic, diplomatic, military, demographic, health, and boundary sub-steps.
-6. **Milestone Phase (`run_milestone_phase(state, lang)`)**: Evaluates all `4` milestone categories (`allopatric_speciation`, `baldwin_assimilation`, `cultural_schism`, `cultural_innovation`) up to **3 distinct demes per turn** (max `1` per deme), then checks macro outcomes (`single_survivor`, `total_extinction`, `ecological_equilibrium`).
-7. **Annotate Turn Events & Snapshot (`_annotate_turn_events_and_snapshot(state, delivered_envoys)`)**: Attaches actor `reason` and `envoy` metadata onto `state.turn_events`, emits standalone `"envoy"` events when no action event already carried that pair's dispatch, and snapshots `last_turn_events` and `last_turn_flows` for UI inspection.
-8. **Record Macro Telemetry (`EvoTypes.record_turn_stats(state)`)**: Appends per-slot (`by_slot` across 2–4 faction slots `A`/`B`/`C`/`D`, plus legacy `a`/`b` views) population, food ratio, average salubrity, rural hexes, pacts, vendettas, unions, and war counts into `state.stats_history` (capped at `STATS_HISTORY_LIMIT = 200`).
-9. **Evaluate Next Demes (`evaluate_all_demes(state, lang, true)`)**: Builds fresh `EvoSituationReport` briefs, resolves isolated solitaire settlements locally, and dispatches async `/api/chat` (default) or batched `/v1/systemone` jobs for the upcoming generation.
+1. **Apply Completed Live Results (`apply_completed_live_results(state, lang, -1)`)**: Drains completed `/api/chat` HTTP responses from `EvoOllamaClient` before turn math runs so each settlement's chosen `defense_posture`, `domestic_action`, `chosen_action`, `reason`, `envoy`, and `plan` are up to date.
+2. **Environmental Phase (`run_environmental_phase(state, lang)`)**: Prunes stale relations, increments `state.generation`, ages/prunes `disused_connections` (`age > 2`), advances the telegraphed multi-turn weather cycle (`normal`, `wet_bloom`, `drought`, `frost`; setting `season` to `dry_cold` during `drought`/`frost` and `wet_warm` otherwise), runs 8-turn glacial sea-level transitions and submersion/mountain evacuations (`"refugee_flight"`, `-20%` reserves), regenerates tile $K$ and resources $R$ with seasonal and weather multipliers (`drought: 0.65x`, `frost: 0.75x`, `normal: 1.00x`, `wet_bloom: 1.25x`), decays `ruin_turns`, and grants **`+15` selective pressure mana**.
+3. **Deliver Envoys (`_deliver_envoys(state)`)**: Expires `inbox` messages older than `2` turns (`generation - turn > 2`) and delivers each settlement's `last_envoy_sent` into its target settlement's `inbox` (capped at `4` entries, deduplicated against the latest entry).
+4. **Biophysical Phase (`run_biophysical_phase(state, lang)`)**: Runs the Baldwin counter pre-pass and `_collect_hostile_pairs()`, then executes all `13` deterministic economic, diplomatic, military, demographic, health, and boundary sub-steps.
+5. **Milestone Phase (`run_milestone_phase(state, lang)`)**: Evaluates all `4` milestone categories (`allopatric_speciation`, `baldwin_assimilation`, `cultural_schism`, `cultural_innovation`) up to **3 distinct demes per turn** (max `1` per deme), then checks macro outcomes (`single_survivor`, `total_extinction`, `ecological_equilibrium`).
+6. **Annotate Turn Events & Snapshot (`_annotate_turn_events_and_snapshot(state, delivered_envoys)`)**: Attaches actor `reason` and `envoy` metadata onto `state.turn_events`, emits standalone `"envoy"` events when no action event already carried that pair's dispatch, and snapshots `last_turn_events` and `last_turn_flows` for UI inspection.
+7. **Record Macro Telemetry (`EvoWorldStats.record_turn_stats(state)`)**: Appends per-slot (`by_slot` across 2–4 faction slots `A`/`B`/`C`/`D`, plus legacy `a`/`b` views) population, food ratio, average salubrity, rural hexes, pacts, vendettas, unions, and war counts into `state.stats_history` (capped at `STATS_HISTORY_LIMIT = 200`).
+8. **Evaluate Next Demes (`evaluate_all_demes(state, lang, true)`)**: Builds compact `EvoSituationReport` briefs, resolves isolated solitaire settlements locally, and dispatches async `POST /api/chat` jobs for the upcoming generation.
 
 ---
 

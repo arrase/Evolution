@@ -289,7 +289,7 @@ static func _test_rural_defense_postures_and_scorched_ruins(r) -> void:
 
 	# 4. Persistent Scorched Ruins: blocked from claiming/harvesting/settling for 3 turns, reported in SituationReport, decrements cleanly in EvoEnvPhase
 	var sit_ruins := EvoSituationReport.build(def, state)
-	r._assert(sit_ruins.contains("scorched ruins 3 turns to recover"), "EvoSituationReport reports active scorched ruins with remaining recovery turns")
+	r._assert(sit_ruins.contains("RUINS:") and sit_ruins.contains("(3t)"), "EvoSituationReport reports active scorched ruins with remaining recovery turns")
 
 	for expected_after in [2, 1, 0]:
 		EvoRuralHinterland.claim_hinterlands(state)

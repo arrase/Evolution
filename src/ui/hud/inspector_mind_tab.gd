@@ -1,9 +1,9 @@
 class_name EvoInspectorMindTab
 extends VBoxContainer
 
-const DOM_POLICY_POOL_SIZE: int = 4
-const EXT_POLICY_POOL_SIZE: int = 4
-const POSTURE_POLICY_POOL_SIZE: int = 3
+const DOM_OPTION_POOL_SIZE: int = 4
+const EXT_OPTION_POOL_SIZE: int = 4
+const POSTURE_OPTION_POOL_SIZE: int = 3
 
 var ethos_martial: EvoUiWidgets.BipolarBar
 var ethos_mercantile: EvoUiWidgets.BipolarBar
@@ -14,18 +14,17 @@ var delib_plan_v_lbl: Label
 var _model_hdr_lbl: Label
 var _model_lbl: Label
 var _delib_pill: EvoUiWidgets.StatusPill
-var _conf_bar: Dictionary = {}
 var _ethos_hdr_lbl: Label
 var _delib_hdr_lbl: Label
 var _delib_plan_k_lbl: Label
 var _delib_outcome_k_lbl: Label
 var _delib_outcome_v_lbl: Label
 var _policy_dom_hdr_lbl: Label
-var _policy_dom_bars: Array[Dictionary] = []
+var _policy_dom_rows: Array[Dictionary] = []
 var _policy_ext_hdr_lbl: Label
-var _policy_ext_bars: Array[Dictionary] = []
+var _policy_ext_rows: Array[Dictionary] = []
 var _policy_pos_hdr_lbl: Label
-var _policy_pos_bars: Array[Dictionary] = []
+var _policy_pos_rows: Array[Dictionary] = []
 
 
 func setup() -> void:
@@ -54,8 +53,6 @@ func setup() -> void:
 	EvoUiStyle.style_label(_model_lbl, "mono")
 	_model_lbl.add_theme_color_override("font_color", EvoUiStyle.ACCENT_GOLD_BRIGHT)
 	model_vb.add_child(_model_lbl)
-
-	_conf_bar = EvoUiWidgets.make_meter_bar(model_vb, 7.0)
 
 	# 2. 3-Axis Bipolar Cultural Ethos Card
 	var ethos_vb: VBoxContainer = EvoUiWidgets.make_inspector_card(self, 6)["vbox"]
@@ -95,21 +92,21 @@ func setup() -> void:
 	EvoUiStyle.style_label(_delib_outcome_v_lbl, "secondary")
 	delib_vb.add_child(_delib_outcome_v_lbl)
 
-	# 4. Policy Distributions Card
+	# 4. Decisions & Available Options Card
 	var pol_vb: VBoxContainer = EvoUiWidgets.make_inspector_card(self, 6)["vbox"]
 	_policy_dom_hdr_lbl = _add_section_title(pol_vb)
-	for _i in range(DOM_POLICY_POOL_SIZE):
-		_policy_dom_bars.append(_make_policy_bar(pol_vb))
+	for _i in range(DOM_OPTION_POOL_SIZE):
+		_policy_dom_rows.append(_make_option_row(pol_vb))
 
 	pol_vb.add_child(HSeparator.new())
 	_policy_ext_hdr_lbl = _add_section_title(pol_vb)
-	for _i in range(EXT_POLICY_POOL_SIZE):
-		_policy_ext_bars.append(_make_policy_bar(pol_vb))
+	for _i in range(EXT_OPTION_POOL_SIZE):
+		_policy_ext_rows.append(_make_option_row(pol_vb))
 
 	pol_vb.add_child(HSeparator.new())
 	_policy_pos_hdr_lbl = _add_section_title(pol_vb)
-	for _i in range(POSTURE_POLICY_POOL_SIZE):
-		_policy_pos_bars.append(_make_policy_bar(pol_vb))
+	for _i in range(POSTURE_OPTION_POOL_SIZE):
+		_policy_pos_rows.append(_make_option_row(pol_vb))
 
 
 func update_chrome(lang: String) -> void:
@@ -124,21 +121,12 @@ func update_chrome(lang: String) -> void:
 
 
 func refresh(state: EvoTypes.WorldState, d: EvoTypes.Deme, lang: String) -> void:
-	var is_pending := EvoDecisionModel.has_pending_jobs() and d.last_confidence <= 0.001 and d.last_reason == ""
-	if _model_lbl.text != d.decision_model_tag:
-		_model_lbl.text = d.decision_model_tag
+	var is_pending := EvoDecisionModel.has_pending_jobs() and d.last_reason == ""
+	if _model_lbl.text != EvoUserSettings.model:
+		_model_lbl.text = EvoUserSettings.model
 	_delib_pill.visible = is_pending
 	if is_pending:
 		_delib_pill.set_status(EvoI18n.t(lang, "ui.deliberating") + "…", EvoUiStyle.STATUS_WARN, "", true)
-
-	var conf_pct := clampf(d.last_confidence * 100.0, 0.0, 100.0)
-	EvoUiWidgets.update_meter_bar(
-		_conf_bar,
-		EvoUiStyle.tr_text(lang, "Confianza decisional", "Decision confidence"),
-		EvoI18n.t(lang, "ui.evaluating") if is_pending else ("%d%%" % int(round(conf_pct))),
-		conf_pct,
-		EvoUiStyle.ACCENT_BRASS if not is_pending else EvoUiStyle.STATUS_WARN
-	)
 
 	var em := float(d.ethos["martial"])
 	var ec := float(d.ethos["mercantile"])
@@ -166,50 +154,47 @@ func refresh(state: EvoTypes.WorldState, d: EvoTypes.Deme, lang: String) -> void
 	if has_out and _delib_outcome_v_lbl.text != d.last_outcome:
 		_delib_outcome_v_lbl.text = d.last_outcome
 
-	_update_policy_pool(state, lang, _policy_dom_bars, d.domestic_probabilities, d.domestic_forecasts, d.domestic_action, false)
-	_update_policy_pool(state, lang, _policy_ext_bars, d.action_probabilities, d.action_forecasts, str(d.chosen_action["key"]), false)
-	_update_policy_pool(state, lang, _policy_pos_bars, d.posture_probabilities, d.posture_forecasts, d.defense_posture, true)
+	_update_option_pool(state, lang, _policy_dom_rows, d.domestic_forecasts, d.domestic_action, false)
+	_update_option_pool(state, lang, _policy_ext_rows, d.action_forecasts, str(d.chosen_action["key"]), false)
+	_update_option_pool(state, lang, _policy_pos_rows, d.posture_forecasts, d.defense_posture, true)
 
 
-func _update_policy_pool(
+func _update_option_pool(
 	state: EvoTypes.WorldState,
 	lang: String,
 	pool: Array[Dictionary],
-	probs: Dictionary,
 	forecasts: Dictionary,
 	selected_key: String,
 	is_posture: bool
 ) -> void:
-	var keys := probs.keys()
-	keys.sort_custom(func(a: Variant, b: Variant) -> bool:
-		var ka := str(a)
-		var kb := str(b)
-		if ka == selected_key and kb != selected_key:
-			return true
-		if kb == selected_key and ka != selected_key:
-			return false
-		return float(probs[a]) > float(probs[b])
-	)
+	var ordered: Array[String] = []
+	if forecasts.has(selected_key):
+		ordered.append(selected_key)
+	for k in forecasts.keys():
+		var ks := str(k)
+		if ks != selected_key:
+			ordered.append(ks)
+
 	for i in range(pool.size()):
 		var w := pool[i]
 		var box := w["box"] as VBoxContainer
-		if i >= keys.size():
+		if i >= ordered.size():
 			box.visible = false
 			continue
 		box.visible = true
-		var key := str(keys[i])
-		var prob := float(probs[key])
+		var key := ordered[i]
 		var is_chosen := (key == selected_key)
-		var lbl_str := EvoUiStyle.get_defense_posture_label(key, lang) if is_posture else EvoHudInspectorFormatters.format_action_label(state, lang, key)
-		if is_chosen:
-			lbl_str = "★ " + lbl_str
-		var forecast := str(forecasts[key]) if forecasts.has(key) else ""
-		box.tooltip_text = forecast if forecast != "" else lbl_str
-		EvoUiWidgets.update_meter_bar(w, lbl_str, "%d%%" % int(round(prob * 100.0)), prob * 100.0, EvoUiStyle.ACCENT_BRASS if is_chosen else EvoUiStyle.BORDER_STRONG)
+		var base_lbl := EvoUiStyle.get_defense_posture_label(key, lang) if is_posture else EvoHudInspectorFormatters.format_action_label(state, lang, key)
+		var lbl_str := ("★ " if is_chosen else "• ") + base_lbl
+		var forecast := str(forecasts[key])
+		box.tooltip_text = forecast if forecast != "" else base_lbl
+		var lbl := w["label"] as Label
+		if lbl.text != lbl_str:
+			lbl.text = lbl_str
 		var chosen_flag := 1 if is_chosen else 0
 		if int(w["chosen_flag"]) != chosen_flag:
 			w["chosen_flag"] = chosen_flag
-			(w["label"] as Label).add_theme_color_override("font_color", EvoUiStyle.ACCENT_GOLD_BRIGHT if is_chosen else EvoUiStyle.TEXT_PRIMARY)
+			lbl.add_theme_color_override("font_color", EvoUiStyle.ACCENT_GOLD_BRIGHT if is_chosen else EvoUiStyle.TEXT_SECONDARY)
 		var sub := w["sub"] as Label
 		sub.visible = is_chosen and forecast != ""
 		if sub.visible and sub.text != forecast:
@@ -223,15 +208,24 @@ func _add_section_title(parent: VBoxContainer) -> Label:
 	return lbl
 
 
-func _make_policy_bar(parent: VBoxContainer) -> Dictionary:
-	var w := EvoUiWidgets.make_meter_bar(parent, 6.0)
-	var box := w["box"] as VBoxContainer
+func _make_option_row(parent: VBoxContainer) -> Dictionary:
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 2)
 	box.mouse_filter = Control.MOUSE_FILTER_STOP
+	parent.add_child(box)
+
+	var lbl := Label.new()
+	lbl.clip_text = true
+	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	EvoUiStyle.style_label(lbl, "body")
+	lbl.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_XS)
+	box.add_child(lbl)
+
 	var sub := Label.new()
 	sub.visible = false
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	EvoUiStyle.style_label(sub, "muted")
 	box.add_child(sub)
-	w["sub"] = sub
-	w["chosen_flag"] = -1
-	return w
+
+	return {"box": box, "label": lbl, "sub": sub, "chosen_flag": -1}

@@ -126,7 +126,6 @@ static func advance_generation(state: EvoTypes.WorldState, lang: String = "es") 
 	var prev_chronicle_count := state.chronicle.size()
 
 	EvoDecisionModel.apply_completed_live_results(state, lang, -1)
-	EvoDecisionModel.finalize_turn_decisions(state)
 	EvoEnvPhase.run_environmental_phase(state, lang)
 	var delivered_envoys := _deliver_envoys(state)
 	EvoBiophysPhase.run_biophysical_phase(state, lang)

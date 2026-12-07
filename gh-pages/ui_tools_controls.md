@@ -23,7 +23,7 @@ Every HUD bar, inspector card, popover, and fullscreen modal is built around a u
 
 - **Left Cluster — Scenario & Matchup**:
   - **4-Preset Selector**: Instant world generation across **`The Rift and the Savanna`**, **`Darwin's Archipelago`**, **`The Finite Island`**, and **`The Crossroads Basin`** (4 Realms).
-  - **Matchup Chip & Popover**: Displays **`StratA vs StratB ▾`** in two-faction scenarios or **`4 Realms ▾`** in `The Crossroads Basin`. Opening the popover lets you reassign faction strategies, inspect active Ollama model labels per slot, and trigger **`Reset Duel (Gen 0)`**.
+  - **Matchup Chip & Popover**: Displays **`StratA vs StratB ▾`** in two-faction scenarios or **`4 Realms ▾`** in `The Crossroads Basin`. Opening the popover lets you reassign faction strategies and trigger **`Reset Duel (Gen 0)`**.
 - **Center Cluster — Multi-Faction Stats Strip (`EvoHudStatsStrip`)**:
   - Supports **2 to 4 faction slots** (`[A] [C] [Diplomacy Pulse] [Chart Toggle] [D] [B]`), automatically switching to an adaptive compact layout for 4-Realm worlds.
   - **Diplomacy Pulse Button**: Live counter of active **Pacts / Conflicts / Vassals**; clicking jumps straight into the **Diplomacy & Interactions Ledger (`G`)**.
@@ -60,10 +60,10 @@ Docking cleanly at `336px` wide on the right edge (and collapsible for unobstruc
   - **Milestone Progress**: Live Baldwin assimilation progress (`/8`), Cultural Innovation gauge (`%`), and Allopatric Isolation counter (`/10`).
   - **Active Traits & Forge Link**: Biological (`●`) and Cultural (`◆`) trait pills plus a direct **`Open Forge / Inject Trait`** button.
 - **Tab 4 — Mind**:
-  - **Cognitive Engine Card**: Displays the active Ollama model tag and a live decision confidence meter.
+  - **Cognitive Engine Card**: Displays the active Ollama model tag and a live **`Deliberating…`** status pill while inference is pending.
   - **3-Axis Ethos `BipolarBar`s**: Emergent cultural orientation along **`Martial`**, **`Mercantile`**, and **`Communal`** axes.
   - **Why This Decision**: Full natural-language AI reasoning, **`Current Plan`**, and **`Last Outcome`**.
-  - **Policy Distributions**: Probability bars for **`Domestic Focus`**, **`Foreign Action`**, and **`Defense Posture`** highlighting the chosen (`★`) branch alongside quantified counterfactual outcome forecasts.
+  - **Decisions & Available Options**: Lists **`Domestic Focus`**, **`Foreign Action`**, and **`Defense Posture`** highlighting the chosen (`★`) branch with its quantified forecast subtitle alongside the remaining legal alternatives (with hover forecast tooltips).
 
 <div class="projects-grid">
 
@@ -76,7 +76,7 @@ Docking cleanly at `336px` wide on the right edge (and collapsible for unobstruc
   <div class="feature-card">
     <h3>Inspector — Mind Tab</h3>
     <img src="assets/img/screenshot_inspector_mind.png" alt="Inspector Mind Tab">
-    <p>Exposes the active Ollama model tag, confidence meter, 3-axis Ethos bars, full AI rationale, and chosen policy probability distributions.</p>
+    <p>Exposes the active Ollama model tag, 3-axis Ethos bars, full AI rationale, multi-turn plan, and chosen vs. available turn options.</p>
   </div>
 
 </div>
@@ -144,7 +144,7 @@ The bottom command dock organizes real-time simulation controls into **4 cluster
 
 Opening the top-right **Settings** gear reveals a 4-section configuration popover:
 
-1. **Cognitive Engine**: Switch between **Structured JSON (`/api/chat`)** and **Ultra-Fast Batched (`/v1/systemone`)**, choose the **Single Pinned Model**, optionally enable **Dual-Model Duel** with an independent **Strategy B Model**, and click **Refresh Ollama** to re-probe local models.
+1. **Ollama AI Model**: Displays live Ollama connection status and active model summary, lets you choose among installed Ollama chat models (`gemma4:e4b-it-qat` by default), and provides **Refresh Ollama models** to re-probe local tags.
 2. **World Rules**: Toggle **`Pause on milestones`**, **`Unlimited selective pressure`** (free god-mode brushes), and **`Free sandbox`** (relaxes thermodynamic auto-balancing in the Forge).
 3. **3D Camera Presets**: One-click viewpoints for **`Low Diorama 30°`**, **`Isometric 55°`**, **`Tactical 58°`**, **`Strategic Top 72°`**, **`Fit Map`**, and **`Reset Orbit`**.
 4. **Language & World Snapshots**: Instant **`ES` / `EN`** localization toggle plus **JSON Export / Import** for sharing or resuming full world states.

@@ -210,7 +210,6 @@ static func create_daughter_deme(
 	if marker == "m":
 		for axis in ["martial", "mercantile", "communal"]:
 			daughter.ethos[axis] = snappedf(clampf(float(daughter.ethos[axis]) + state.rng.randf_range(-0.06, 0.06), -1.0, 1.0), 0.0001)
-	daughter.decision_model_tag = parent.decision_model_tag
 	daughter.reputation = parent.reputation
 	daughter.salubrity = parent.salubrity
 	hex.clear_land_use()

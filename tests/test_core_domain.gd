@@ -341,11 +341,9 @@ static func _test_serialization(r) -> void:
 	w_deme.urban_hex_ids.append(adj_hex)
 	(state.cells[adj_hex] as EvoTypes.HexCell).deme_ids.assign([w_deme.id])
 	w_deme.domestic_action = "fortify"
-	w_deme.domestic_probabilities = {"forage": 0.20, "intensify": 0.10, "fortify": 0.70}
 	w_deme.domestic_forecasts = {"forage": "Forage", "intensify": "Intensify", "fortify": "Build palisade"}
 	w_deme.chosen_action = EvoActionMenu.option("trade", "deme-rift-east")
 	w_deme.defense_posture = "patrol_fields"
-	w_deme.posture_probabilities = {"open_harvest": 0.15, "patrol_fields": 0.65, "mobilized_garrison": 0.20}
 	w_deme.posture_forecasts = {"open_harvest": "100% harvest", "patrol_fields": "90% harvest", "mobilized_garrison": "78% harvest"}
 	w_deme.ethos = {"martial": 0.42, "mercantile": -0.15, "communal": 0.65}
 	w_deme.social_memory.assign(["T1: Sealed alliance with East"])
@@ -371,7 +369,7 @@ static func _test_serialization(r) -> void:
 	ruin_cell.ruin_turns = 2
 	ruin_cell.has_ruins = true
 	var deme_dict := w_deme.to_dict()
-	r._assert(str(deme_dict["domesticAction"]) == "fortify" and deme_dict.has("domesticProbabilities") and deme_dict.has("domesticForecasts"), "Deme.to_dict serializes domesticAction, domesticProbabilities, and domesticForecasts")
+	r._assert(str(deme_dict["domesticAction"]) == "fortify" and deme_dict.has("domesticForecasts") and deme_dict.has("postureForecasts"), "Deme.to_dict serializes domesticAction, domesticForecasts, and postureForecasts")
 	var json_str := JSON.stringify(state.to_dict())
 	var parsed: Variant = JSON.parse_string(json_str)
 	r._assert(typeof(parsed) == TYPE_DICTIONARY, "Serialized state parses back as Dictionary")
@@ -386,9 +384,9 @@ static func _test_serialization(r) -> void:
 	var rw_deme: EvoTypes.Deme = restored.demes["deme-rift-west"]
 	r._assert(rw_deme.faction_slot == "A" and rw_deme.is_multi_hex() and rw_deme.urban_hex_ids == [w_deme.hex_id, adj_hex], "Restored multi-hex Deme preserves faction_slot and urban_hex_ids")
 	r._assert((restored.cells[w_deme.hex_id] as EvoTypes.HexCell).deme_ids == ["deme-rift-west"] and (restored.cells[adj_hex] as EvoTypes.HexCell).deme_ids == ["deme-rift-west"], "WorldState.from_dict syncs cell.deme_ids across all multi-hex city districts")
-	r._assert(rw_deme.domestic_action == "fortify" and is_equal_approx(float(rw_deme.domestic_probabilities["fortify"]), 0.70) and rw_deme.domestic_forecasts.size() == 3, "Restored Deme preserves domestic_action, domestic_probabilities and domestic_forecasts")
+	r._assert(rw_deme.domestic_action == "fortify" and rw_deme.domestic_forecasts.size() == 3, "Restored Deme preserves domestic_action and domestic_forecasts")
 	r._assert(str(rw_deme.chosen_action["key"]) == "trade:deme-rift-east", "Restored Deme preserves chosen_action")
-	r._assert(rw_deme.defense_posture == "patrol_fields" and is_equal_approx(float(rw_deme.posture_probabilities["patrol_fields"]), 0.65) and rw_deme.posture_forecasts.size() == 3, "Restored Deme preserves defense_posture, posture_probabilities and posture_forecasts")
+	r._assert(rw_deme.defense_posture == "patrol_fields" and rw_deme.posture_forecasts.size() == 3, "Restored Deme preserves defense_posture and posture_forecasts")
 	var r_ruin_cell: EvoTypes.HexCell = restored.cells["0,0"]
 	r._assert(r_ruin_cell.ruin_turns == 2 and r_ruin_cell.has_ruins, "Restored HexCell preserves ruin_turns > 0 and has_ruins")
 	r._assert(
@@ -502,22 +500,22 @@ static func _test_core_v1_regressions(r) -> void:
 		"BUG-P2-08: Four Realms locks strategy_a_id/strategy_b_id before hashing rng_seed"
 	)
 
-	# 7. BUG-P2-09 & REL-P2-01: UserSettings uses OS.get_user_data_dir() & reads primary_model from partial configs
-	var saved_primary := EvoUserSettings.primary_model
+	# 7. UserSettings uses OS.get_user_data_dir() & persists model cleanly
+	var saved_model := EvoUserSettings.model
 	EvoUserSettings.config_path_override = ""
 	r._assert(EvoUserSettings.get_config_dir() == OS.get_user_data_dir(), "REL-P2-01: Default config dir uses OS.get_user_data_dir()")
 	var partial_cfg := ProjectSettings.globalize_path("user://test_partial_settings.json")
 	var pf := FileAccess.open(partial_cfg, FileAccess.WRITE)
-	pf.store_string(JSON.stringify({"primary_model": "partial-test-model:4b"}))
+	pf.store_string(JSON.stringify({"model": "partial-test-model:4b"}))
 	pf.close()
 	EvoUserSettings.config_path_override = partial_cfg
-	EvoUserSettings.primary_model = EvoUserSettings.DEFAULT_PRIMARY_MODEL
+	EvoUserSettings.model = EvoUserSettings.DEFAULT_MODEL
 	EvoUserSettings.load_settings()
-	r._assert(EvoUserSettings.primary_model == "partial-test-model:4b", "BUG-P2-09: load_settings reads primary_model even when cognitive_mode key is absent")
+	r._assert(EvoUserSettings.model == "partial-test-model:4b", "EvoUserSettings.load_settings reads model from partial settings.json")
 	if FileAccess.file_exists(partial_cfg):
 		DirAccess.remove_absolute(partial_cfg)
 	EvoUserSettings.config_path_override = r._suite_cfg_path
-	EvoUserSettings.primary_model = saved_primary
+	EvoUserSettings.model = saved_model
 	EvoUserSettings.load_settings()
 
 	# 8. New Core SSOT APIs: EvoVisualPalette, EvoI18n.short_deme_name, EvoCatalog.sanitize_strategy_traits, EvoTurnEngine.start_world
@@ -530,4 +528,4 @@ static func _test_core_v1_regressions(r) -> void:
 	var san_res := EvoCatalog.sanitize_strategy_traits(["bio-r-strategy", "bio-k-strategy"], ["cul-interdeme-barter"], v_state.traits_catalog, "bio-k-strategy")
 	r._assert((san_res["biological_trait_ids"] as Array).size() == 1 and (san_res["cultural_trait_ids"] as Array).is_empty(), "EvoCatalog.sanitize_strategy_traits enforces mutual exclusion and cultural capacity")
 	var started := EvoTurnEngine.start_world("preset-rift-savanna", "en", "strat-cooperation", "strat-war", false)
-	r._assert(started.demes.size() == 2 and not (started.demes["deme-rift-west"] as EvoTypes.Deme).action_probabilities.is_empty(), "EvoTurnEngine.start_world builds world, claims hinterlands, and initializes Gen-0 evaluation")
+	r._assert(started.demes.size() == 2 and not (started.demes["deme-rift-west"] as EvoTypes.Deme).action_forecasts.is_empty(), "EvoTurnEngine.start_world builds world, claims hinterlands, and initializes Gen-0 evaluation")

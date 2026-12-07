@@ -11,8 +11,6 @@ const BIOMES: Array[String] = [
 	"ocean"
 ]
 
-const DEFAULT_DECISION_MODEL_TAG: String = "gemma4:e4b-it-qat"
-
 const SPECIATION_PALETTE: Array[String] = [
 	"#E07A5F",
 	"#3D85C6",
@@ -453,18 +451,12 @@ class Deme extends RefCounted:
 	var baldwin_counters: Dictionary = {} # String -> int
 	var innovation_counter: float = 0.0
 	var isolation_turns: int = 0
-	var decision_model_tag: String = DEFAULT_DECISION_MODEL_TAG
-	var last_confidence: float = 0.0
 	var chosen_action: Dictionary = {"key": "none", "type": "none", "target": ""}
-	var action_probabilities: Dictionary = {} # action key -> probability from the decision model
-	var action_forecasts: Dictionary = {} # action key -> forecast text shown to the decision model
+	var action_forecasts: Dictionary = {}
 	var domestic_action: String = "forage"
-	var domestic_probabilities: Dictionary = {}
 	var domestic_forecasts: Dictionary = {}
 	var defense_posture: String = "open_harvest"
-	var posture_probabilities: Dictionary = {}
 	var posture_forecasts: Dictionary = {}
-	var pending_raw_eval: Dictionary = {}
 	var last_outcome: String = ""
 	var memory: Array[String] = []
 	var ethos: Dictionary = {"martial": 0.0, "mercantile": 0.0, "communal": 0.0}
@@ -507,18 +499,12 @@ class Deme extends RefCounted:
 		d.baldwin_counters = baldwin_counters.duplicate()
 		d.innovation_counter = innovation_counter
 		d.isolation_turns = isolation_turns
-		d.decision_model_tag = decision_model_tag
-		d.last_confidence = last_confidence
 		d.chosen_action = chosen_action.duplicate()
-		d.action_probabilities = action_probabilities.duplicate()
 		d.action_forecasts = action_forecasts.duplicate()
 		d.domestic_action = domestic_action
-		d.domestic_probabilities = domestic_probabilities.duplicate()
 		d.domestic_forecasts = domestic_forecasts.duplicate()
 		d.defense_posture = defense_posture
-		d.posture_probabilities = posture_probabilities.duplicate()
 		d.posture_forecasts = posture_forecasts.duplicate()
-		d.pending_raw_eval = pending_raw_eval.duplicate(true)
 		d.last_outcome = last_outcome
 		d.memory = memory.duplicate()
 		d.ethos = ethos.duplicate()
@@ -593,16 +579,11 @@ class Deme extends RefCounted:
 			"baldwinCounters": baldwin_counters.duplicate(),
 			"innovationCounter": innovation_counter,
 			"isolationTurns": isolation_turns,
-			"decisionModelTag": decision_model_tag,
-			"lastConfidence": last_confidence,
 			"chosenAction": chosen_action.duplicate(),
-			"actionProbabilities": action_probabilities.duplicate(),
 			"actionForecasts": action_forecasts.duplicate(),
 			"domesticAction": domestic_action,
-			"domesticProbabilities": domestic_probabilities.duplicate(),
 			"domesticForecasts": domestic_forecasts.duplicate(),
 			"defensePosture": defense_posture,
-			"postureProbabilities": posture_probabilities.duplicate(),
 			"postureForecasts": posture_forecasts.duplicate(),
 			"lastOutcome": last_outcome,
 			"memory": memory.duplicate(),
@@ -654,16 +635,11 @@ class Deme extends RefCounted:
 			d.baldwin_counters[str(k)] = int(raw_bc[k])
 		d.innovation_counter = float(dict_data["innovationCounter"])
 		d.isolation_turns = int(dict_data["isolationTurns"])
-		d.decision_model_tag = str(dict_data["decisionModelTag"])
-		d.last_confidence = float(dict_data["lastConfidence"])
 		d.chosen_action = (dict_data["chosenAction"] as Dictionary).duplicate()
-		d.action_probabilities = (dict_data["actionProbabilities"] as Dictionary).duplicate()
 		d.action_forecasts = (dict_data["actionForecasts"] as Dictionary).duplicate()
 		d.domestic_action = str(dict_data["domesticAction"])
-		d.domestic_probabilities = (dict_data["domesticProbabilities"] as Dictionary).duplicate()
 		d.domestic_forecasts = (dict_data["domesticForecasts"] as Dictionary).duplicate()
 		d.defense_posture = str(dict_data["defensePosture"])
-		d.posture_probabilities = (dict_data["postureProbabilities"] as Dictionary).duplicate()
 		d.posture_forecasts = (dict_data["postureForecasts"] as Dictionary).duplicate()
 		d.last_outcome = str(dict_data["lastOutcome"])
 		d.memory = []

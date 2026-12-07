@@ -8,13 +8,6 @@ const PREFERRED_CHAT_MODELS: Array[String] = [
 	"ornith:9b",
 	"gemma4:e2b"
 ]
-const PREFERRED_DECISION_MODELS: Array[String] = [
-	"tev1:4b",
-	"d3:4b",
-	"d3:9b",
-	"nimble:9b",
-	"nimble:latest"
-]
 const EMBEDDING_NAME_MARKERS: Array[String] = [
 	"embed",
 	"bge",
@@ -26,7 +19,6 @@ static var _mutex := Mutex.new()
 static var _status_probed: bool = false
 static var _status_connected: bool = false
 static var _status_chat_models: Array[String] = []
-static var _status_decision_models: Array[String] = []
 static var _status_revision: int = 0
 static var _status_probe_running: bool = false
 static var _status_reprobe_requested: bool = false
@@ -109,12 +101,7 @@ static func _is_embedding_model_name(model_name: String) -> bool:
 	return false
 
 
-static func _filter_models_from_tags(
-	models: Array,
-	required_capability: String,
-	preferred: Array[String],
-	allow_without_capabilities: bool
-) -> Array[String]:
+static func filter_chat_models_from_tags(models: Array) -> Array[String]:
 	var matched: Array[String] = []
 	for item in models:
 		if not (item is Dictionary):
@@ -126,19 +113,11 @@ static func _filter_models_from_tags(
 		if mname == "" or matched.has(mname):
 			continue
 		if entry.has("capabilities") and entry["capabilities"] is Array:
-			if (entry["capabilities"] as Array).has(required_capability):
+			if (entry["capabilities"] as Array).has("completion"):
 				matched.append(mname)
-		elif allow_without_capabilities and not _is_embedding_model_name(mname):
+		elif not _is_embedding_model_name(mname):
 			matched.append(mname)
-	return _sort_preferred(matched, preferred)
-
-
-static func filter_decision_models_from_tags(models: Array) -> Array[String]:
-	return _filter_models_from_tags(models, "decision", PREFERRED_DECISION_MODELS, false)
-
-
-static func filter_chat_models_from_tags(models: Array) -> Array[String]:
-	return _filter_models_from_tags(models, "completion", PREFERRED_CHAT_MODELS, true)
+	return _sort_preferred(matched, PREFERRED_CHAT_MODELS)
 
 
 static func fetch_tags_sync(
@@ -147,29 +126,25 @@ static func fetch_tags_sync(
 	port: int = EvoOllamaHttp.DEFAULT_PORT
 ) -> Dictionary:
 	var chat_models: Array[String] = []
-	var decision_models: Array[String] = []
 	var connected := false
 
 	var res := EvoOllamaHttp.get_json("/api/tags", EvoOllamaHttp.STATUS_TIMEOUT_MS, is_cancelled, host, port)
 	if bool(res["ok"]):
 		var data: Dictionary = res["data"]
 		if data.has("models") and data["models"] is Array:
-			var models: Array = data["models"]
 			connected = true
-			decision_models = filter_decision_models_from_tags(models)
-			chat_models = filter_chat_models_from_tags(models)
+			chat_models = filter_chat_models_from_tags(data["models"] as Array)
 
 	return {
 		"connected": connected,
-		"chat_models": chat_models,
-		"decision_models": decision_models
+		"chat_models": chat_models
 	}
 
 
-static func _pick_tag(pool: Array[String], desired: String) -> String:
-	if pool.has(desired):
+static func _pick_tag(chat_models: Array[String], desired: String) -> String:
+	if chat_models.has(desired):
 		return desired
-	return pool[0] if not pool.is_empty() else desired
+	return chat_models[0] if not chat_models.is_empty() else desired
 
 
 static func _build_status_snapshot(
@@ -178,47 +153,25 @@ static func _build_status_snapshot(
 	status_revision: int,
 	probe_running: bool,
 	chat_models: Array[String],
-	decision_models: Array[String],
-	mode_str: String,
-	duel: bool,
-	desired_primary: String,
-	desired_secondary: String
+	desired_model: String
 ) -> Dictionary:
-	var pool: Array[String] = chat_models if mode_str == EvoUserSettings.MODE_CHAT_JSON else decision_models
-	var primary_ready := not pool.is_empty()
-	var primary_tag := _pick_tag(pool, desired_primary)
-	var secondary_ready := primary_ready
-	var secondary_tag := _pick_tag(pool, desired_secondary) if duel else primary_tag
-
+	var model_ready := not chat_models.is_empty()
+	var model_tag := _pick_tag(chat_models, desired_model)
 	var missing_models: Array[String] = []
-	var missing_commands: Array[String] = []
-	if not primary_ready:
-		missing_models.append(desired_primary)
-		missing_commands.append("ollama pull " + desired_primary)
-	if duel and not secondary_ready and desired_secondary != desired_primary:
-		missing_models.append(desired_secondary)
-		missing_commands.append("ollama pull " + desired_secondary)
+	if not model_ready:
+		missing_models.append(desired_model)
 
 	var chat_copy: Array[String] = chat_models.duplicate()
-	var dec_copy: Array[String] = decision_models.duplicate()
 	chat_copy.make_read_only()
-	dec_copy.make_read_only()
 	missing_models.make_read_only()
-	missing_commands.make_read_only()
 
 	var snap := {
 		"probed": probed,
 		"connected": connected,
-		"cognitive_mode": mode_str,
-		"primary_ready": primary_ready,
-		"secondary_ready": secondary_ready,
-		"both_ready": connected and primary_ready and (secondary_ready if duel else true),
-		"primary_tag": primary_tag,
-		"secondary_tag": secondary_tag,
+		"ready": connected and model_ready,
+		"model_tag": model_tag,
 		"chat_models": chat_copy,
-		"decision_models": dec_copy,
 		"missing_models": missing_models,
-		"missing_commands": missing_commands,
 		"status_revision": status_revision,
 		"probe_running": probe_running
 	}
@@ -227,19 +180,13 @@ static func _build_status_snapshot(
 
 
 static func _get_snapshot_locked() -> Dictionary:
-	var mode_str := EvoUserSettings.cognitive_mode
-	var duel := EvoUserSettings.dual_model_duel
-	var desired_primary := EvoUserSettings.get_active_model("A")
-	var desired_secondary := EvoUserSettings.get_active_model("B") if duel else desired_primary
-	var key := "%d|%d|%d|%d|%s|%d|%s|%s" % [
+	var desired_model := EvoUserSettings.model
+	var key := "%d|%d|%d|%d|%s" % [
 		1 if _status_probed else 0,
 		1 if _status_connected else 0,
 		_status_revision,
 		1 if _status_probe_running else 0,
-		mode_str,
-		1 if duel else 0,
-		desired_primary,
-		desired_secondary
+		desired_model
 	]
 	if key != _cached_snapshot_key:
 		_cached_snapshot = _build_status_snapshot(
@@ -248,11 +195,7 @@ static func _get_snapshot_locked() -> Dictionary:
 			_status_revision,
 			_status_probe_running,
 			_status_chat_models,
-			_status_decision_models,
-			mode_str,
-			duel,
-			desired_primary,
-			desired_secondary
+			desired_model
 		)
 		_cached_snapshot_key = key
 	return _cached_snapshot
@@ -260,10 +203,8 @@ static func _get_snapshot_locked() -> Dictionary:
 
 static func _commit_tags_result_locked(tags: Dictionary) -> void:
 	var chat_list: Array[String] = tags["chat_models"]
-	var dec_list: Array[String] = tags["decision_models"]
 	_status_connected = bool(tags["connected"])
 	_status_chat_models = chat_list.duplicate()
-	_status_decision_models = dec_list.duplicate()
 	_status_probed = true
 	_status_revision += 1
 	_cached_snapshot_key = ""
@@ -349,15 +290,9 @@ static func _probe_status_worker() -> void:
 		return
 
 
-static func can_accept_jobs(mode: String) -> bool:
+static func can_accept_jobs() -> bool:
 	_mutex.lock()
-	var ok := false
-	if not _shutdown_requested:
-		if not _status_probed:
-			ok = true
-		elif _status_connected:
-			var pool := _status_chat_models if mode == EvoUserSettings.MODE_CHAT_JSON else _status_decision_models
-			ok = not pool.is_empty()
+	var ok := not _shutdown_requested and (not _status_probed or (_status_connected and not _status_chat_models.is_empty()))
 	_mutex.unlock()
 	return ok
 
@@ -367,23 +302,6 @@ static func get_available_chat_models() -> Array[String]:
 	var out: Array[String] = _status_chat_models.duplicate()
 	_mutex.unlock()
 	return out
-
-
-static func get_available_decision_models() -> Array[String]:
-	_mutex.lock()
-	var out: Array[String] = _status_decision_models.duplicate()
-	_mutex.unlock()
-	return out
-
-
-static func get_model_pools() -> Dictionary:
-	_mutex.lock()
-	var pools := {
-		"chat_models": _status_chat_models.duplicate(),
-		"decision_models": _status_decision_models.duplicate()
-	}
-	_mutex.unlock()
-	return pools
 
 
 static func start_pull_models(models: Array[String]) -> void:

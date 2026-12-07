@@ -2,24 +2,6 @@ class_name EvoDecisionModel
 extends RefCounted
 
 
-static func resolve_model_for_slot(
-	faction_slot: String,
-	primary_tag: String = "",
-	secondary_tag: String = ""
-) -> String:
-	if primary_tag != "" or secondary_tag != "":
-		var p_tag := primary_tag if primary_tag != "" else EvoUserSettings.get_active_model("A")
-		var s_tag := secondary_tag if secondary_tag != "" else EvoUserSettings.get_active_model("B")
-		return s_tag if faction_slot == "B" else p_tag
-	return EvoUserSettings.get_active_model(faction_slot)
-
-
-static func reassign_world_models(state: EvoTypes.WorldState) -> void:
-	for deme_id in state.demes.keys():
-		var deme: EvoTypes.Deme = state.demes[deme_id]
-		deme.decision_model_tag = resolve_model_for_slot(deme.faction_slot)
-
-
 static func check_ollama_status(force_refresh: bool = false) -> Dictionary:
 	return EvoOllamaClient.check_ollama_status(force_refresh)
 
@@ -115,32 +97,6 @@ static func _build_eval_turn_context(state: EvoTypes.WorldState) -> Dictionary:
 	return ctx
 
 
-## Stamps a focused per-chunk world state onto each 4-deme SystemOne chunk so late-game
-## batched calls stay sharp and never truncate active relations for any chunk.
-static func _stamp_systemone_chunk_states(
-	jobs: Array[Dictionary],
-	state: EvoTypes.WorldState,
-	contact_cache: Dictionary,
-	turn_ctx: Dictionary
-) -> void:
-	var idx := 0
-	var chunk_size := EvoOllamaClient.SYSTEMONE_BATCH_DEMES
-	while idx < jobs.size():
-		var tag := str(jobs[idx]["preferred_tag"])
-		var end_idx := idx
-		while end_idx < jobs.size() and (end_idx - idx) < chunk_size and str(jobs[end_idx]["preferred_tag"]) == tag:
-			end_idx += 1
-		var chunk_demes: Array[EvoTypes.Deme] = []
-		for i in range(idx, end_idx):
-			var did := str(jobs[i]["deme_id"])
-			if state.demes.has(did):
-				chunk_demes.append(state.demes[did])
-		var chunk_state := EvoSituationReport.build_shared_world_state(state, chunk_demes, contact_cache, turn_ctx)
-		for i in range(idx, end_idx):
-			jobs[i]["briefing"] = chunk_state
-		idx = end_idx
-
-
 static func evaluate_all_demes(
 	state: EvoTypes.WorldState,
 	lang: String = "es",
@@ -150,16 +106,14 @@ static func evaluate_all_demes(
 		EvoOllamaClient.clear_cache()
 	var turn_ctx := _build_eval_turn_context(state)
 	var contact_cache := EvoActionMenu.build_contact_cache(state)
-	var active_mode := EvoUserSettings.cognitive_mode
 	var jobs: Array[Dictionary] = []
 
 	for deme_id in state.demes.keys():
 		var deme: EvoTypes.Deme = state.demes[deme_id]
-		deme.decision_model_tag = resolve_model_for_slot(deme.faction_slot)
 		if not state.cells.has(deme.hex_id):
 			continue
 		var c_entry: Dictionary = contact_cache.get(deme_id, {})
-		var job := EvoActionPolicy.prepare_deme_menu(deme, state, c_entry, active_mode, lang, turn_ctx)
+		var job := EvoActionPolicy.prepare_deme_menu(deme, state, c_entry, lang, turn_ctx)
 		if not enqueue_jobs:
 			var ready := EvoOllamaClient.take_result(deme.id)
 			if not ready.is_empty():
@@ -171,21 +125,15 @@ static func evaluate_all_demes(
 			jobs.append(job)
 
 	if enqueue_jobs and not jobs.is_empty():
-		# Sort by (model, strategy, deme_id) to maximize KV-cache prefix locality.
+		# Sort by (strategy, deme_id) to maximize KV-cache prefix locality.
 		jobs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			var ma := str(a["preferred_tag"])
-			var mb := str(b["preferred_tag"])
-			if ma != mb:
-				return ma < mb
 			var sa := str(a["strategy_id"])
 			var sb := str(b["strategy_id"])
 			if sa != sb:
 				return sa < sb
 			return str(a["deme_id"]) < str(b["deme_id"])
 		)
-		if active_mode != EvoUserSettings.MODE_CHAT_JSON:
-			_stamp_systemone_chunk_states(jobs, state, contact_cache, turn_ctx)
-		EvoOllamaClient.enqueue_jobs(jobs, "")
+		EvoOllamaClient.enqueue_jobs(jobs)
 
 
 static func apply_completed_live_results(state: EvoTypes.WorldState, lang: String = "es", last_seen_rev: int = -1) -> Dictionary:
@@ -218,17 +166,6 @@ static func apply_completed_live_results(state: EvoTypes.WorldState, lang: Strin
 		"revision": current_rev,
 		"completed_ids": completed_ids
 	}
-
-
-static func finalize_turn_decisions(state: EvoTypes.WorldState, lang: String = "") -> void:
-	var ids := state.demes.keys()
-	ids.sort()
-	for did in ids:
-		var deme: EvoTypes.Deme = state.demes[did]
-		if not deme.pending_raw_eval.is_empty():
-			var eval_lang := lang if lang != "" else str(deme.pending_raw_eval.get("lang", "es"))
-			EvoActionPolicy.sample_turn_decisions(deme, state.rng, state, eval_lang)
-			deme.pending_raw_eval = {}
 
 
 static func has_pending_jobs() -> bool:

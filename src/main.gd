@@ -145,7 +145,6 @@ func _connect_signals() -> void:
 	hud.follow_events_toggled.connect(_on_follow_events_toggled)
 	hud.language_changed.connect(_on_language_changed)
 	hud.settings_changed.connect(_on_settings_changed)
-	hud.decision_models_changed.connect(_on_decision_models_changed)
 	hud.cognitive_settings_changed.connect(_on_cognitive_settings_changed)
 	hud.intentions_toggled.connect(_on_intentions_toggled)
 	hud.interaction_filter_changed.connect(_on_interaction_filter_changed)
@@ -163,7 +162,7 @@ func _connect_signals() -> void:
 	hud.catalog_item_saved.connect(_on_catalog_item_saved)
 	hud.quit_requested.connect(_on_quit_requested)
 
-	hud.settings_modals.cognitive_config_requested.connect(_on_cognitive_config_requested)
+	hud.settings_modals.model_selected.connect(_on_model_selected)
 	hud.settings_modals.ollama_refresh_requested.connect(_on_ollama_refresh_requested)
 	hud.settings_modals.ollama_pull_requested.connect(_on_ollama_pull_requested)
 	hud.settings_modals.ollama_pull_cancel_requested.connect(_on_ollama_pull_cancel_requested)
@@ -660,17 +659,8 @@ func _on_settings_changed(auto_pause: bool, unlimited_pressure: bool, free_sandb
 	hud.refresh(world_state)
 
 
-func _on_cognitive_config_requested(patch: Dictionary) -> void:
-	if patch.has("cognitive_mode"):
-		EvoUserSettings.cognitive_mode = str(patch["cognitive_mode"])
-	if patch.has("dual_model_duel"):
-		EvoUserSettings.dual_model_duel = bool(patch["dual_model_duel"])
-	if patch.has("primary_model"):
-		EvoUserSettings.primary_model = str(patch["primary_model"])
-	if patch.has("systemone_model"):
-		EvoUserSettings.systemone_model = str(patch["systemone_model"])
-	if patch.has("secondary_model"):
-		EvoUserSettings.secondary_model = str(patch["secondary_model"])
+func _on_model_selected(model_tag: String) -> void:
+	EvoUserSettings.model = model_tag
 	EvoUserSettings.save_settings()
 	_on_cognitive_settings_changed()
 
@@ -687,16 +677,11 @@ func _on_ollama_pull_cancel_requested() -> void:
 	EvoOllamaClient.cancel_pull()
 
 
-func _on_decision_models_changed() -> void:
-	world_renderer.refresh_village_decisions()
-
-
 func _on_cognitive_settings_changed() -> void:
 	if world_state == null:
 		return
 	EvoOllamaClient.clear_cache()
 	EvoDecisionModel.check_ollama_status(true)
-	EvoDecisionModel.reassign_world_models(world_state)
 	EvoDecisionModel.evaluate_all_demes(world_state, lang, true)
 	hud.refresh(world_state)
 	world_renderer.refresh_village_decisions()

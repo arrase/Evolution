@@ -74,12 +74,9 @@ func _summarize_slot(state: EvoTypes.WorldState, slot: String, telem: Dictionary
 func _init() -> void:
 	var gens_env := OS.get_environment("SIM_GENS")
 	var max_gens := int(gens_env) if gens_env != "" else 30
-	var model_a_env := OS.get_environment("SIM_MODEL_A")
-	var model_b_env := OS.get_environment("SIM_MODEL_B")
-	if model_a_env != "":
-		EvoUserSettings.primary_model = model_a_env
-	if model_b_env != "":
-		EvoUserSettings.secondary_model = model_b_env
+	var model_env := OS.get_environment("SIM_MODEL")
+	if model_env != "":
+		EvoUserSettings.model = model_env
 
 	var preset_env := OS.get_environment("SIM_PRESET")
 	var strat_a_env := OS.get_environment("SIM_STRAT_A")
@@ -96,12 +93,10 @@ func _init() -> void:
 
 	var status := EvoOllamaClient._probe_ollama_status_sync()
 	print("=== EVOLUTION LIVE OLLAMA EMERGENCE HARNESS (%d GENS x %d MATCHUPS) ===" % [max_gens, matchups.size()])
-	print("Ollama status: connected=%s | Slot A=%s (%s) | Slot B=%s (%s)" % [
+	print("Ollama status: connected=%s | model=%s (ready=%s)" % [
 		str(status["connected"]),
-		str(status["primary_tag"]),
-		str(status["primary_ready"]),
-		str(status["secondary_tag"]),
-		str(status["secondary_ready"])
+		str(status["model_tag"]),
+		str(status["ready"])
 	])
 	if not bool(status["connected"]):
 		printerr("ERROR: Ollama is offline. Cannot run live emergence simulation.")
@@ -123,19 +118,18 @@ func _init() -> void:
 		var preset_id := str(m["preset"])
 		var strat_a := str(m["strat_a"])
 		var strat_b := str(m["strat_b"])
-		var model_a := EvoDecisionModel.resolve_model_for_slot("A")
-		var model_b := EvoDecisionModel.resolve_model_for_slot("B")
+		var active_model := EvoUserSettings.model
 		print("\n--------------------------------------------------------------------------------")
-		print("Matchup %d/%d: %s | Slot A: %s [%s] vs Slot B: %s [%s]" % [
-			idx + 1, matchups.size(), preset_id, strat_a, model_a, strat_b, model_b
+		print("Matchup %d/%d: %s | Model: %s | Slot A: %s vs Slot B: %s" % [
+			idx + 1, matchups.size(), preset_id, active_model, strat_a, strat_b
 		])
 		var t0 := Time.get_ticks_msec()
 		var state := EvoTurnEngine.start_world(preset_id, "en", strat_a, strat_b, true)
 		state.rng_seed = 1337 + idx * 101
 		state.rng.seed = state.rng_seed
 		var slot_telem := {
-			"A": _new_slot_telemetry(strat_a, model_a),
-			"B": _new_slot_telemetry(strat_b, model_b)
+			"A": _new_slot_telemetry(strat_a, active_model),
+			"B": _new_slot_telemetry(strat_b, active_model)
 		}
 		var m_turn_events: Dictionary = {}
 
@@ -143,7 +137,6 @@ func _init() -> void:
 			while EvoDecisionModel.has_pending_jobs():
 				OS.delay_msec(10)
 			EvoDecisionModel.apply_completed_live_results(state, "en", -1)
-			EvoDecisionModel.finalize_turn_decisions(state, "en")
 
 			for did in state.demes.keys():
 				var d: EvoTypes.Deme = state.demes[did]

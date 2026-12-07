@@ -6,12 +6,12 @@ hide:
 <div class="hero-section">
   <div class="hero-eyebrow"><i class="fa-solid fa-dna"></i> 3D Bio-Cultural Evolution Sandbox</div>
   <h1>Evolution</h1>
-  <p class="hero-subtitle">A native 3D tabletop diorama evolutionary sandbox built in Godot 4.7 (Forward Plus Vulkan), uniting 91-hex sculpted ecosystems, 5 spatial 3D shaders, 6-axis thermodynamic conservation, decoupled domestic/foreign agency, Obsidian Atlas UI, and dual-mode local Ollama cognition.</p>
+  <p class="hero-subtitle">A native 3D tabletop diorama evolutionary sandbox built in Godot 4.7 (Forward Plus Vulkan), uniting 91-hex sculpted ecosystems, 5 spatial 3D shaders, 6-axis thermodynamic conservation, decoupled domestic/foreign agency, Obsidian Atlas UI, and KV-cached local Ollama cognition.</p>
   <div class="hero-badges">
     <img src="https://img.shields.io/badge/Godot-4.7.2-478CBF?logo=godotengine&logoColor=white" alt="Godot 4.7.2">
     <img src="https://img.shields.io/badge/Renderer-Forward%20Plus%203D-10B981" alt="Forward Plus 3D">
-    <img src="https://img.shields.io/badge/Cognition-Ollama%20Dual--Mode-A855F7" alt="Ollama Dual-Mode">
-    <img src="https://img.shields.io/badge/Headless%20Tests-801%20Assertions%20(23%20Tests)-38BDF8" alt="801 Assertions">
+    <img src="https://img.shields.io/badge/Cognition-Ollama%20%2Fapi%2Fchat-A855F7" alt="Ollama /api/chat">
+    <img src="https://img.shields.io/badge/Headless%20Tests-732%20Assertions%20(23%20Tests)-38BDF8" alt="732 Assertions">
   </div>
 </div>
 
@@ -41,11 +41,11 @@ hide:
 
   <div class="feature-card">
     <i class="fa-solid fa-brain feature-icon"></i>
-    <h3>Dual-Mode Ollama Cognition</h3>
-    <p>Defaults to Structured JSON (<code>chat_json</code>, <code>POST /api/chat</code>, <code>gemma4:e4b-it-qat</code>) with a KV-cached system prompt and narrative <code>reason</code> / <code>envoy</code> / <code>plan</code> outputs—or switches to Ultra-Fast Batched (<code>systemone_batched</code>, <code>POST /v1/systemone</code>, <code>tev1:4b</code>) batching up to 4 demes per call. Single-pinned by default with opt-in Dual-Model Duel.</p>
+    <h3>Local Ollama Cognition</h3>
+    <p>Runs Structured JSON (<code>POST /api/chat</code>, default <code>gemma4:e4b-it-qat</code>) over a single pinned Ollama chat model with a KV-cached system prompt and narrative <code>reason</code> / <code>envoy</code> / <code>plan</code> outputs—zero scripted bots and zero VRAM swaps.</p>
     <div class="card-tags">
-      <span class="card-tag">chat_json (Default)</span>
-      <span class="card-tag">systemone_batched</span>
+      <span class="card-tag">POST /api/chat</span>
+      <span class="card-tag">KV-Cached JSON</span>
       <span class="card-tag">Zero Fallbacks</span>
     </div>
   </div>
@@ -127,9 +127,9 @@ hide:
   </div>
 
   <div class="feature-card">
-    <h3>Dual Cognitive Engine Settings</h3>
+    <h3>Ollama Engine Settings</h3>
     <img src="assets/img/screenshot_settings_popover.png" alt="Cognitive Engine Settings Popover">
-    <p>Switch seamlessly between Structured JSON (<code>gemma4:e4b-it-qat</code>) and Batched System 1 (<code>tev1:4b</code>), or enable opt-in Dual-Model Duels.</p>
+    <p>Inspect Ollama status, choose any installed local chat model (<code>gemma4:e4b-it-qat</code> by default), toggle world rules, and export/import snapshots.</p>
   </div>
 
   <div class="feature-card">
@@ -170,12 +170,12 @@ Each call to `EvoTurnEngine.advance_generation()` settles live Ollama results (d
 
 ```mermaid
 flowchart LR
-    A["1. Apply Live LLM<br/>Posture, Domestic &amp; Foreign"] --> B["2. Finalize Turn Decisions<br/>&amp; Environmental / Weather Phase"]
+    A["1. Apply Live LLM<br/>Posture, Domestic &amp; Foreign"] --> B["2. Environmental &amp;<br/>Weather Phase"]
     B --> C["3. Deliver Diplomatic<br/>Envoys (2-Turn Inbox)"]
     C --> D["4. Biophysical Phase<br/>Harvest, Diplomacy, Sieges, Unions, Epidemics"]
     D --> E["5. Milestones &amp; Ethos<br/>Baldwin, Schisms, Speciation"]
     E --> F["6. Annotate Events &amp;<br/>Record 200-Gen Stats"]
-    F --> G["7. Dispatch Next Batch<br/>POST /api/chat or /v1/systemone"]
+    F --> G["7. Dispatch Next Batch<br/>POST /api/chat"]
     G -.-> A
 ```
 
@@ -201,7 +201,7 @@ Strategies bundle starting biological traits, cultural traditions, a natural-lan
 
     1. **Godot Engine 4.7+** (`4.7.2-stable`, `Forward Plus` Vulkan 3D renderer, `1600×960` default window).
     2. **Local Ollama** listening on `http://127.0.0.1:11434` (or `EVO_OLLAMA_HOST`).
-    3. By default, `EvoUserSettings` runs **Structured JSON (`chat_json`, `POST /api/chat`)** with a single pinned model (**`gemma4:e4b-it-qat`**) for zero VRAM swaps. You can optionally switch to **Ultra-Fast Batched (`systemone_batched`, `POST /v1/systemone`, `tev1:4b`)** or enable **Dual-Model Duel** in Settings:
+    3. By default, `EvoUserSettings` runs **Structured JSON (`POST /api/chat`)** with a single active model (**`gemma4:e4b-it-qat`**) for zero VRAM swaps. You can select any other installed Ollama chat model in Settings:
 
     ```bash
     ollama list
@@ -222,7 +222,7 @@ Strategies bundle starting biological traits, cultural traditions, a natural-lan
 
 === "Headless Verification"
 
-    Run the complete deterministic test runner (`4` test modules, `23` test methods, `801` assertions across `test_core_domain.gd`, `test_cognitive_ollama.gd`, `test_engine_biophys.gd`, and `test_ui_and_world.gd`):
+    Run the complete deterministic test runner (`4` test modules, `23` test methods, `732` assertions across `test_core_domain.gd`, `test_cognitive_ollama.gd`, `test_engine_biophys.gd`, and `test_ui_and_world.gd`):
 
     ```bash
     godot --headless --path . --script res://tests/test_runner.gd
@@ -315,11 +315,11 @@ Strategies bundle starting biological traits, cultural traditions, a natural-lan
         <span class="card-badge">Read &rarr;</span>
       </div>
       <h3>Cognitive Engine</h3>
-      <p>Dual-mode Ollama cognition: KV-cached Structured JSON (<code>chat_json</code>, <code>gemma4:e4b-it-qat</code>) with <code>reason</code>/<code>envoy</code>/<code>plan</code> narratives, plus batched <code>/v1/systemone</code> (<code>tev1:4b</code>).</p>
+      <p>Local Ollama cognition: KV-cached Structured JSON (<code>POST /api/chat</code>, default <code>gemma4:e4b-it-qat</code>) with <code>reason</code>/<code>envoy</code>/<code>plan</code> narratives and compact briefings.</p>
     </div>
     <div class="card-tags">
-      <span class="card-tag">chat_json</span>
-      <span class="card-tag">systemone_batched</span>
+      <span class="card-tag">POST /api/chat</span>
+      <span class="card-tag">KV-Cached JSON</span>
       <span class="card-tag">EvoSituationReport</span>
     </div>
   </a>
@@ -347,12 +347,12 @@ Strategies bundle starting biological traits, cultural traditions, a natural-lan
         <span class="card-badge">Read &rarr;</span>
       </div>
       <h3>Architecture &amp; Dev</h3>
-      <p>Modular GDScript architecture across <code>core</code>, <code>engine</code>, <code>world</code>, and <code>ui</code>, 5 spatial 3D shaders, 1-draw-call terrain, 801-assertion 23-test suite, 19-shot capture, and CI/CD.</p>
+      <p>Modular GDScript architecture across <code>core</code>, <code>engine</code>, <code>world</code>, and <code>ui</code>, 5 spatial 3D shaders, 1-draw-call terrain, 732-assertion 23-test suite, 19-shot capture, and CI/CD.</p>
     </div>
     <div class="card-tags">
       <span class="card-tag">3D Pipeline</span>
       <span class="card-tag">5 Shaders</span>
-      <span class="card-tag">801 Assertions</span>
+      <span class="card-tag">732 Assertions</span>
     </div>
   </a>
 

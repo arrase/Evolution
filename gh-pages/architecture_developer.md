@@ -80,23 +80,23 @@ Evolution/
 │   │   ├── thermodynamics.gd         # EvoThermodynamics: 6-axis clamping, BASE_BUDGET = 0.60 validation & balancing
 │   │   ├── hex_math.gd               # HexMath: pointy-top axial math, spirals, brush rings, safe neighbor lookup
 │   │   ├── presets.gd                # EvoPresets: pure geometry/deme builders for all 4 scenarios (zero engine calls)
-│   │   ├── user_settings.gd          # EvoUserSettings: OS.get_user_data_dir() persistence (with ~/.config/Evolution/ read fallback)
+│   │   ├── user_settings.gd          # EvoUserSettings: OS.get_user_data_dir() persistence (model, show_intentions_overlay)
 │   │   ├── i18n.gd                   # EvoI18n: localization lookup, localize_world_state, short_deme_name
 │   │   ├── i18n_es.gd                # EvoI18nEs: Spanish dictionary
 │   │   └── i18n_en.gd                # EvoI18nEn: English dictionary
 │   ├── engine/                       # Layer 1 — Acyclic simulation engine (26 scripts)
-│   │   ├── turn_engine.gd            # EvoTurnEngine: start_world(), 9-stage advance_generation() & 4 god-mode brush mutations
+│   │   ├── turn_engine.gd            # EvoTurnEngine: start_world(), 8-stage advance_generation() & 4 god-mode brush mutations
 │   │   ├── env_phase.gd              # EvoEnvPhase: mean-reverting climate, 8-turn glacial cycles, safe flood evacuation, K recovery, ruins decay
 │   │   ├── biophys_phase.gd          # EvoBiophysPhase: pre-pass timer/pop snapshot + exact 13-step biophysical turn orchestrator
 │   │   ├── trait_synthesis.gd        # EvoTraitSynthesis: cultural archetypes & emergent milestone trait synthesis
 │   │   ├── macro_outcomes.gd         # EvoMacroOutcomes: O(1) hegemony, extinction & ecological equilibrium evaluation
 │   │   ├── milestone_phase.gd        # EvoMilestonePhase: Baldwin assimilation, cultural innovation, schisms & allopatric speciation
-│   │   ├── decision_model.gd         # EvoDecisionModel: WorkerThreadPool scheduling, chat_json/systemone routing, epochs
-│   │   ├── agency/                   # Prompt construction, menu generation, forecasts & softmax sampling (4 scripts)
+│   │   ├── decision_model.gd         # EvoDecisionModel: per-turn context cache, KV-sorted job scheduling & live result application
+│   │   ├── agency/                   # Prompt construction, menu generation, forecasts & direct policy commit (4 scripts)
 │   │   │   ├── action_menu.gd        # EvoActionMenu: pure menu builder ("none" first, relations-scanned responses)
-│   │   │   ├── action_policy.gd      # EvoActionPolicy: T=0.45 sharpening, argmax preview, RNG turn sampling, solitaire policy
+│   │   │   ├── action_policy.gd      # EvoActionPolicy: KV-cached /api/chat prompt/schema builder, direct JSON commit & solitaire bypass
 │   │   │   ├── outcome_forecast.gd   # EvoOutcomeForecast: quantified counterfactual pay/odds criteria for postures & actions
-│   │   │   └── situation_report.gd   # EvoSituationReport: quantitative state briefing, Horizons, chunked shared state, 12-line memory
+│   │   │   └── situation_report.gd   # EvoSituationReport: compact stable-to-volatile /api/chat briefing (<512 tokens)
 │   │   ├── biophys/                  # Specialized biophysical rules & subphases (12 scripts)
 │   │   │   ├── spatial_reach.gd      # EvoSpatial: habitable vs traversable passability, social contact, conquest reach, settle corridors
 │   │   │   ├── biophys_helpers.gd    # EvoBiophysHelpers: push_flow, chronicle helpers, closest urban hex
@@ -183,23 +183,19 @@ Evolution/
 ### Key `EvoTypes` Structures (`src/core/types.gd`)
 
 - **`HexCell`**: Tracks axial `(q, r, s)`, `biome` (`BIOMES`, 7 states), climate (`temperature`, `humidity`, `altitude`), capacity (`current_resources`, `carrying_capacity`, `carrying_capacity_max`, `seasonal_regen_rate`), `deme_ids` (`<= 1` urban occupant per tile), rural claims (`land_use` in `["wild", "crops", "pasture"]`, `owner_deme_id`), and `ruin_turns` / `has_ruins`.
-- **`Deme`**: Tracks settlement identity (`id`, `name`, `lineage_id`, `strategy_id`, `faction_slot` across `"A"|"B"|"C"|"D"`, `color`, `secondary_color`), urban footprint (`hex_id` and `urban_hex_ids` capped at `MAX_URBAN_HEXES = 3`), vitals (`population`, `energy_reserves`, `last_energy_delta`, `last_food_intake`, `last_food_need`, `last_population_delta`), health (`salubrity`, `infection_turns`, `immunity_turns`), defenses (`defense_tier` `0..3` adding `+35%/+75%/+125%`, `merged_count`, `defense_posture` in `DEFENSE_POSTURES` with `22%/42%/65%` rural militia and `0%/50%/80%` crop shield), genetics/culture (`biological_trait_ids`, `cultural_trait_ids`, `baldwin_counters`, `innovation_counter`, `isolation_turns`, 3-axis `ethos` dictionary `{martial, mercantile, communal}`), cognition (`decision_model_tag`, `chosen_action`, `action_probabilities`, `action_forecasts`, `last_confidence`, `current_plan`, `last_reason`, transient `pending_raw_eval`), diplomacy (`casus_belli`, `reputation` `[-1, 1]`), and `memory` (up to `12` strings).
+- **`Deme`**: Tracks settlement identity (`id`, `name`, `lineage_id`, `strategy_id`, `faction_slot` across `"A"|"B"|"C"|"D"`, `color`, `secondary_color`), urban footprint (`hex_id` and `urban_hex_ids` capped at `MAX_URBAN_HEXES = 3`), vitals (`population`, `energy_reserves`, `last_energy_delta`, `last_food_intake`, `last_food_need`, `last_population_delta`), health (`salubrity`, `infection_turns`, `immunity_turns`), defenses (`defense_tier` `0..3` adding `+35%/+75%/+125%`, `merged_count`, `defense_posture` in `DEFENSE_POSTURES` with `22%/42%/65%` rural militia and `0%/50%/80%` crop shield), genetics/culture (`biological_trait_ids`, `cultural_trait_ids`, `baldwin_counters`, `innovation_counter`, `isolation_turns`, 3-axis `ethos` dictionary `{martial, mercantile, communal}`), cognition (`chosen_action`, `action_forecasts`, `domestic_action`, `domestic_forecasts`, `defense_posture`, `posture_forecasts`, `current_plan`, `last_reason`, `last_envoy_sent`), diplomacy (`casus_belli`, `reputation` `[-1, 1]`), and `memory` (up to `12` strings).
 - **`Relation`**: Stored per unordered pair via `EvoRelationsStore.make_pair_key(a, b)` inside `WorldState.relations`, capturing asymmetric bilateral opinions (`opinion_a_to_b`, `opinion_b_to_a`), grievances/favors, `pact_turns`, `feud_turns`, `truce_turns`, `vassal_of`/`vassal_turns`, active proposals, and `last_event`.
 - **`StrategyDef`**: Combines `id`, `name`, `description`, editable `doctrine` (`String`), `icon`, `color`, `origin` (`"base"|"user"`), `biological_trait_ids`, and `cultural_trait_ids`.
 - **`WorldState` Telemetry**: `EvoWorldStats.record_turn_stats(state)` appends multi-faction snapshots to `stats_history` (trimmed to `STATS_HISTORY_LIMIT = 200`); `rng.state` serializes as a lossless 64-bit decimal string (`"rngState"`); `traits_catalog_version` invalidates `EvoPayoffs` vector caches on live Forge edits; `state.chronicle` retains full evolutionary history intact.
 
 ### User Configuration & Custom Catalog (`EvoUserSettings`)
 
-Unless overridden via `EvoUserSettings.config_path_override` (used by tests to stay hermetic inside `/tmp`), configuration writes to `OS.get_user_data_dir()` (`user://`) with automatic read fallback migration from legacy `~/.config/Evolution/`:
+Unless overridden via `EvoUserSettings.config_path_override` (used by tests to stay hermetic inside `/tmp`), configuration reads and writes directly inside `OS.get_user_data_dir()` (`user://`):
 
-- **`settings.json`**: Persists exactly **6 keys**:
+- **`settings.json`**: Persists exactly **2 keys**:
   ```json
   {
-  	"cognitive_mode": "chat_json",
-  	"primary_model": "gemma4:e4b-it-qat",
-  	"systemone_model": "tev1:4b",
-  	"secondary_model": "tev1:4b",
-  	"dual_model_duel": false,
+  	"model": "gemma4:e4b-it-qat",
   	"show_intentions_overlay": false
   }
   ```
@@ -261,7 +257,7 @@ godot --headless --path . --script res://tests/test_runner.gd
 
   Executes completely offline inside an active live `SceneTree` (via `call_deferred`) in an isolated temporary config directory (`/tmp/evolution_test_suite_*`), verifying **0 failures, 0 script errors, 0 GDScript warnings, and 0 exit leaks**:
   - `tests/test_core_domain.gd`: thermodynamics, catalog & presets, strategy duel & Forge, lossless string `rngState` serialization, `traits_catalog_version`, `EvoVisualPalette`, `EvoWorldStats`.
-  - `tests/test_cognitive_ollama.gd`: decision model & `/v1/systemone` payload, monotonic `clear_cache()`/`pop_newly_completed()`, malformed JSON & NDJSON pull resilience, `status_revision`/`probe_running`, non-blocking async evaluation & smooth panning.
+  - `tests/test_cognitive_ollama.gd`: action menus, KV-cached `/api/chat` payload contract, compact situation reports, solitaire policy, monotonic `clear_cache()`/`pop_newly_completed()`, malformed JSON & NDJSON pull resilience, `status_revision`/`probe_running`, non-blocking async evaluation & smooth panning.
   - `tests/test_engine_biophys.gd`: payoffs, `R`/`K` divergence, rural postures & scorched ruins, pre-harvest trade, mutual trust, mean-reverting climate, diplomacy, 2-turn sieges, ghost-combat guard, multi-hex walled unions, epidemic non-resurrection & contagion, Wave 2 emergent societies.
   - `tests/test_ui_and_world.gd`: Wave 1 telemetry & i18n, 3D world pipeline & bidirectional 3D lane separation, Obsidian Atlas HUD/modals, 10-slot `VectorGlyph` hotbar, EN Forge non-dirty check, Four Realms Forge guards, `TreeModal` `+N` overflow, `KEY_0` non-collision, JSON export/import round-trip & corrupt error handling, `world_labels_overlay` dirty-gating, and live-SceneTree HUD refresh latency (`< 15 ms`).
 

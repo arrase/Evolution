@@ -116,7 +116,6 @@ static func _spawn_founder_deme(
 	deme.population = pop
 	deme.energy_reserves = reserves
 	deme.last_energy_delta = last_delta
-	deme.decision_model_tag = EvoUserSettings.get_active_model(deme.faction_slot)
 	EvoCatalog.apply_strategy_to_deme(state, deme, deme.strategy_id)
 	state.demes[deme.id] = deme
 	(state.cells[hex_id] as EvoTypes.HexCell).deme_ids.append(deme.id)

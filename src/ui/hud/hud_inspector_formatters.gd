@@ -513,7 +513,7 @@ static func format_short_deme_label(od: EvoTypes.Deme) -> String:
 
 
 static func resolve_reason_text(d: EvoTypes.Deme, lang: String) -> String:
-	var is_pending := EvoDecisionModel.has_pending_jobs() and d.last_confidence <= 0.001 and d.last_reason == ""
+	var is_pending := EvoDecisionModel.has_pending_jobs() and d.last_reason == ""
 	if is_pending:
 		return EvoI18n.t(lang, "ui.deliberating") + "…"
 	if d.last_reason != "":

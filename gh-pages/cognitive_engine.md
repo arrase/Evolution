@@ -1,9 +1,8 @@
 # Cognitive Agency & Ollama Engine
 
-Rather than scripting settlement behavior through brittle rule trees or hidden heuristic scorers, **Evolution** delegates strategic reasoning to local Ollama models across **two selectable cognitive modes** managed by [`EvoUserSettings`](https://github.com/arrase/Evolution/blob/main/src/core/user_settings.gd) and [`EvoOllamaClient`](https://github.com/arrase/Evolution/blob/main/src/engine/cognitive/ollama_client.gd):
+Rather than scripting settlement behavior through brittle rule trees or hidden heuristic scorers, **Evolution** delegates strategic reasoning to a local Ollama LLM via **Structured JSON (`POST /api/chat`)**, managed by [`EvoUserSettings`](https://github.com/arrase/Evolution/blob/main/src/core/user_settings.gd), [`EvoOllamaRegistry`](https://github.com/arrase/Evolution/blob/main/src/engine/cognitive/ollama_registry.gd), and [`EvoOllamaClient`](https://github.com/arrase/Evolution/blob/main/src/engine/cognitive/ollama_client.gd).
 
-1. **Structured JSON Mode (`chat_json` — Default)**: Sends a KV-cache-optimized prompt to `POST /api/chat` with strict JSON schema `enum` constraints, returning coordinated `posture`, `domestic`, and `action` choices together with natural-language **`reason`**, diplomatic **`envoy`** dispatches, and multi-turn **`plan`** continuity.
-2. **Ultra-Fast Batched Mode (`systemone_batched` — Optional)**: Batches up to `4` settlements per `POST /v1/systemone` call using models with the `"decision"` capability, applying flat per-option Boltzmann sharpening ($T = 0.45$) and deterministic RNG sampling.
+Every settlement sends a KV-cache-optimized prompt to `POST /api/chat` with strict JSON Schema `enum` constraints, returning coordinated `posture`, `domestic`, and `action` choices together with natural-language **`reason`**, diplomatic **`envoy`** dispatches, and multi-turn **`plan`** continuity.
 
 ---
 
@@ -15,48 +14,41 @@ sequenceDiagram
     participant DM as "EvoDecisionModel"
     participant Agency as "EvoActionMenu / Forecast / SituationReport"
     participant Client as "EvoOllamaClient (1 Serialized Worker)"
-    participant Ollama as "Local Ollama (/api/chat or /v1/systemone)"
+    participant Ollama as "Local Ollama (POST /api/chat)"
 
-    Turn->>DM: evaluate_all_demes(state, lang, async=true)
-    DM->>Agency: prepare_deme_menu(deme, state, contact_entry, mode)
-    Agency-->>DM: {chat_user_prompt, chat_schema | briefing, criteria, is_isolated_solitaire}
+    Turn->>DM: evaluate_all_demes(state, lang, enqueue=true)
+    DM->>Agency: prepare_deme_menu(deme, state, contact_entry, lang, turn_ctx)
+    Agency-->>DM: {chat_user_prompt, chat_schema, is_isolated_solitaire}
     alt Isolated Solitaire (action=["none"], no contacts/inbox/siege, <=2 domestic)
-        DM->>Agency: apply_solitaire_decision(deme, state) [skips Ollama]
+        DM->>Agency: apply_solitaire_decision(deme, state, lang, turn_ctx) [skips Ollama]
     else Active Inference Job
-        DM->>Client: enqueue_jobs(sorted by preferred_tag, strategy_id, deme_id)
-        loop Single Serialized Worker (Grouped by Model Tag)
-            alt chat_json (Default)
-                Client->>Ollama: POST /api/chat (static system prompt + compact user turn + JSON schema)
-                Ollama-->>Client: {posture, domestic, action, reason, envoy, plan}
-            else systemone_batched (Optional, <=4 demes/call)
-                Client->>Ollama: POST /v1/systemone (shared world state + <deme>__posture/domestic/decision)
-                Ollama-->>Client: {answers: {<deme>__posture, __domestic, __decision}}
-            end
+        DM->>Client: enqueue_jobs(sorted by strategy_id, deme_id)
+        loop Single Serialized Worker (1 Active Chat Model)
+            Client->>Ollama: POST /api/chat (static system prompt + compact user turn + JSON schema)
+            Ollama-->>Client: {posture, domestic, action, reason, envoy, plan}
             Client->>DM: _results_by_deme[deme_id] = entry
         end
     end
-    Note over DM: Live UI Preview: apply_completed_live_results() -> direct JSON or argmax (no state.rng)
-    Turn->>DM: finalize_turn_decisions() before next turn executes
-    DM->>Agency: sample_turn_decisions(deme, state.rng) [chat_json preserved; systemone sampled at T=0.45]
+    Note over Turn: Before executing next turn: apply_completed_live_results() applies choices directly
 ```
 
 ![Mind & Cognitive Inspector](assets/img/screenshot_inspector_mind.png)
 
-### Dual Cognitive Mode Comparison
+### Engine Parameters
 
-| Aspect | Structured JSON (`chat_json`, **Default**) | Batched Decision (`systemone_batched`, Optional) |
-| :--- | :--- | :--- |
-| **Endpoint** | `POST /api/chat` (`stream: false`, `think: false`, `keep_alive: "30m"`) | `POST /v1/systemone` (`keep_alive: "30m"`, no `options`) |
-| **Capability Filter** | `"completion"` (`PREFERRED_CHAT_MODELS`) | `"decision"` (`PREFERRED_DECISION_MODELS`) |
-| **Default Model** | **`gemma4:e4b-it-qat`** (`ornith-1.5:9b`, `gemma4:12b-it-qat`, `ornith:9b`, `gemma4:e2b`) | **`tev1:4b`** (`d3:4b`, `d3:9b`, `nimble:9b`, `nimble:latest`) |
-| **Batching / Caching** | 1 deme/call with ~700-token immutable `CHAT_SYSTEM_PROMPT` (`> n_batch=512`) + `< 512`-token user turn for 100% KV-cache prefix reuse | Up to **`SYSTEMONE_BATCH_DEMES = 4`** demes/call sharing `EvoSituationReport.build_shared_world_state()` |
-| **Inference Options** | Fixed `CHAT_OPTIONS`: `{"num_ctx": 4096, "temperature": 0.55, "num_predict": 192}` | None (server/model defaults) |
-| **Narrative Fields** | LLM-authored **`reason`**, **`envoy`** (delivered to recipient `inbox`), and **`plan`** (persisted in `deme.current_plan`) | Deterministic `synthesize_deterministic_reason()`, empty `last_envoy_sent` |
-| **Commit Semantics** | `_peaked_distribution(..., 0.85)`, `confidence = 0.88`; preserved directly without re-sampling | Flat per-option sharpening ($T = 0.45$); UI preview via argmax, turn commit via `state.rng` |
+| Aspect | Structured JSON (`POST /api/chat`) |
+| :--- | :--- |
+| **Endpoint** | `POST /api/chat` (`stream: false`, `think: false`, `keep_alive: "30m"`) |
+| **Capability Filter** | `"completion"` (`PREFERRED_CHAT_MODELS`, excluding embedding models) |
+| **Default Model** | **`gemma4:e4b-it-qat`** (preferred order: `ornith-1.5:9b`, `gemma4:12b-it-qat`, `ornith:9b`, `gemma4:e2b`, or any installed Ollama chat model via Settings) |
+| **Caching Strategy** | 1 deme/call with ~750-token immutable `CHAT_SYSTEM_PROMPT` (`> n_batch=512`) + `< 512`-token user turn for 100% KV-cache prefix reuse |
+| **Inference Options** | Fixed `CHAT_OPTIONS`: `{"num_ctx": 4096, "temperature": 0.55, "num_predict": 192}` |
+| **Narrative Fields** | LLM-authored **`reason`**, **`envoy`** (delivered to recipient `inbox`), and **`plan`** (persisted in `deme.current_plan`) |
+| **Commit Semantics** | Discrete choices validated against the legal menu and applied directly—no synthetic probabilities or re-sampling |
 
 ### Zero Heuristic Blending & Solitaire Bypass
 
-When a turn advances before an async response arrives, `prepare_deme_menu()` initializes uniform priors (`1 / N`), `defense_posture = "open_harvest"`, `domestic_action = dom_menu[0]`, and `chosen_action = menu[0]`—there is **zero fallback heuristic scorer** and **zero artificial mathematical override**.
+When a turn advances before an async response arrives, `prepare_deme_menu()` initializes `defense_posture = "open_harvest"`, `domestic_action = dom_menu[0]`, and `chosen_action = option("none")`—there is **zero fallback heuristic scorer** and **zero artificial mathematical override**.
 
 The sole deliberate optimization is the **Solitaire Bypass** (`EvoActionPolicy.apply_solitaire_decision()`): when a settlement is completely isolated (`action_keys == ["none"]`, zero contacts, empty `inbox`, `under_siege_turns == 0`) and only has `<= 2` domestic choices (`forage` / `intensify`), `EvoDecisionModel` skips Ollama inference cleanly and picks `open_harvest`, `none`, and `intensify` if `reserves + forage_inc < need * 1.15` else `forage`.
 
@@ -93,29 +85,25 @@ Generates up to **`MAX_OPTIONS = 18`** discrete choices combining open responses
 
 ---
 
-## 3. Purified Situation Reports & Counterfactual Forecasts
+## 3. Compact Situation Reports & Counterfactual Forecasts
 
-[`EvoSituationReport`](https://github.com/arrase/Evolution/blob/main/src/engine/agency/situation_report.gd) and [`EvoOutcomeForecast`](https://github.com/arrase/Evolution/blob/main/src/engine/agency/outcome_forecast.gd) keep prompts strictly **purified**—containing **zero raw biophysical float dumps** and **zero brittle `if/then` rule heuristics**. Every report follows a **stable-to-volatile ordering** for optimal LLM attention and KV-cache locality:
+[`EvoSituationReport`](https://github.com/arrase/Evolution/blob/main/src/engine/agency/situation_report.gd) (`build_chat_briefing()`) and [`EvoOutcomeForecast`](https://github.com/arrase/Evolution/blob/main/src/engine/agency/outcome_forecast.gd) (`format_menu_compact()` / `format_menu_verbose()`) keep prompts strictly **purified**—containing **zero raw biophysical float dumps** and **zero brittle `if/then` rule heuristics**. Every compact user briefing stays under `512` tokens and follows a **stable-to-volatile ordering** for optimal LLM attention and KV-cache locality:
 
-1. **Stable Identity Block**: Settlement name, tier, biome, culture, `StrategyDef.doctrine`, 3-axis living **Ethos** (`martial`, `mercantile`, `communal`), and plain-English active trait summaries.
-2. **Semi-Stable Continuity Block**: Persistent **`CURRENT PLAN`** (`deme.current_plan`), episodic **`SOCIAL MEMORY`** (up to `10` entries in full briefing / `5` in compact chat briefing), and incoming **`DIPLOMATIC INBOX`** (up to `4` messages in full / `3` in compact).
-3. **Volatile Turn State**: Generation, season, telegraphed weather (`weather_phase`, `weather_turns_left`, `next_weather_phase`), population, reserves, food turns/spoilage, land $K\%$, fields/quota, wall tier, salubrity/epidemic/siege alerts, horizons/ready thresholds, reputation & lineage balance, salient neighbors (asymmetric `opinion`, `grievance`, `favor`, `trade_count`, `CASUS BELLI`, `UNDER SIEGE`), regional radar (`3–4` hexes), colonization corridors, and pending proposals.
+1. **Stable Identity Block**: Settlement name, tier, biome, culture, `StrategyDef.doctrine`, 3-axis living **Ethos** (`martial`, `mercantile`, `communal`), and active trait names.
+2. **Semi-Stable Continuity Block**: Persistent **`PLAN`** (`deme.current_plan`), episodic **`MEMORY`** (up to `5` social memory entries / `3` domestic entries), and incoming **`INBOX`** (up to `3` messages).
+3. **Volatile Turn State**: Generation, season, telegraphed weather (`weather_phase`, `weather_turns_left`, `next_weather_phase`), population, reserves, food need/harvest estimates/spoilage, land $K\%$, fields/quota, wall tier, salubrity/epidemic/siege alerts, `READY` thresholds, reputation & lineage balance, salient `NEIGHBORS` (asymmetric opinion, grievance, favor, trades, `CB`, `SIEGED`), perimeter scorched `RUINS`, regional radar (`3–4` hexes), `PENDING` proposals, best `FRONTIER` target, and `LAST` outcome.
 
-Three formatters serve the two cognitive modes:
-
-- **`build_chat_briefing()` + `describe_menu_compact()`**: Ultra-compact user turn (`< 512` tokens) paired with the immutable `CHAT_SYSTEM_PROMPT` for `/api/chat`.
-- **`build_with_corridors()` + `describe_menu()`**: Detailed single-deme snapshot and full counterfactual forecasts (used for Inspector tooltips and single-deme `/v1/systemone` payloads).
-- **`build_shared_world_state()`**: Compact multi-settlement world + relations header shared across up to `4` demes in a single batched `/v1/systemone` call.
+Verbose counterfactual forecasts (`format_menu_verbose()`, `describe_domestic_menu()`, `describe_postures_with_threats()`) are stored on the deme for the **Mind** tab's tooltips and chosen-option subtitles.
 
 ---
 
-## 4. Wire Protocols, Settings & Serialized Single Worker
+## 4. Wire Protocol, Settings & Serialized Single Worker
 
 ![Cognitive Engine Settings Popover](assets/img/screenshot_settings_popover.png)
 
-### Structured JSON Protocol (`POST /api/chat` — Default)
+### Structured JSON Protocol (`POST /api/chat`)
 
-`EvoOllamaClient.build_chat_payload()` pairs the ~700-token immutable `EvoActionPolicy.CHAT_SYSTEM_PROMPT` (`> n_batch=512`) with the compact user turn and a dynamic JSON Schema constraining `posture`, `domestic`, and `action` to legal option keys:
+`EvoOllamaClient.build_chat_payload()` pairs the ~750-token immutable `EvoActionPolicy.CHAT_SYSTEM_PROMPT` (`> n_batch=512`) with the compact user turn and a dynamic JSON Schema constraining `posture`, `domestic`, and `action` to legal option keys:
 
 ```json
 {
@@ -130,62 +118,39 @@ Three formatters serve the two cognitive modes:
       "domestic": { "type": "string", "enum": ["forage", "intensify", "fortify", "innovate"] },
       "action": { "type": "string", "enum": ["none", "settle:0,-1", "trade:deme-rift-east", "offer_pact:deme-rift-east"] },
       "reason": { "type": "string" },
-      "envoy": { "type": "string" },
+      "envoy": { "type": ["string", "null"] },
       "plan": { "type": "string" }
     },
     "required": ["posture", "domestic", "action", "reason", "envoy", "plan"]
   },
   "options": { "num_ctx": 4096, "temperature": 0.55, "num_predict": 192 },
   "messages": [
-    { "role": "system", "content": "<Immutable CHAT_SYSTEM_PROMPT (~700 tokens)>" },
-    { "role": "user", "content": "<build_chat_briefing()>\nPOSTURE: ...\nACTIONS: <describe_menu_compact()>" }
+    { "role": "system", "content": "<Immutable CHAT_SYSTEM_PROMPT (~750 tokens) + language directive>" },
+    { "role": "user", "content": "<build_chat_briefing()>\nPOSTURE: ...\nACTIONS: <format_menu_compact()>" }
   ]
 }
 ```
 
-Returned text fields are sanitized cleanly (`reason` trimmed to `16` words, `plan` to `18` words and saved in `deme.current_plan`, `envoy` to `16` words and cleared whenever the action does not target another living settlement or outputs a placeholder such as `"none"`).
-
-### Batched Decision Protocol (`POST /v1/systemone` — Optional)
-
-`EvoOllamaClient.build_batched_systemone_payload()` packs up to **`SYSTEMONE_BATCH_DEMES = 4`** demes sharing one model tag into a single HTTP call with namespaced keys (`<deme_id>__posture`, `<deme_id>__domestic`, `<deme_id>__decision`):
-
-```json
-{
-  "model": "tev1:4b",
-  "keep_alive": "30m",
-  "state": "<EvoSituationReport.build_shared_world_state()>",
-  "questions": {
-    "deme-rift-west__posture": { "type": "choice", "instructions": "...", "criteria": { "open_harvest": "...", "patrol_fields": "...", "mobilized_garrison": "..." } },
-    "deme-rift-west__domestic": { "type": "choice", "instructions": "...", "criteria": { "forage": "...", "intensify": "..." } },
-    "deme-rift-west__decision": { "type": "choice", "instructions": "...", "criteria": { "none": "...", "trade:deme-rift-east": "..." } }
-  }
-}
-```
+Returned text fields are sanitized cleanly (`reason` trimmed to `16` words, `plan` to `18` words and saved in `deme.current_plan`, `envoy` to `16` words and cleared whenever the action does not target another living settlement or outputs a placeholder such as `"none"` / `"null"`).
 
 ### Model Configuration, Startup Discovery & Single-Worker Execution
 
-- **Single-Pinned Default & Opt-In Dual-Model Duel (`EvoUserSettings`)**:
-  - `dual_model_duel = false` by default: **all** faction slots (`A`/`B`/`C`/`D`) share ONE active model (`primary_model` in `chat_json`, `systemone_model` in `systemone_batched`), maximizing Ollama KV-cache reuse and eliminating VRAM swaps.
-  - Enabling `dual_model_duel = true` routes Faction Slot `B` to `secondary_model` (default `tev1:4b`).
-  - `~/.config/Evolution/settings.json` persists **`6` keys**: `cognitive_mode`, `primary_model`, `systemone_model`, `secondary_model`, `dual_model_duel`, and `show_intentions_overlay`.
-- **Startup Discovery (`/api/tags`)**: Probes installed models for both `"completion"` (`chat_json`) and `"decision"` (`systemone_batched`) capabilities, sorting by `PREFERRED_CHAT_MODELS` / `PREFERRED_DECISION_MODELS`. If a configured tag is absent, the client automatically selects an available model from the active pool (or offers one-click `POST /api/pull` downloads when no compatible model is installed).
+- **Single Active Model (`EvoUserSettings`)**:
+  - All settlements share ONE active chat model (`EvoUserSettings.model`, default **`gemma4:e4b-it-qat`**), maximizing Ollama KV-cache reuse and eliminating VRAM swaps.
+  - Users can switch to any other installed Ollama chat model via the **Ollama Model** dropdown in Settings.
+  - `settings.json` (in `OS.get_user_data_dir()`) persists **`2` keys**: `model` and `show_intentions_overlay`.
+- **Startup Discovery (`/api/tags`)**: Probes installed Ollama models for chat compatibility (`"completion"` capability when present, otherwise excluding embedding models) sorted by `PREFERRED_CHAT_MODELS`. If the configured tag is absent, the client selects the first available installed chat model—or presents a blocking modal with one-click `POST /api/pull` download when no compatible model is installed.
 - **Serialized Single Worker (`EvoOllamaClient`)**:
-  - Replaces the legacy 4-thread pool with a **single serialized `WorkerThreadPool` worker (`_worker_task_id`)** so local GPUs never thrash VRAM or evict KV caches under concurrent requests.
-  - `EvoDecisionModel.evaluate_all_demes()` sorts pending jobs by **`(preferred_tag, strategy_id, deme_id)`** for KV-cache prefix locality.
-  - The worker groups jobs strictly by resolved model tag (never interleaving two models within a batch) and alternates model order across turns via **`_ping_pong_flip`** when `dual_model_duel` is enabled.
+  - Uses a **single serialized `WorkerThreadPool` worker (`_worker_task_id`)** so local GPUs never thrash VRAM or evict KV caches under concurrent requests.
+  - `EvoDecisionModel.evaluate_all_demes()` sorts pending jobs by **`(strategy_id, deme_id)`** for KV-cache prefix locality and captures `EvoUserSettings.model` at enqueue time.
   - Uses **`_cache_epoch`** for instant stale-run cancellation on reset/step, with `STATUS_TIMEOUT_MS = 1500`, `EVAL_TIMEOUT_MS = 60000`, and `PULL_STALL_TIMEOUT_MS = 60000`.
 
 ---
 
-## 5. Probability Shaping & Authoritative Turn Commit
+## 5. Direct Decision Application (`EvoActionPolicy`)
 
-[`EvoActionPolicy`](https://github.com/arrase/Evolution/blob/main/src/engine/agency/action_policy.gd) handles preview and turn commitment cleanly for both cognitive modes:
+[`EvoActionPolicy.apply_live_result()`](https://github.com/arrase/Evolution/blob/main/src/engine/agency/action_policy.gd) applies each `/api/chat` response directly without intermediate probability shims or deferred re-sampling:
 
-1. **Structured JSON Mode (`chat_json`)**:
-   - `apply_live_result()` validates the returned `posture`, `domestic`, and `action` keys against the legal menu, builds `_peaked_distribution(chosen_key, keys, 0.85)` for UI visualization, sets `last_confidence = 0.88`, and stores `last_reason`, `current_plan`, and `last_envoy_sent`.
-   - `sample_turn_decisions()` returns immediately for `chat_json`, preserving the LLM's coherent decision-plus-narrative bundle intact without re-sampling.
-2. **Batched Decision Mode (`systemone_batched`) — Flat Per-Option Sharpening**:
-   - `_sharpen_and_normalize()` applies **flat per-option Boltzmann power sharpening** with **`TEMPERATURE = 0.45`** directly to each option probability (explicitly **without** category-level aggregation, preventing multi-target actions from inflating over `"none"`):
-     $$P'(k) = \frac{P(k)^{1 / 0.45}}{\sum_{j} P(j)^{1 / 0.45}}$$
-   - **Live UI Preview (`apply_live_result`)**: Immediately sets preview selections via `_argmax_key()` and synthesizes `last_reason` via `synthesize_deterministic_reason()` without mutating `state.rng`.
-   - **Authoritative Commit (`finalize_turn_decisions` $\to$ `sample_turn_decisions`)**: At the start of `advance_generation()`, sorts living `deme_id` keys lexicographically and samples `defense_posture`, `domestic_action`, and `chosen_action` deterministically through `state.rng`.
+1. Validates `chosen_action_key`, `domestic_action`, and `defense_posture` against the settlement's legal turn menu.
+2. Stores `chosen_action`, `domestic_action`, `defense_posture`, trimmed `last_reason` (falling back to localized `synthesize_deterministic_reason()` only if the model returned an empty string), persistent `current_plan`, and recipient-validated `last_envoy_sent`.
+3. Before executing each generation, `EvoTurnEngine.advance_generation()` drains any newly completed results via `EvoDecisionModel.apply_completed_live_results(state, lang, -1)` so every coherent decision-plus-narrative bundle is applied atomically.

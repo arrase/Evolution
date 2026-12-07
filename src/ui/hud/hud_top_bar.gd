@@ -56,8 +56,6 @@ var _matchup_popover: PanelContainer
 var _popover_header_lbl: Label
 var _popover_duel_box: VBoxContainer
 var _popover_four_lbl: Label
-var _model_a_lbl: Label
-var _model_b_lbl: Label
 var _popover_close_btn: Button
 
 var _weather_pill: PanelContainer
@@ -171,7 +169,7 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 	if strategy_a_option.item_count != state.strategies_catalog.size():
 		refresh_strategies(state, lang)
 	else:
-		_update_matchup_model_labels(state)
+		_update_strategy_tooltips(state)
 
 	var year_num := int(state.generation / 2) + 1
 	var gen_txt := EvoUiStyle.tr_text(lang, "A%d · G%d" % [year_num, state.generation], "Y%d · G%d" % [year_num, state.generation])
@@ -317,7 +315,7 @@ func refresh_strategies(state: EvoTypes.WorldState, lang: String) -> void:
 		if is_four_realms
 		else "%s vs %s\n%s" % [name_a, name_b, EvoUiStyle.tr_text(lang, "Clic para configurar el duelo", "Click to configure duel")]
 	)
-	_update_matchup_model_labels(state)
+	_update_strategy_tooltips(state)
 
 
 func _build_left_cluster(parent: HBoxContainer) -> void:
@@ -553,13 +551,11 @@ func _build_matchup_popover() -> void:
 	var row_a := _build_strategy_row("A", EvoUiStyle.FACTION_SLOT_COLORS["A"])
 	strategy_a_swatch = row_a["swatch"] as ColorRect
 	strategy_a_option = row_a["option"] as OptionButton
-	_model_a_lbl = row_a["model_lbl"] as Label
 	_popover_duel_box.add_child(row_a["container"] as Control)
 
 	var row_b := _build_strategy_row("B", EvoUiStyle.FACTION_SLOT_COLORS["B"])
 	strategy_b_swatch = row_b["swatch"] as ColorRect
 	strategy_b_option = row_b["option"] as OptionButton
-	_model_b_lbl = row_b["model_lbl"] as Label
 	_popover_duel_box.add_child(row_b["container"] as Control)
 
 	_popover_four_lbl = Label.new()
@@ -584,12 +580,8 @@ func _build_matchup_popover() -> void:
 
 
 func _build_strategy_row(slot_tag: String, default_col: Color) -> Dictionary:
-	var row := VBoxContainer.new()
-	row.add_theme_constant_override("separation", 3)
-
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 8)
-	row.add_child(top)
 
 	var sw := EvoUiWidgets.make_swatch(Vector2(12, 12), default_col)
 	top.add_child(sw)
@@ -610,14 +602,7 @@ func _build_strategy_row(slot_tag: String, default_col: Color) -> Dictionary:
 	opt.item_selected.connect(_on_strategy_option_selected)
 	top.add_child(opt)
 
-	var model_lbl := Label.new()
-	EvoUiStyle.style_label(model_lbl, "mono")
-	model_lbl.add_theme_font_size_override("font_size", EvoUiStyle.FONT_SIZE_XS)
-	model_lbl.add_theme_color_override("font_color", EvoUiStyle.TEXT_MUTED)
-	model_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(model_lbl)
-
-	return {"container": row, "swatch": sw, "option": opt, "model_lbl": model_lbl}
+	return {"container": top, "swatch": sw, "option": opt}
 
 
 func _add_nav_button(parent: HBoxContainer, glyph_name: String, cb: Callable) -> Dictionary:
@@ -666,19 +651,12 @@ func _update_static_texts() -> void:
 	matchup_reset_button.tooltip_text = EvoI18n.t(_lang, "hud_matchup_reset_tip")
 
 
-func _update_matchup_model_labels(state: EvoTypes.WorldState) -> void:
-	var model_a := EvoUserSettings.get_active_model("A")
-	var model_b := EvoUserSettings.get_active_model("B")
-	var txt_a := "%s: %s" % [EvoUiStyle.tr_text(_lang, "Modelo", "Model"), model_a]
-	var txt_b := "%s: %s" % [EvoUiStyle.tr_text(_lang, "Modelo", "Model"), model_b]
-	if _model_a_lbl.text != txt_a:
-		_model_a_lbl.text = txt_a
-	if _model_b_lbl.text != txt_b:
-		_model_b_lbl.text = txt_b
+func _update_strategy_tooltips(state: EvoTypes.WorldState) -> void:
+	var active_model := EvoUserSettings.model
 	if state.strategies_catalog.has(state.strategy_a_id):
-		strategy_a_option.tooltip_text = _build_strategy_tooltip(state, state.strategies_catalog[state.strategy_a_id], _lang, model_a)
+		strategy_a_option.tooltip_text = _build_strategy_tooltip(state, state.strategies_catalog[state.strategy_a_id], _lang, active_model)
 	if state.strategies_catalog.has(state.strategy_b_id):
-		strategy_b_option.tooltip_text = _build_strategy_tooltip(state, state.strategies_catalog[state.strategy_b_id], _lang, model_b)
+		strategy_b_option.tooltip_text = _build_strategy_tooltip(state, state.strategies_catalog[state.strategy_b_id], _lang, active_model)
 
 
 func _on_preset_item_selected(index: int) -> void:

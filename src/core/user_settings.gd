@@ -1,33 +1,11 @@
 class_name EvoUserSettings
 extends RefCounted
 
-const MODE_CHAT_JSON: String = "chat_json"
-const MODE_SYSTEMONE_BATCHED: String = "systemone_batched"
+const DEFAULT_MODEL: String = "gemma4:e4b-it-qat"
 
-const DEFAULT_COGNITIVE_MODE: String = MODE_CHAT_JSON
-const DEFAULT_PRIMARY_MODEL: String = "gemma4:e4b-it-qat"
-const DEFAULT_SYSTEMONE_MODEL: String = "tev1:4b"
-const DEFAULT_SECONDARY_MODEL: String = "tev1:4b"
-
-static var cognitive_mode: String = DEFAULT_COGNITIVE_MODE
-static var primary_model: String = DEFAULT_PRIMARY_MODEL
-static var systemone_model: String = DEFAULT_SYSTEMONE_MODEL
-static var secondary_model: String = DEFAULT_SECONDARY_MODEL
-static var dual_model_duel: bool = false
+static var model: String = DEFAULT_MODEL
 static var show_intentions_overlay: bool = false
 static var config_path_override: String = ""
-
-
-static func is_chat_json_mode() -> bool:
-	return cognitive_mode == MODE_CHAT_JSON
-
-
-static func get_active_model(faction_slot: String = "") -> String:
-	if dual_model_duel and faction_slot == "B":
-		return secondary_model
-	if cognitive_mode == MODE_SYSTEMONE_BATCHED:
-		return systemone_model
-	return primary_model
 
 
 static func get_config_dir() -> String:
@@ -36,32 +14,15 @@ static func get_config_dir() -> String:
 	return OS.get_user_data_dir()
 
 
-static func _get_legacy_config_dir() -> String:
-	var home := OS.get_environment("HOME")
-	return home.path_join(".config/Evolution") if home != "" else ""
-
-
 static func get_config_path() -> String:
 	if config_path_override != "":
 		return config_path_override
 	return get_config_dir().path_join("settings.json")
 
 
-static func _resolve_read_path(primary_path: String, legacy_filename: String) -> String:
-	if FileAccess.file_exists(primary_path):
-		return primary_path
-	if config_path_override == "":
-		var legacy_dir := _get_legacy_config_dir()
-		if legacy_dir != "":
-			var legacy_path := legacy_dir.path_join(legacy_filename)
-			if FileAccess.file_exists(legacy_path):
-				return legacy_path
-	return ""
-
-
 static func load_settings() -> void:
-	var path := _resolve_read_path(get_config_path(), "settings.json")
-	if path == "":
+	var path := get_config_path()
+	if not FileAccess.file_exists(path):
 		return
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
@@ -71,16 +32,8 @@ static func load_settings() -> void:
 	if not (parsed is Dictionary):
 		return
 	var data := parsed as Dictionary
-	if data.has("cognitive_mode") and str(data["cognitive_mode"]) in [MODE_CHAT_JSON, MODE_SYSTEMONE_BATCHED]:
-		cognitive_mode = str(data["cognitive_mode"])
-	if data.has("primary_model") and str(data["primary_model"]).strip_edges() != "":
-		primary_model = str(data["primary_model"]).strip_edges()
-	if data.has("systemone_model") and str(data["systemone_model"]).strip_edges() != "":
-		systemone_model = str(data["systemone_model"]).strip_edges()
-	if data.has("secondary_model") and str(data["secondary_model"]).strip_edges() != "":
-		secondary_model = str(data["secondary_model"]).strip_edges()
-	if data.has("dual_model_duel"):
-		dual_model_duel = bool(data["dual_model_duel"])
+	if data.has("model") and str(data["model"]).strip_edges() != "":
+		model = str(data["model"]).strip_edges()
 	if data.has("show_intentions_overlay"):
 		show_intentions_overlay = bool(data["show_intentions_overlay"])
 
@@ -91,11 +44,7 @@ static func save_settings() -> void:
 	if file == null:
 		return
 	var payload := {
-		"cognitive_mode": cognitive_mode,
-		"primary_model": primary_model,
-		"systemone_model": systemone_model,
-		"secondary_model": secondary_model,
-		"dual_model_duel": dual_model_duel,
+		"model": model,
 		"show_intentions_overlay": show_intentions_overlay
 	}
 	file.store_string(JSON.stringify(payload, "\t") + "\n")
@@ -134,8 +83,8 @@ static func save_user_catalog(state: EvoTypes.WorldState) -> void:
 static func load_user_catalog_into(state: EvoTypes.WorldState) -> void:
 	if state == null:
 		return
-	var path := _resolve_read_path(get_user_catalog_path(), "user_catalog.json")
-	if path == "":
+	var path := get_user_catalog_path()
+	if not FileAccess.file_exists(path):
 		return
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
