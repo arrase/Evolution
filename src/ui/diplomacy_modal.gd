@@ -939,7 +939,7 @@ func _make_deme_chip_button(d: EvoTypes.Deme) -> Control:
 	hb.add_child(EvoUiWidgets.make_swatch(Vector2(10.0, 10.0), col))
 
 	var btn := Button.new()
-	btn.text = "%s (%s)" % [d.name, d.hex_id]
+	btn.text = "%s (%s)" % [EvoHudInspectorFormatters.clean_deme_name(d), d.hex_id]
 	EvoUiStyle.style_button(btn, "ghost")
 	btn.add_theme_stylebox_override("normal", EvoUiStyle.make_pill_style(col, 0.65, 10, 3))
 	btn.add_theme_stylebox_override("hover", EvoUiStyle.make_pill_style(col.lightened(0.15), 0.90, 10, 3))
