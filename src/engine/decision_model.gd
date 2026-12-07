@@ -34,44 +34,117 @@ static func get_last_completed_deme_ids() -> Array[String]:
 	return _last_completed_deme_ids.duplicate()
 
 
-static func _deme_eval_snapshot(deme: EvoTypes.Deme) -> Dictionary:
-	return {
-		"chosen_action": deme.chosen_action,
-		"probabilities": deme.action_probabilities,
-		"forecasts": deme.action_forecasts,
-		"domestic_action": deme.domestic_action,
-		"domestic_probabilities": deme.domestic_probabilities,
-		"domestic_forecasts": deme.domestic_forecasts,
-		"defense_posture": deme.defense_posture,
-		"posture_probabilities": deme.posture_probabilities,
-		"posture_forecasts": deme.posture_forecasts,
-		"confidence": deme.last_confidence,
-		"reason": deme.last_reason,
-		"plan": deme.current_plan,
-		"envoy": deme.last_envoy_sent
-	}
+## Builds one O(D + R) per-turn cache shared across menu building, forecasts, and situation reports.
+static func _build_eval_turn_context(state: EvoTypes.WorldState) -> Dictionary:
+	var ctx := EvoPayoffs.build_turn_context(state)
+	var owned_by_deme: Dictionary = ctx["owned_by_deme"]
+	var lineage_counts: Dictionary = {}
+	var lineage_pops: Dictionary = {}
+	var need_by_deme: Dictionary = {}
+	var open_rural_by_deme: Dictionary = {}
+	var forage_inc_by_deme: Dictionary = {}
+	var intensify_inc_by_deme: Dictionary = {}
+	var urban_k_pct_by_deme: Dictionary = {}
+	var total_demes := 0
+	var total_pop := 0
+
+	var living_demes: Array[EvoTypes.Deme] = []
+
+	for did in state.demes.keys():
+		var d: EvoTypes.Deme = state.demes[did]
+		total_demes += 1
+		total_pop += d.population
+		lineage_counts[d.lineage_id] = int(lineage_counts.get(d.lineage_id, 0)) + 1
+		lineage_pops[d.lineage_id] = int(lineage_pops.get(d.lineage_id, 0)) + d.population
+		if not state.cells.has(d.hex_id):
+			continue
+		if d.population > 0:
+			living_demes.append(d)
+		var cell: EvoTypes.HexCell = state.cells[d.hex_id]
+		need_by_deme[did] = EvoPayoffs.food_need(d, cell, state)
+		var owned: Array[EvoTypes.HexCell] = owned_by_deme[did]
+		var open_rural := EvoRuralHinterland.rural_yield_for_owned(d, state, owned, "open_harvest")
+		open_rural_by_deme[did] = open_rural
+		var posture := d.defense_posture if EvoTypes.DEFENSE_POSTURES.has(d.defense_posture) else "open_harvest"
+		var rural_cur := open_rural * float(EvoPayoffs.POSTURE_HARVEST_MULT[posture])
+		var pact_mult := EvoPayoffs.pact_multiplier(d, state, ctx)
+		forage_inc_by_deme[did] = (EvoPayoffs.urban_harvest_for_posture(d, state, "forage", posture) + rural_cur) * pact_mult
+		intensify_inc_by_deme[did] = (EvoPayoffs.urban_harvest_for_posture(d, state, "intensify", posture) + rural_cur) * pact_mult
+		var k_sum := 0.0
+		var k_max_sum := 0.0
+		for hid in d.urban_hex_ids:
+			var uc: EvoTypes.HexCell = state.cells[hid]
+			k_sum += uc.carrying_capacity
+			k_max_sum += uc.carrying_capacity_max
+		urban_k_pct_by_deme[did] = int(roundf(k_sum / maxf(1.0, k_max_sum) * 100.0))
+
+	var pending_by_deme: Dictionary = {}
+	for pk in state.relations.keys():
+		var rel: EvoTypes.Relation = state.relations[pk]
+		if rel.proposal_from == "":
+			continue
+		var proposer_id := rel.proposal_from
+		var responder_id := EvoRelationsStore.pair_partner(str(pk), proposer_id)
+		if responder_id == "" or not state.demes.has(proposer_id) or not state.demes.has(responder_id):
+			continue
+		if not pending_by_deme.has(responder_id):
+			pending_by_deme[responder_id] = []
+		(pending_by_deme[responder_id] as Array).append({
+			"proposer_id": proposer_id,
+			"kind": rel.proposal_kind,
+			"rel": rel
+		})
+	for rid in pending_by_deme.keys():
+		var arr: Array = pending_by_deme[rid]
+		if arr.size() > 1:
+			arr.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return str(a["proposer_id"]) < str(b["proposer_id"])
+			)
+
+	living_demes.sort_custom(func(a: EvoTypes.Deme, b: EvoTypes.Deme) -> bool:
+		if a.population != b.population:
+			return a.population > b.population
+		return a.id < b.id
+	)
+
+	ctx["living_demes"] = living_demes
+	ctx["lineage_counts"] = lineage_counts
+	ctx["lineage_pops"] = lineage_pops
+	ctx["total_demes"] = total_demes
+	ctx["total_pop"] = total_pop
+	ctx["need_by_deme"] = need_by_deme
+	ctx["open_rural_by_deme"] = open_rural_by_deme
+	ctx["forage_inc_by_deme"] = forage_inc_by_deme
+	ctx["intensify_inc_by_deme"] = intensify_inc_by_deme
+	ctx["urban_k_pct_by_deme"] = urban_k_pct_by_deme
+	ctx["pending_by_deme"] = pending_by_deme
+	return ctx
 
 
-static func evaluate_deme(
-	deme: EvoTypes.Deme,
+## Stamps a focused per-chunk world state onto each 4-deme SystemOne chunk so late-game
+## batched calls stay sharp and never truncate active relations for any chunk.
+static func _stamp_systemone_chunk_states(
+	jobs: Array[Dictionary],
 	state: EvoTypes.WorldState,
-	enqueue_job: bool = false,
-	lang: String = "es"
-) -> Dictionary:
-	if deme.decision_model_tag == "":
-		deme.decision_model_tag = resolve_model_for_slot(deme.faction_slot)
-	if not state.cells.has(deme.hex_id):
-		return _deme_eval_snapshot(deme)
-	var job := EvoActionPolicy.prepare_deme_menu(deme, state, {}, "", lang)
-	var ready := EvoOllamaClient.take_result(deme.id)
-	if not ready.is_empty():
-		EvoActionPolicy.apply_live_result(deme, ready, state, lang)
-	elif bool(job["is_isolated_solitaire"]) and int(job["dom_option_count"]) <= 2:
-		EvoActionPolicy.apply_solitaire_decision(deme, state, lang)
-	elif enqueue_job:
-		var shared := "" if EvoUserSettings.is_chat_json_mode() else EvoSituationReport.build_shared_world_state(state, [deme])
-		EvoOllamaClient.enqueue_jobs([job], shared)
-	return _deme_eval_snapshot(deme)
+	contact_cache: Dictionary,
+	turn_ctx: Dictionary
+) -> void:
+	var idx := 0
+	var chunk_size := EvoOllamaClient.SYSTEMONE_BATCH_DEMES
+	while idx < jobs.size():
+		var tag := str(jobs[idx]["preferred_tag"])
+		var end_idx := idx
+		while end_idx < jobs.size() and (end_idx - idx) < chunk_size and str(jobs[end_idx]["preferred_tag"]) == tag:
+			end_idx += 1
+		var chunk_demes: Array[EvoTypes.Deme] = []
+		for i in range(idx, end_idx):
+			var did := str(jobs[i]["deme_id"])
+			if state.demes.has(did):
+				chunk_demes.append(state.demes[did])
+		var chunk_state := EvoSituationReport.build_shared_world_state(state, chunk_demes, contact_cache, turn_ctx)
+		for i in range(idx, end_idx):
+			jobs[i]["briefing"] = chunk_state
+		idx = end_idx
 
 
 static func evaluate_all_demes(
@@ -81,24 +154,27 @@ static func evaluate_all_demes(
 ) -> void:
 	if enqueue_jobs:
 		EvoOllamaClient.clear_cache()
+	var turn_ctx := _build_eval_turn_context(state)
 	var contact_cache := EvoActionMenu.build_contact_cache(state)
+	var active_mode := EvoUserSettings.cognitive_mode
 	var jobs: Array[Dictionary] = []
-	var active_demes: Array[EvoTypes.Deme] = []
+
 	for deme_id in state.demes.keys():
 		var deme: EvoTypes.Deme = state.demes[deme_id]
 		deme.decision_model_tag = resolve_model_for_slot(deme.faction_slot)
 		if not state.cells.has(deme.hex_id):
 			continue
-		var c_entry: Dictionary = contact_cache[deme_id] if contact_cache.has(deme_id) else {}
-		var job := EvoActionPolicy.prepare_deme_menu(deme, state, c_entry, EvoUserSettings.cognitive_mode, lang)
-		var ready := EvoOllamaClient.take_result(deme.id)
-		if not ready.is_empty():
-			EvoActionPolicy.apply_live_result(deme, ready, state, lang)
-		elif bool(job["is_isolated_solitaire"]) and int(job["dom_option_count"]) <= 2:
-			EvoActionPolicy.apply_solitaire_decision(deme, state, lang)
+		var c_entry: Dictionary = contact_cache.get(deme_id, {})
+		var job := EvoActionPolicy.prepare_deme_menu(deme, state, c_entry, active_mode, lang, turn_ctx)
+		if not enqueue_jobs:
+			var ready := EvoOllamaClient.take_result(deme.id)
+			if not ready.is_empty():
+				EvoActionPolicy.apply_live_result(deme, ready, state, lang)
+				continue
+		if bool(job["is_isolated_solitaire"]) and int(job["dom_option_count"]) <= 2:
+			EvoActionPolicy.apply_solitaire_decision(deme, state, lang, turn_ctx)
 		elif enqueue_jobs:
 			jobs.append(job)
-			active_demes.append(deme)
 
 	if enqueue_jobs and not jobs.is_empty():
 		# Sort by (model, strategy, deme_id) to maximize KV-cache prefix locality.
@@ -113,8 +189,9 @@ static func evaluate_all_demes(
 				return sa < sb
 			return str(a["deme_id"]) < str(b["deme_id"])
 		)
-		var shared_state := "" if EvoUserSettings.is_chat_json_mode() else EvoSituationReport.build_shared_world_state(state, active_demes)
-		EvoOllamaClient.enqueue_jobs(jobs, shared_state)
+		if active_mode != EvoUserSettings.MODE_CHAT_JSON:
+			_stamp_systemone_chunk_states(jobs, state, contact_cache, turn_ctx)
+		EvoOllamaClient.enqueue_jobs(jobs, "")
 
 
 static func apply_completed_live_results(state: EvoTypes.WorldState, lang: String = "es", last_seen_rev: int = -1) -> Dictionary:
@@ -149,13 +226,14 @@ static func apply_completed_live_results(state: EvoTypes.WorldState, lang: Strin
 	}
 
 
-static func finalize_turn_decisions(state: EvoTypes.WorldState) -> void:
+static func finalize_turn_decisions(state: EvoTypes.WorldState, lang: String = "") -> void:
 	var ids := state.demes.keys()
 	ids.sort()
 	for did in ids:
 		var deme: EvoTypes.Deme = state.demes[did]
 		if not deme.pending_raw_eval.is_empty():
-			EvoActionPolicy.sample_turn_decisions(deme, state.rng)
+			var eval_lang := lang if lang != "" else str(deme.pending_raw_eval.get("lang", "es"))
+			EvoActionPolicy.sample_turn_decisions(deme, state.rng, state, eval_lang)
 			deme.pending_raw_eval = {}
 
 
@@ -165,16 +243,3 @@ static func has_pending_jobs() -> bool:
 
 static func wait_for_workers() -> void:
 	EvoOllamaClient.wait_for_workers()
-
-
-static func _slugify(text: String) -> String:
-	return EvoMilestonePhase._slugify(text)
-
-
-static func synthesize_milestone_trait(
-	state: EvoTypes.WorldState,
-	deme: EvoTypes.Deme,
-	trigger_type: String,
-	lang: String = "es"
-) -> EvoTypes.TraitDef:
-	return EvoMilestonePhase.synthesize_milestone_trait(state, deme, trigger_type, lang)

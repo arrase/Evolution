@@ -10,7 +10,7 @@ const CHAT_OPTIONS: Dictionary = {
 	"num_predict": 192
 }
 
-## Immutable static system prompt (~700 tokens > n_batch=512).
+## Immutable static system prompt (~750 tokens > n_batch=512).
 ## Combined with a compact user turn (< 512 tokens), llama.cpp pins Checkpoint 1
 ## strictly inside this immutable prefix for 100% system-prompt KV-cache reuse!
 const CHAT_SYSTEM_PROMPT: String = """You govern an autonomous settlement in Evolution, a hexagonal bio-cultural society simulation shaped by population, climate, food, land carrying capacity (K), walls, salubrity, epidemics, trade, diplomacy, vassalage, sieges, and wars.
@@ -23,21 +23,21 @@ CHOOSE THREE COORDINATED DECISIONS EACH TURN:
 2. domestic:
    - forage: sustainable harvest that gently heals land K.
    - intensify: +45% emergency harvest, erodes K -7% permanently (risks collapse <60% K).
-   - fortify: spend reserves to upgrade walls (palisade -> stone -> castle; +defense, +loot shield).
+   - fortify: spend food + land resources to upgrade walls (palisade -> stone -> castle; +defense, +loot shield).
    - innovate: spend 16 food to advance toward unlocking a permanent cultural tradition.
 3. action (exact schema enum key):
    - none: stay home, zero foreign risk.
    - settle:<hex>: found an allied daughter camp on fertile frontier land.
-   - trade:<id>: exchange scaled by trust & reputation; builds opinion, trade count, cultural ties.
+   - trade:<id>: exchange scaled by trust & reputation (-5% harvest caravan cost at dist >= 2); builds opinion, trade count, cultural ties.
    - aid:<id>: gift food; creates gratitude/favor, high opinion, reputation, famine rescue.
    - offer_pact:<id> / accept_pact:<id>: mutual-defense alliance (+30% trade, +4% harvest, ally flanking <=2 hexes; ends feud if feuding).
    - break_pact:<id>: end pact peacefully (2t truce, mild -0.15 cooling, no betrayal stigma).
    - demand_tribute:<id>: extort food; paid -> 4t tributary vassal (15% tithe); refused -> 2t casus belli (+20% raid power, 0 rep penalty).
    - pay_tribute:<id>: submit as 4t tributary vassal (tithe + overlord protection), builds grievance.
-   - revolt:<id>: strike your overlord with grievance morale bonus to break vassalage.
+   - revolt:<id>: strike overlord (-10% harvest, grievance morale bonus, 25% loot on win); always ends vassalage & starts 6t feud.
    - raid:<id>: plunder food & scorch crops (-10% harvest escort cost, casualties, 4t feud).
    - betray:<id>: ambush ally; big plunder, breaks pact, 8t feud, severe -0.50 reputation stigma.
-   - conquer:<id>: assault urban hex. Against walls, turn 1 opens 2t siege (weakens walls, alerts allies); follow-up breaches hex.
+   - conquer:<id>: assault urban hex (-10% harvest). Against walls, turn 1 drops -1 wall tier with 8%/6% attrition & alerts allies; breach/unwalled sends 55% warriors + 25% rations into a garrison.
    - unite:<id> / accept_union:<id>: merge adjacent trusted allies into one larger or multi-hex city.
 
 STRATEGY, CONTINUITY & PERSONALITY:
@@ -139,25 +139,29 @@ static func prepare_deme_menu(
 	state: EvoTypes.WorldState,
 	contact_entry: Dictionary = {},
 	mode_filter: String = "",
-	lang: String = "es"
+	lang: String = "es",
+	turn_ctx: Dictionary = {}
 ) -> Dictionary:
-	var hops_map: Dictionary = contact_entry["settle_hops"] if contact_entry.has("settle_hops") else EvoActionMenu.settle_corridor_hops(deme, state)
-	var s_targets: Array[EvoTypes.HexCell] = contact_entry["settle_targets"] if contact_entry.has("settle_targets") else EvoActionMenu.settle_targets_with_hops(deme, state, hops_map)
+	var hops_map: Dictionary = contact_entry["settle_hops"] if contact_entry.has("settle_hops") else EvoSpatial.settle_corridor_hops(deme, state)
+	var s_targets: Array[EvoTypes.HexCell] = contact_entry["settle_targets"] if contact_entry.has("settle_targets") else EvoSpatial.settle_targets_with_hops(deme, state, hops_map)
 	var contacts: Array[EvoTypes.Deme] = contact_entry["contacts"] if contact_entry.has("contacts") else EvoActionMenu.sorted_contact_demes(deme, state)
-	var contact_ids: Dictionary = contact_entry["contact_ids"] if contact_entry.has("contact_ids") else {}
 	var raid_cache: Dictionary = {}
-	var menu := EvoActionMenu.build_with_targets(deme, state, s_targets, contacts, raid_cache, contact_ids)
-	var forecasts := EvoOutcomeForecast.describe_menu(deme, menu, state, hops_map, raid_cache)
+	var menu := EvoActionMenu.build_with_targets(deme, state, s_targets, contacts, raid_cache, turn_ctx)
+	var forecast_items := EvoOutcomeForecast.compute_menu_forecasts(deme, menu, state, hops_map, raid_cache, turn_ctx)
+	var forecasts := EvoOutcomeForecast.format_menu_verbose(forecast_items)
 	var probs: Dictionary = {}
 	var uniform_p := snappedf(1.0 / float(maxi(1, menu.size())), 0.0001)
 	for opt in menu:
 		probs[str(opt["key"])] = uniform_p
 	deme.action_forecasts = forecasts
 	deme.action_probabilities = probs
-	deme.chosen_action = menu[0]
+	deme.chosen_action = EvoActionMenu.option("none")
+	deme.last_confidence = 0.0
+	deme.last_reason = ""
+	deme.last_envoy_sent = ""
 
 	var dom_menu := EvoActionMenu.build_domestic(deme, state)
-	var dom_criteria := EvoOutcomeForecast.describe_domestic_menu(deme, dom_menu, state)
+	var dom_criteria := EvoOutcomeForecast.describe_domestic_menu(deme, dom_menu, state, turn_ctx)
 	var dom_probs: Dictionary = {}
 	var uniform_dom := snappedf(1.0 / float(maxi(1, dom_menu.size())), 0.0001)
 	for dk in dom_menu:
@@ -169,7 +173,7 @@ static func prepare_deme_menu(
 	if not EvoTypes.DEFENSE_POSTURES.has(deme.defense_posture):
 		deme.defense_posture = "open_harvest"
 	var threats := EvoActionMenu.threat_counts_from(deme, contacts, state)
-	var posture_criteria := EvoOutcomeForecast.describe_postures_with_threats(deme, state, threats)
+	var posture_criteria := EvoOutcomeForecast.describe_postures_with_threats(deme, state, threats, turn_ctx)
 	var posture_probs: Dictionary = {}
 	var uniform_posture := snappedf(1.0 / float(EvoTypes.DEFENSE_POSTURES.size()), 0.0001)
 	for p in EvoTypes.DEFENSE_POSTURES:
@@ -190,14 +194,26 @@ static func prepare_deme_menu(
 	)
 
 	var resolved_lang := EvoI18n.resolve_lang(lang)
+	if is_isolated_solitaire and dom_keys.size() <= 2:
+		return {
+			"deme_id": deme.id,
+			"strategy_id": deme.strategy_id,
+			"preferred_tag": deme.decision_model_tag,
+			"mode": mode_filter,
+			"lang": resolved_lang,
+			"is_isolated_solitaire": true,
+			"dom_option_count": dom_keys.size()
+		}
+
 	var need_chat := mode_filter == "" or mode_filter == EvoUserSettings.MODE_CHAT_JSON
 	var need_s1 := mode_filter == "" or mode_filter != EvoUserSettings.MODE_CHAT_JSON
-	var briefing := EvoSituationReport.build_with_corridors(deme, state, hops_map, s_targets, contacts) if need_s1 else ""
+	# Skip per-deme full briefing in systemone_batched mode (replaced by per-chunk shared_world_state).
+	var briefing := EvoSituationReport.build_with_corridors(deme, state, hops_map, s_targets, contacts, turn_ctx) if mode_filter == "" else ""
 	var chat_prompt := ""
 	var chat_schema: Dictionary = {}
 	if need_chat:
-		var chat_briefing := EvoSituationReport.build_chat_briefing(deme, state, hops_map, s_targets, contacts)
-		var compact_actions := EvoOutcomeForecast.describe_menu_compact(deme, menu, state, hops_map, raid_cache)
+		var chat_briefing := EvoSituationReport.build_chat_briefing(deme, state, hops_map, s_targets, contacts, turn_ctx)
+		var compact_actions := EvoOutcomeForecast.format_menu_compact(forecast_items)
 		chat_prompt = build_chat_user_prompt(chat_briefing, posture_keys, dom_keys, compact_actions, resolved_lang)
 		chat_schema = build_chat_schema(posture_keys, dom_keys, action_keys)
 
@@ -205,6 +221,7 @@ static func prepare_deme_menu(
 		"deme_id": deme.id,
 		"strategy_id": deme.strategy_id,
 		"preferred_tag": deme.decision_model_tag,
+		"mode": mode_filter,
 		"lang": resolved_lang,
 		"is_isolated_solitaire": is_isolated_solitaire,
 		"dom_option_count": dom_keys.size(),
@@ -314,9 +331,9 @@ static func synthesize_deterministic_reason(deme: EvoTypes.Deme, state: EvoTypes
 		target_name = (state.demes[act_target] as EvoTypes.Deme).name
 	var rel_note := ""
 	if state != null and state.demes.has(act_target):
-		var pk := EvoTypes.make_pair_key(deme.id, act_target)
-		if state.relations.has(pk):
-			var rel: EvoTypes.Relation = state.relations[pk]
+		var pk := EvoRelationsStore.make_pair_key(deme.id, act_target)
+		var rel: EvoTypes.Relation = state.relations.get(pk, null)
+		if rel != null:
 			if rel.feud_turns > 0:
 				rel_note = EvoI18n.t(resolved, "reason.rel.feud")
 			elif rel.pact_turns > 0:
@@ -332,12 +349,23 @@ static func synthesize_deterministic_reason(deme: EvoTypes.Deme, state: EvoTypes
 	})
 
 
-static func apply_solitaire_decision(deme: EvoTypes.Deme, state: EvoTypes.WorldState, lang: String = "es") -> void:
+static func apply_solitaire_decision(
+	deme: EvoTypes.Deme,
+	state: EvoTypes.WorldState,
+	lang: String = "es",
+	turn_ctx: Dictionary = {}
+) -> void:
 	var cell: EvoTypes.HexCell = state.cells[deme.hex_id]
-	var need := EvoPayoffs.food_need(deme, cell, state)
-	var forage_inc := EvoPayoffs.expected_income(deme, state, "forage")
+	var need := (
+		float((turn_ctx["need_by_deme"] as Dictionary)[deme.id])
+		if turn_ctx.has("need_by_deme") and (turn_ctx["need_by_deme"] as Dictionary).has(deme.id)
+		else EvoPayoffs.food_need(deme, cell, state)
+	)
+	var forage_inc := EvoPayoffs.expected_income_for_posture(deme, state, "forage", "open_harvest", turn_ctx)
+	var intensify_inc := EvoPayoffs.expected_income_for_posture(deme, state, "intensify", "open_harvest", turn_ctx)
 	var starving := (deme.energy_reserves + forage_inc) < need * 1.15
-	var dom := "intensify" if starving else "forage"
+	var use_intensify := starving and intensify_inc > forage_inc + 1.0
+	var dom := "intensify" if use_intensify else "forage"
 	deme.defense_posture = "open_harvest"
 	deme.posture_probabilities = _peaked_distribution("open_harvest", EvoTypes.DEFENSE_POSTURES, 0.90)
 	deme.domestic_action = dom
@@ -347,7 +375,7 @@ static func apply_solitaire_decision(deme: EvoTypes.Deme, state: EvoTypes.WorldS
 	deme.last_confidence = 0.90
 	deme.last_envoy_sent = ""
 	var resolved := EvoI18n.resolve_lang(lang)
-	deme.last_reason = EvoI18n.t(resolved, "reason.solitaire.intensify" if starving else "reason.solitaire.forage")
+	deme.last_reason = EvoI18n.t(resolved, "reason.solitaire.intensify" if use_intensify else "reason.solitaire.forage")
 	if deme.current_plan == "":
 		deme.current_plan = EvoI18n.t(resolved, "plan.solitaire")
 	deme.pending_raw_eval = {}
@@ -356,14 +384,15 @@ static func apply_solitaire_decision(deme: EvoTypes.Deme, state: EvoTypes.WorldS
 static func apply_live_result(deme: EvoTypes.Deme, entry: Dictionary, state: EvoTypes.WorldState = null, lang: String = "es") -> void:
 	var action_keys := deme.action_forecasts.keys()
 	var dom_keys := deme.domestic_forecasts.keys()
+	var resolved_lang := EvoI18n.resolve_lang(lang)
 
 	if str(entry.get("mode", "")) == EvoUserSettings.MODE_CHAT_JSON and entry.has("chosen_action_key"):
 		var a_key := str(entry["chosen_action_key"])
-		if not action_keys.has(a_key) and not action_keys.is_empty():
-			a_key = str(action_keys[0])
+		if not action_keys.has(a_key):
+			a_key = "none" if action_keys.has("none") else (str(action_keys[0]) if not action_keys.is_empty() else "none")
 		var d_key := str(entry["domestic_action"])
-		if not dom_keys.has(d_key) and not dom_keys.is_empty():
-			d_key = str(dom_keys[0])
+		if not dom_keys.has(d_key):
+			d_key = "forage" if dom_keys.has("forage") else (str(dom_keys[0]) if not dom_keys.is_empty() else "forage")
 		var p_key := str(entry["defense_posture"])
 		if not EvoTypes.DEFENSE_POSTURES.has(p_key):
 			p_key = "open_harvest"
@@ -381,6 +410,8 @@ static func apply_live_result(deme: EvoTypes.Deme, entry: Dictionary, state: Evo
 			deme.current_plan = plan_txt
 		var raw_envoy: Variant = entry.get("envoy", null)
 		var envoy_txt := "" if raw_envoy == null else _trim_words(str(raw_envoy), 16)
+		if envoy_txt.to_lower() in ["null", "none", "n/a"]:
+			envoy_txt = ""
 		var act_type := str(deme.chosen_action["type"])
 		var act_target := str(deme.chosen_action["target"])
 		var targets_deme := act_target != "" and act_type != "settle" and (state == null or state.demes.has(act_target))
@@ -388,7 +419,7 @@ static func apply_live_result(deme: EvoTypes.Deme, entry: Dictionary, state: Evo
 			envoy_txt = ""
 		deme.last_envoy_sent = envoy_txt
 		if deme.last_reason == "":
-			deme.last_reason = synthesize_deterministic_reason(deme, state, lang)
+			deme.last_reason = synthesize_deterministic_reason(deme, state, resolved_lang)
 		deme.pending_raw_eval = entry.duplicate(true)
 		return
 
@@ -407,11 +438,18 @@ static func apply_live_result(deme: EvoTypes.Deme, entry: Dictionary, state: Evo
 	if entry.has("confidence"):
 		deme.last_confidence = float(entry["confidence"])
 	deme.last_envoy_sent = ""
-	deme.last_reason = synthesize_deterministic_reason(deme, state, lang)
-	deme.pending_raw_eval = entry.duplicate(true)
+	deme.last_reason = synthesize_deterministic_reason(deme, state, resolved_lang)
+	var raw_copy := entry.duplicate(true)
+	raw_copy["lang"] = resolved_lang
+	deme.pending_raw_eval = raw_copy
 
 
-static func sample_turn_decisions(deme: EvoTypes.Deme, rng: RandomNumberGenerator) -> void:
+static func sample_turn_decisions(
+	deme: EvoTypes.Deme,
+	rng: RandomNumberGenerator,
+	state: EvoTypes.WorldState = null,
+	lang: String = "es"
+) -> void:
 	# Chat-JSON decisions are already coherently sampled by the LLM together with reason/envoy/plan.
 	if str(deme.pending_raw_eval.get("mode", "")) == EvoUserSettings.MODE_CHAT_JSON:
 		return
@@ -424,18 +462,5 @@ static func sample_turn_decisions(deme: EvoTypes.Deme, rng: RandomNumberGenerato
 	if not action_keys.is_empty() and not deme.action_probabilities.is_empty():
 		var chosen_key := _sample_key(deme.action_probabilities, action_keys, rng)
 		deme.chosen_action = EvoActionMenu.parse_key(chosen_key)
-
-
-static func sample_action(
-	deme: EvoTypes.Deme,
-	probabilities: Dictionary,
-	confidence: float,
-	rng: RandomNumberGenerator
-) -> void:
-	var keys := deme.action_forecasts.keys()
-	if keys.is_empty():
-		return
-	var norm := _sharpen_and_normalize(probabilities, keys)
-	deme.action_probabilities = norm
-	deme.last_confidence = confidence
-	deme.chosen_action = EvoActionMenu.parse_key(_sample_key(norm, keys, rng))
+	if state != null:
+		deme.last_reason = synthesize_deterministic_reason(deme, state, lang)

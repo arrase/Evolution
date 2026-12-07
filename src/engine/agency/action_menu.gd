@@ -6,7 +6,7 @@ extends RefCounted
 const MAX_NEIGHBORS := 4
 const MAX_SETTLE_OPTIONS := 3
 const MAX_OPTIONS := 18
-const MAX_EMERGENT_CULTURAL := 3
+const MAX_EMERGENT_CULTURAL := EvoPayoffs.MAX_EMERGENT_CULTURAL
 
 
 static func option(action_type: String, target: String = "") -> Dictionary:
@@ -23,141 +23,89 @@ static func parse_key(key: String) -> Dictionary:
 
 
 static func is_passable(cell: EvoTypes.HexCell) -> bool:
-	return cell.biome not in ["ocean", "high_mountain"] and cell.altitude <= 0.85
+	return EvoSpatial.is_passable(cell)
 
 
 static func is_passable_for(cell: EvoTypes.HexCell, mobility: float = 0.0) -> bool:
-	var max_alt := 0.88 if mobility >= 0.45 else 0.85
-	return cell.biome != "ocean" and (cell.biome != "high_mountain" or mobility >= 0.45) and cell.altitude <= max_alt
+	return EvoSpatial.is_passable_with_mobility(cell, mobility)
 
 
 static func max_settle_hops(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> int:
-	return 3 if EvoPayoffs.vector(deme, state).spatial_mobility >= 0.45 else 2
-
-
-static func neighbor_demes(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Array[EvoTypes.Deme]:
-	var mobility := EvoPayoffs.vector(deme, state).spatial_mobility
-	var result: Array[EvoTypes.Deme] = []
-	var seen: Dictionary = {deme.id: true}
-	for nid in EvoTypes.urban_perimeter_hex_ids(deme, state):
-		var ncell: EvoTypes.HexCell = state.cells[nid]
-		if not is_passable_for(ncell, mobility):
-			continue
-		for oid in ncell.deme_ids:
-			if not seen.has(oid) and state.demes.has(oid):
-				seen[oid] = true
-				result.append(state.demes[oid])
-	return result
-
-
-static func _reachable_deme_hops(a: EvoTypes.Deme, state: EvoTypes.WorldState, max_hops: int = 2) -> Dictionary:
-	var mobility := EvoPayoffs.vector(a, state).spatial_mobility
-	var visited: Dictionary = {}
-	var dist_by_hex: Dictionary = {}
-	var deme_hops: Dictionary = {}
-	var queue: Array[String] = []
-	for hid in a.urban_hex_ids:
-		visited[hid] = true
-		dist_by_hex[hid] = 0
-		queue.append(hid)
-	var head := 0
-	while head < queue.size():
-		var cur_id := queue[head]
-		head += 1
-		var cur_d := int(dist_by_hex[cur_id])
-		if cur_d >= max_hops:
-			continue
-		var cur_cell: EvoTypes.HexCell = state.cells[cur_id]
-		for nid in HexMath.get_neighbor_ids(cur_cell.q, cur_cell.r, state.cells):
-			if visited.has(nid):
-				continue
-			visited[nid] = true
-			var ncell: EvoTypes.HexCell = state.cells[nid]
-			if not is_passable_for(ncell, mobility):
-				continue
-			for oid in ncell.deme_ids:
-				if oid != a.id and not deme_hops.has(oid):
-					deme_hops[oid] = cur_d + 1
-			if cur_d + 1 < max_hops and (ncell.deme_ids.is_empty() or _is_friendly_deme(a, ncell.deme_ids[0], state)):
-				dist_by_hex[nid] = cur_d + 1
-				queue.append(nid)
-	return deme_hops
+	return EvoSpatial.max_settle_hops(deme, state)
 
 
 static func passable_hop_distance(a: EvoTypes.Deme, b: EvoTypes.Deme, state: EvoTypes.WorldState, max_hops: int = 2) -> int:
-	if a.id == b.id:
-		return 0
-	var hops := _reachable_deme_hops(a, state, max_hops)
-	return int(hops[b.id]) if hops.has(b.id) else 999
+	return EvoSpatial.passable_hop_distance(a, b, state, max_hops)
 
 
 static func has_territorial_contact(a: EvoTypes.Deme, b: EvoTypes.Deme, state: EvoTypes.WorldState) -> bool:
-	if a.id == b.id:
-		return false
-	var a_fields: Array[EvoTypes.HexCell] = []
-	for nid in EvoTypes.urban_perimeter_hex_ids(a, state):
-		var ncell: EvoTypes.HexCell = state.cells[nid]
-		if ncell.owner_deme_id == b.id:
-			return true
-		if ncell.owner_deme_id == a.id:
-			a_fields.append(ncell)
-	for nid in EvoTypes.urban_perimeter_hex_ids(b, state):
-		if (state.cells[nid] as EvoTypes.HexCell).owner_deme_id == a.id:
-			return true
-	for fc in a_fields:
-		for fnid in HexMath.get_neighbor_ids(fc.q, fc.r, state.cells):
-			if (state.cells[fnid] as EvoTypes.HexCell).owner_deme_id == b.id:
-				return true
-	return false
+	return EvoSpatial.has_territorial_contact(a, b, state)
 
 
 static func has_social_contact(a: EvoTypes.Deme, b: EvoTypes.Deme, state: EvoTypes.WorldState) -> bool:
-	return a.id != b.id and (passable_hop_distance(a, b, state, 2) <= 2 or has_territorial_contact(a, b, state))
+	return EvoSpatial.has_social_contact(a, b, state)
 
 
 static func can_reach_for_conquest(a: EvoTypes.Deme, b: EvoTypes.Deme, state: EvoTypes.WorldState) -> bool:
-	if a.id == b.id:
-		return false
-	if EvoPayoffs.min_urban_distance(a, b, state) <= 1:
-		return passable_hop_distance(a, b, state, 1) <= 1
-	return has_territorial_contact(a, b, state) and passable_hop_distance(a, b, state, 2) <= 2
-
-
-static func _collect_contact_ids(deme: EvoTypes.Deme, state: EvoTypes.WorldState, hop_map: Dictionary) -> Dictionary:
-	var contact_ids: Dictionary = {}
-	for oid in hop_map.keys():
-		contact_ids[oid] = true
-	for nid in EvoTypes.urban_perimeter_hex_ids(deme, state):
-		var ncell: EvoTypes.HexCell = state.cells[nid]
-		if ncell.owner_deme_id != "" and ncell.owner_deme_id != deme.id:
-			contact_ids[ncell.owner_deme_id] = true
-		if ncell.owner_deme_id == deme.id:
-			for fnid in HexMath.get_neighbor_ids(ncell.q, ncell.r, state.cells):
-				var fcell: EvoTypes.HexCell = state.cells[fnid]
-				if fcell.owner_deme_id != "" and fcell.owner_deme_id != deme.id:
-					contact_ids[fcell.owner_deme_id] = true
-				for oid in fcell.deme_ids:
-					if oid != deme.id:
-						contact_ids[oid] = true
-	return contact_ids
+	return EvoSpatial.can_reach_for_conquest(a, b, state)
 
 
 static func contact_demes(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Array[EvoTypes.Deme]:
-	var hop_map := _reachable_deme_hops(deme, state, 2)
-	var contact_ids := _collect_contact_ids(deme, state, hop_map)
-	var result: Array[EvoTypes.Deme] = []
-	for oid: String in contact_ids.keys():
-		if state.demes.has(oid):
-			var other: EvoTypes.Deme = state.demes[oid]
-			if other.population > 0:
-				result.append(other)
-	return result
+	return EvoSpatial.contact_demes(deme, state)
+
+
+static func settle_corridor_hops(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Dictionary:
+	return EvoSpatial.settle_corridor_hops(deme, state)
+
+
+static func settle_hop_distance(deme: EvoTypes.Deme, target_hex_id: String, state: EvoTypes.WorldState) -> int:
+	return EvoSpatial.settle_hop_distance(deme, target_hex_id, state)
+
+
+static func settle_targets_with_hops(deme: EvoTypes.Deme, state: EvoTypes.WorldState, hops: Dictionary) -> Array[EvoTypes.HexCell]:
+	return EvoSpatial.settle_targets_with_hops(deme, state, hops)
+
+
+static func settle_targets(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Array[EvoTypes.HexCell]:
+	return EvoSpatial.settle_targets(deme, state)
+
+
+static func can_unite_pair(a: EvoTypes.Deme, b: EvoTypes.Deme) -> bool:
+	if EvoPayoffs.union_kind(a, b) == "walled_union":
+		return a.urban_hex_ids.size() + b.urban_hex_ids.size() <= EvoTypes.MAX_URBAN_HEXES
+	return maxi(a.get_village_tier(), b.get_village_tier()) >= 2
+
+
+static func _salience(deme: EvoTypes.Deme, other: EvoTypes.Deme, state: EvoTypes.WorldState) -> float:
+	var key := EvoRelationsStore.make_pair_key(deme.id, other.id)
+	var dist := EvoSpatial.min_urban_distance(deme, other, state)
+	var score := float(other.population) + float(maxi(0, 4 - dist)) * 250.0
+	if deme.besieged_by_id == other.id and deme.under_siege_turns > 0:
+		score += 8000.0
+	var rel: EvoTypes.Relation = state.relations.get(key, null)
+	if rel != null:
+		if rel.proposal_from == other.id:
+			score += 10000.0
+		if rel.vassal_turns > 0 and (rel.vassal_of == other.id or rel.vassal_of == deme.id):
+			score += 5000.0
+		if rel.feud_turns > 0:
+			score += 2000.0
+		if rel.pact_turns > 0:
+			score += 1000.0
+	if other.lineage_id != deme.lineage_id:
+		score += 1200.0
+	return score
 
 
 static func _sort_contacts_by_salience(deme: EvoTypes.Deme, contacts: Array[EvoTypes.Deme], state: EvoTypes.WorldState) -> Array[EvoTypes.Deme]:
+	if contacts.size() <= 1:
+		return contacts
+	var scores: Dictionary = {}
+	for other in contacts:
+		scores[other.id] = _salience(deme, other, state)
 	contacts.sort_custom(func(a: EvoTypes.Deme, b: EvoTypes.Deme) -> bool:
-		var sa := _salience(deme, a, state)
-		var sb := _salience(deme, b, state)
+		var sa := float(scores[a.id])
+		var sb := float(scores[b.id])
 		if not is_equal_approx(sa, sb):
 			return sa > sb
 		return a.id < b.id
@@ -166,31 +114,21 @@ static func _sort_contacts_by_salience(deme: EvoTypes.Deme, contacts: Array[EvoT
 
 
 static func sorted_contact_demes(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Array[EvoTypes.Deme]:
-	return _sort_contacts_by_salience(deme, contact_demes(deme, state), state)
+	return _sort_contacts_by_salience(deme, EvoSpatial.contact_demes(deme, state), state)
 
 
-## Precomputes per-deme contacts, settle corridors, and hop maps once per turn.
+## Precomputes per-deme contacts and settle corridors once per turn.
 static func build_contact_cache(state: EvoTypes.WorldState) -> Dictionary:
 	var cache: Dictionary = {}
 	for did in state.demes.keys():
 		var deme: EvoTypes.Deme = state.demes[did]
 		if not state.cells.has(deme.hex_id) or deme.population <= 0:
 			continue
-		var hop_map := _reachable_deme_hops(deme, state, 2)
-		var contact_ids := _collect_contact_ids(deme, state, hop_map)
-		var contacts: Array[EvoTypes.Deme] = []
-		for oid: String in contact_ids.keys():
-			if state.demes.has(oid):
-				var other: EvoTypes.Deme = state.demes[oid]
-				if other.population > 0:
-					contacts.append(other)
-		_sort_contacts_by_salience(deme, contacts, state)
-		var s_hops := settle_corridor_hops(deme, state)
-		var s_targets := settle_targets_with_hops(deme, state, s_hops)
+		var contacts := sorted_contact_demes(deme, state)
+		var s_hops := EvoSpatial.settle_corridor_hops(deme, state)
+		var s_targets := EvoSpatial.settle_targets_with_hops(deme, state, s_hops)
 		cache[did] = {
 			"contacts": contacts,
-			"contact_ids": contact_ids,
-			"deme_hops": hop_map,
 			"settle_hops": s_hops,
 			"settle_targets": s_targets
 		}
@@ -209,152 +147,27 @@ static func threat_counts_from(
 		if seen.has(other.id):
 			continue
 		seen[other.id] = true
+		var pk := EvoRelationsStore.make_pair_key(deme.id, other.id)
+		var rel: EvoTypes.Relation = state.relations.get(pk, null)
+		# Subjugated vassals can legally revolt even during the post-tribute truce.
+		if rel != null and rel.vassal_turns > 0 and rel.vassal_of == deme.id and other.population >= 30:
+			total += 1
+			continue
 		if other.population < 35:
 			continue
-		var pk := EvoTypes.make_pair_key(deme.id, other.id)
-		var rel: EvoTypes.Relation = state.relations[pk] if state.relations.has(pk) else EvoTypes.Relation.new()
-		if rel.pact_turns > 0 or rel.truce_turns > 0 or rel.vassal_of == other.id:
+		if rel != null and (rel.pact_turns > 0 or rel.truce_turns > 0 or (rel.vassal_turns > 0 and rel.vassal_of == other.id)):
 			continue
-		if other.lineage_id != deme.lineage_id or rel.trust < 0.15 or rel.feud_turns > 0:
+		var trust := rel.trust if rel != null else 0.0
+		var has_feud := rel != null and rel.feud_turns > 0
+		if other.lineage_id != deme.lineage_id or trust < 0.15 or has_feud:
 			total += 1
-			if rel.feud_turns > 0:
+			if has_feud:
 				feuds += 1
 	return Vector2i(total, feuds)
 
 
 static func raid_threat_counts(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Vector2i:
-	return threat_counts_from(deme, contact_demes(deme, state), state)
-
-
-static func _min_dist_to_urban(cell: EvoTypes.HexCell, deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> int:
-	var best := 999
-	for hid in deme.urban_hex_ids:
-		var ucell: EvoTypes.HexCell = state.cells[hid]
-		best = mini(best, HexMath.hex_distance(cell.q, cell.r, ucell.q, ucell.r))
-	return best
-
-
-static func _is_friendly_deme(deme: EvoTypes.Deme, other_id: String, state: EvoTypes.WorldState) -> bool:
-	if other_id == deme.id:
-		return true
-	if not state.demes.has(other_id):
-		return false
-	var other: EvoTypes.Deme = state.demes[other_id]
-	if EvoTypes.is_pact_active(state, deme.id, other_id):
-		return true
-	return other.lineage_id == deme.lineage_id and not EvoTypes.is_vendetta_active(state, deme.id, other_id)
-
-
-static func _can_traverse_for_settle(cell: EvoTypes.HexCell, deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> bool:
-	if not cell.deme_ids.is_empty():
-		return _is_friendly_deme(deme, cell.deme_ids[0], state)
-	if cell.owner_deme_id != "":
-		return _is_friendly_deme(deme, cell.owner_deme_id, state)
-	return true
-
-
-static func _frontier_bridge_bonus_for(cell: EvoTypes.HexCell, deme: EvoTypes.Deme, state: EvoTypes.WorldState, mobility: float) -> float:
-	for nn_id in HexMath.get_neighbor_ids(cell.q, cell.r, state.cells):
-		var nn: EvoTypes.HexCell = state.cells[nn_id]
-		if is_passable_for(nn, mobility) and nn.deme_ids.is_empty() and nn.owner_deme_id == "" and _min_dist_to_urban(nn, deme, state) > 1:
-			return 120.0
-	return 0.0
-
-
-static func frontier_bridge_bonus(cell: EvoTypes.HexCell, deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> float:
-	return _frontier_bridge_bonus_for(cell, deme, state, EvoPayoffs.vector(deme, state).spatial_mobility)
-
-
-static func _adjacent_to_allied_city(cell: EvoTypes.HexCell, deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> bool:
-	for nn_id in HexMath.get_neighbor_ids(cell.q, cell.r, state.cells):
-		var nn: EvoTypes.HexCell = state.cells[nn_id]
-		for oid in nn.deme_ids:
-			if oid != deme.id and state.demes.has(oid):
-				var other: EvoTypes.Deme = state.demes[oid]
-				if other.get_village_tier() >= 2 and EvoTypes.is_pact_active(state, deme.id, oid):
-					return true
-	return false
-
-
-static func settle_corridor_hops(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Dictionary:
-	var mobility := EvoPayoffs.vector(deme, state).spatial_mobility
-	var max_hops := 3 if mobility >= 0.45 else 2
-	var dist_by_hex: Dictionary = {}
-	var queue: Array[String] = []
-	for hid in deme.urban_hex_ids:
-		dist_by_hex[hid] = 0
-		queue.append(hid)
-	var head := 0
-	while head < queue.size():
-		var cur_id := queue[head]
-		head += 1
-		var cur_d := int(dist_by_hex[cur_id])
-		if cur_d >= max_hops:
-			continue
-		var cur_cell: EvoTypes.HexCell = state.cells[cur_id]
-		for nid in HexMath.get_neighbor_ids(cur_cell.q, cur_cell.r, state.cells):
-			if dist_by_hex.has(nid):
-				continue
-			var ncell: EvoTypes.HexCell = state.cells[nid]
-			if not is_passable_for(ncell, mobility) or not _can_traverse_for_settle(ncell, deme, state):
-				continue
-			dist_by_hex[nid] = cur_d + 1
-			queue.append(nid)
-	return dist_by_hex
-
-
-static func settle_hop_distance(deme: EvoTypes.Deme, target_hex_id: String, state: EvoTypes.WorldState) -> int:
-	var min_d := _min_dist_to_urban(state.cells[target_hex_id], deme, state)
-	if min_d <= 1:
-		return min_d
-	var hops := settle_corridor_hops(deme, state)
-	if hops.has(target_hex_id):
-		return int(hops[target_hex_id])
-	return min_d
-
-
-static func settle_targets_with_hops(deme: EvoTypes.Deme, state: EvoTypes.WorldState, hops: Dictionary) -> Array[EvoTypes.HexCell]:
-	var mobility := EvoPayoffs.vector(deme, state).spatial_mobility
-	var result: Array[EvoTypes.HexCell] = []
-	var scores: Dictionary = {}
-	for hid in hops.keys():
-		if int(hops[hid]) == 0:
-			continue
-		var c: EvoTypes.HexCell = state.cells[hid]
-		var is_wild := c.owner_deme_id == ""
-		var is_own_field := c.owner_deme_id == deme.id and deme.population >= 155
-		if c.deme_ids.is_empty() and c.ruin_turns == 0 and (is_wild or is_own_field):
-			result.append(c)
-			var bonus := _frontier_bridge_bonus_for(c, deme, state, mobility)
-			if is_own_field and _adjacent_to_allied_city(c, deme, state):
-				bonus += 80.0
-			scores[hid] = c.current_resources + bonus
-
-	result.sort_custom(func(a: EvoTypes.HexCell, b: EvoTypes.HexCell) -> bool:
-		var sa := float(scores[a.id])
-		var sb := float(scores[b.id])
-		if not is_equal_approx(sa, sb):
-			return sa > sb
-		var ha := int(hops[a.id])
-		var hb := int(hops[b.id])
-		if ha != hb:
-			return ha < hb
-		return a.id < b.id
-	)
-
-	if result.is_empty() and deme.population >= 260:
-		for nid in EvoTypes.urban_perimeter_hex_ids(deme, state):
-			var ncell: EvoTypes.HexCell = state.cells[nid]
-			if is_passable_for(ncell, mobility) and ncell.deme_ids.is_empty() and ncell.owner_deme_id == deme.id and ncell.ruin_turns == 0:
-				result.append(ncell)
-		result.sort_custom(func(a: EvoTypes.HexCell, b: EvoTypes.HexCell) -> bool:
-			return a.current_resources > b.current_resources
-		)
-	return result
-
-
-static func settle_targets(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Array[EvoTypes.HexCell]:
-	return settle_targets_with_hops(deme, state, settle_corridor_hops(deme, state))
+	return threat_counts_from(deme, EvoSpatial.contact_demes(deme, state), state)
 
 
 static func build_domestic(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Array[String]:
@@ -366,114 +179,115 @@ static func build_domestic(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> A
 	return options
 
 
-static func _salience(deme: EvoTypes.Deme, other: EvoTypes.Deme, state: EvoTypes.WorldState) -> float:
-	var key := EvoTypes.make_pair_key(deme.id, other.id)
-	var dist := EvoPayoffs.min_urban_distance(deme, other, state)
-	var score := float(other.population) + float(maxi(0, 4 - dist)) * 250.0
-	if deme.besieged_by_id == other.id and deme.under_siege_turns > 0:
-		score += 8000.0
-	if state.relations.has(key):
-		var rel: EvoTypes.Relation = state.relations[key]
-		if rel.proposal_from == other.id:
-			score += 10000.0
-		if rel.vassal_turns > 0 and (rel.vassal_of == other.id or rel.vassal_of == deme.id):
-			score += 5000.0
-		if rel.feud_turns > 0:
-			score += 2000.0
-		if rel.pact_turns > 0:
-			score += 1000.0
-	if other.lineage_id != deme.lineage_id:
-		score += 1200.0
-	return score
-
-
-static func build(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Array[Dictionary]:
-	var hops := settle_corridor_hops(deme, state)
-	var targets := settle_targets_with_hops(deme, state, hops)
-	return build_with_targets(deme, state, targets, sorted_contact_demes(deme, state), {})
-
-
-static func build_with_targets(
+static func _collect_pending_responses(
 	deme: EvoTypes.Deme,
 	state: EvoTypes.WorldState,
-	s_targets: Array[EvoTypes.HexCell],
+	turn_ctx: Dictionary = {}
+) -> Array[Dictionary]:
+	var proposals: Array = []
+	if turn_ctx.has("pending_by_deme"):
+		var pending_map: Dictionary = turn_ctx["pending_by_deme"]
+		if pending_map.has(deme.id):
+			proposals = pending_map[deme.id]
+	else:
+		for pk in state.relations.keys():
+			var rel: EvoTypes.Relation = state.relations[pk]
+			if rel.proposal_from == "" or rel.proposal_from == deme.id:
+				continue
+			var partner_id := EvoRelationsStore.pair_partner(str(pk), deme.id)
+			if partner_id == "" or rel.proposal_from != partner_id or not state.demes.has(partner_id):
+				continue
+			proposals.append({"proposer_id": partner_id, "kind": rel.proposal_kind, "rel": rel})
+		proposals.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return str(a["proposer_id"]) < str(b["proposer_id"])
+		)
+
+	var responses: Array[Dictionary] = []
+	for item in proposals:
+		var proposer_id := str(item["proposer_id"])
+		if not state.demes.has(proposer_id):
+			continue
+		var other: EvoTypes.Deme = state.demes[proposer_id]
+		if other.population <= 0:
+			continue
+		var rel: EvoTypes.Relation = item["rel"]
+		match str(item["kind"]):
+			"pact":
+				responses.append(option("accept_pact", proposer_id))
+			"union":
+				if (
+					EvoSpatial.min_urban_distance(deme, other, state) == 1
+					and rel.trust >= EvoPayoffs.UNION_MIN_TRUST
+					and can_unite_pair(deme, other)
+				):
+					responses.append(option("accept_union", proposer_id))
+			"tribute":
+				responses.append(option("pay_tribute", proposer_id))
+	return responses
+
+
+static func _build_neighbor_tracks(
+	deme: EvoTypes.Deme,
+	state: EvoTypes.WorldState,
 	p_contacts: Array[EvoTypes.Deme],
 	raid_cache: Dictionary,
-	contact_ids_lookup: Dictionary = {}
-) -> Array[Dictionary]:
-	var responses: Array[Dictionary] = []
-	var prefix_opts: Array[Dictionary] = [option("none")]
-	var settle_cap := 2 if not p_contacts.is_empty() else MAX_SETTLE_OPTIONS
-	if deme.population >= EvoPayoffs.settle_min_pop(deme) and deme.energy_reserves >= EvoPayoffs.settle_min_reserves(deme):
-		for target: EvoTypes.HexCell in s_targets.slice(0, settle_cap):
-			prefix_opts.append(option("settle", target.id))
-
-	var contact_lookup: Dictionary = contact_ids_lookup
-	if contact_lookup.is_empty():
-		for c in p_contacts:
-			contact_lookup[c.id] = true
-
-	for other: EvoTypes.Deme in p_contacts:
-		if other.id == deme.id or other.population <= 0:
-			continue
-		var has_pact := EvoRelations.has_open_proposal(state, other.id, deme.id, "pact")
-		var has_union := EvoRelations.has_open_proposal(state, other.id, deme.id, "union")
-		var has_tribute := EvoRelations.has_open_proposal(state, other.id, deme.id, "tribute")
-		if has_pact:
-			responses.append(option("accept_pact", other.id))
-		if has_union and EvoPayoffs.min_urban_distance(deme, other, state) == 1:
-			responses.append(option("accept_union", other.id))
-		if has_tribute:
-			responses.append(option("pay_tribute", other.id))
-
-	# Split per-neighbor actions into peaceful/diplomatic vs martial tracks so
-	# neither category can ever be truncated out by MAX_OPTIONS.
+	turn_ctx: Dictionary
+) -> Dictionary:
 	var dip_tracks: Array = []
 	var mil_tracks: Array = []
 	for other: EvoTypes.Deme in p_contacts.slice(0, MAX_NEIGHBORS):
-		var key := EvoTypes.make_pair_key(deme.id, other.id)
-		var rel: EvoTypes.Relation = state.relations[key] if state.relations.has(key) else EvoTypes.Relation.new()
+		var key := EvoRelationsStore.make_pair_key(deme.id, other.id)
+		var rel: EvoTypes.Relation = state.relations.get(key, null)
+		var pact_turns := rel.pact_turns if rel != null else 0
+		var feud_turns := rel.feud_turns if rel != null else 0
+		var truce_turns := rel.truce_turns if rel != null else 0
+		var trust := rel.trust if rel != null else 0.0
+		var proposal_from := rel.proposal_from if rel != null else ""
+		var is_vassal_of_other := rel != null and rel.vassal_turns > 0 and rel.vassal_of == other.id
+		var is_overlord_of_other := rel != null and rel.vassal_turns > 0 and rel.vassal_of == deme.id
+
 		var dip_opts: Array[Dictionary] = []
 		var mil_opts: Array[Dictionary] = []
-		var urban_dist := EvoPayoffs.min_urban_distance(deme, other, state)
-		var is_vassal_of_other := rel.vassal_turns > 0 and rel.vassal_of == other.id
-		var is_overlord_of_other := rel.vassal_turns > 0 and rel.vassal_of == deme.id
+		var urban_dist := EvoSpatial.min_urban_distance(deme, other, state)
 
-		var can_aid := rel.feud_turns == 0 and rel.trust >= -0.15 and deme.energy_reserves >= 35.0 and other.energy_reserves < EvoPayoffs.storage_cap(other) * 0.85
-		if rel.feud_turns == 0 and rel.trust >= -0.15:
+		var can_aid := (
+			feud_turns == 0
+			and trust >= EvoPayoffs.UNILATERAL_TRADE_MIN_TRUST
+			and deme.energy_reserves >= 35.0
+			and other.energy_reserves < EvoPayoffs.storage_cap(other) * 0.85
+		)
+		if feud_turns == 0 and trust >= EvoPayoffs.UNILATERAL_TRADE_MIN_TRUST:
 			dip_opts.append(option("trade", other.id))
 			if can_aid and other.get_vital_status() == "starving":
 				dip_opts.append(option("aid", other.id))
 				can_aid = false
 
-		var ta := deme.get_village_tier()
-		var tb := other.get_village_tier()
-		var both_cities := ta >= 2 and tb >= 2
-		var can_unite := (
-			(both_cities and deme.urban_hex_ids.size() + other.urban_hex_ids.size() <= EvoTypes.MAX_URBAN_HEXES)
-			or (not both_cities and maxi(ta, tb) >= 2)
-		)
-		if urban_dist == 1 and rel.pact_turns >= 3 and rel.trust >= 0.35 and rel.proposal_from == "" and can_unite:
+		if (
+			urban_dist == 1
+			and pact_turns >= 3
+			and trust >= EvoPayoffs.UNION_MIN_TRUST
+			and proposal_from == ""
+			and can_unite_pair(deme, other)
+		):
 			dip_opts.push_front(option("unite", other.id))
 
 		if is_vassal_of_other:
 			if deme.population >= 30:
 				mil_opts.append(option("revolt", other.id))
-		elif rel.pact_turns > 0:
+		elif pact_turns > 0:
 			dip_opts.append(option("break_pact", other.id))
-			if deme.population >= 35:
+			if deme.population >= 35 and truce_turns == 0:
 				mil_opts.append(option("betray", other.id))
 		else:
-			if rel.proposal_from == "" and not is_overlord_of_other and (rel.feud_turns > 0 or rel.trust >= 0.0):
+			if proposal_from == "" and not is_overlord_of_other and (feud_turns > 0 or trust >= EvoPayoffs.PACT_MIN_TRUST):
 				dip_opts.append(option("offer_pact", other.id))
-			if rel.truce_turns == 0 and not is_overlord_of_other:
-				if deme.population >= 35 and (other.defense_tier < 3 or EvoPayoffs.closest_defender_field(deme, other, state) != null):
+			if truce_turns == 0 and not is_overlord_of_other:
+				if deme.population >= 35 and (other.defense_tier < 3 or EvoPayoffs.closest_defender_field(deme, other, state, turn_ctx) != null):
 					mil_opts.append(option("raid", other.id))
-				var post_conquest_home := deme.population - int(roundf(float(deme.population) * EvoPayoffs.CONQUEST_TROOP_SHARE))
-				if can_reach_for_conquest(deme, other, state) and deme.population >= 65 and post_conquest_home >= 25:
+				if deme.population >= 65 and EvoSpatial.can_reach_for_conquest(deme, other, state):
 					mil_opts.append(option("conquer", other.id))
-				if rel.proposal_from == "" and other.energy_reserves >= 18.0:
-					var odds_n := EvoPayoffs.raid_odds(deme, other, state, false)
+				if proposal_from == "" and other.energy_reserves >= 18.0:
+					var odds_n := EvoPayoffs.raid_odds(deme, other, state, false, turn_ctx)
 					raid_cache[other.id] = odds_n
 					if float(odds_n["p_win"]) >= 0.28:
 						mil_opts.append(option("demand_tribute", other.id))
@@ -482,11 +296,10 @@ static func build_with_targets(
 
 		dip_tracks.append(dip_opts)
 		mil_tracks.append(mil_opts)
+	return {"dip": dip_tracks, "mil": mil_tracks}
 
-	var martial_first := float(deme.ethos["martial"]) > 0.25 if deme.ethos.has("martial") else false
-	var primary_tracks := mil_tracks if martial_first else dip_tracks
-	var secondary_tracks := dip_tracks if martial_first else mil_tracks
 
+static func _interleave_tracks(primary_tracks: Array, secondary_tracks: Array) -> Array[Dictionary]:
 	var interleaved: Array[Dictionary] = []
 	# Pass 1: guarantee every salient neighbor gets both a primary and secondary option first.
 	for i in range(primary_tracks.size()):
@@ -506,10 +319,40 @@ static func build_with_targets(
 				interleaved.append(p_arr[depth])
 			if depth < s_arr.size():
 				interleaved.append(s_arr[depth])
+	return interleaved
 
-	var combined: Array[Dictionary] = []
+
+static func build(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Array[Dictionary]:
+	var hops := EvoSpatial.settle_corridor_hops(deme, state)
+	var targets := EvoSpatial.settle_targets_with_hops(deme, state, hops)
+	return build_with_targets(deme, state, targets, sorted_contact_demes(deme, state), {})
+
+
+static func build_with_targets(
+	deme: EvoTypes.Deme,
+	state: EvoTypes.WorldState,
+	s_targets: Array[EvoTypes.HexCell],
+	p_contacts: Array[EvoTypes.Deme],
+	raid_cache: Dictionary,
+	turn_ctx: Dictionary = {}
+) -> Array[Dictionary]:
+	var settle_opts: Array[Dictionary] = []
+	var settle_cap := 2 if not p_contacts.is_empty() else MAX_SETTLE_OPTIONS
+	if deme.population >= EvoPayoffs.settle_min_pop(deme) and deme.energy_reserves >= EvoPayoffs.settle_min_reserves(deme):
+		for target: EvoTypes.HexCell in s_targets.slice(0, settle_cap):
+			settle_opts.append(option("settle", target.id))
+
+	var responses := _collect_pending_responses(deme, state, turn_ctx)
+	var tracks := _build_neighbor_tracks(deme, state, p_contacts, raid_cache, turn_ctx)
+	var martial_first := float(deme.ethos["martial"]) > 0.25
+	var primary_tracks: Array = tracks["mil"] if martial_first else tracks["dip"]
+	var secondary_tracks: Array = tracks["dip"] if martial_first else tracks["mil"]
+	var interleaved := _interleave_tracks(primary_tracks, secondary_tracks)
+
+	# Keep "none" strictly at index 0 so safe fallbacks never execute diplomatic responses.
+	var combined: Array[Dictionary] = [option("none")]
 	combined.append_array(responses)
-	combined.append_array(prefix_opts)
+	combined.append_array(settle_opts)
 	combined.append_array(interleaved)
 	if combined.size() > MAX_OPTIONS:
 		combined.resize(MAX_OPTIONS)

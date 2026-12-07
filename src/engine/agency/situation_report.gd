@@ -45,9 +45,9 @@ static func _ethos_word(val: float, high_w: String, mid_w: String, low_w: String
 
 
 static func ethos_summary(deme: EvoTypes.Deme) -> String:
-	var m := float(deme.ethos["martial"]) if deme.ethos.has("martial") else 0.0
-	var t := float(deme.ethos["mercantile"]) if deme.ethos.has("mercantile") else 0.0
-	var c := float(deme.ethos["communal"]) if deme.ethos.has("communal") else 0.0
+	var m := float(deme.ethos["martial"])
+	var t := float(deme.ethos["mercantile"])
+	var c := float(deme.ethos["communal"])
 	return "martial %+.2f (%s), mercantile %+.2f (%s), communal %+.2f (%s)" % [
 		m, _ethos_word(m, "fierce", "pragmatic", "peaceful"),
 		t, _ethos_word(t, "commercial", "balanced", "insular"),
@@ -97,6 +97,102 @@ static func _traits_line(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Str
 	return "Active traits: %s." % ("; ".join(items) if not items.is_empty() else "none")
 
 
+static func _compact_trait_names(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> String:
+	var names: Array[String] = []
+	for tid in deme.biological_trait_ids + deme.cultural_trait_ids:
+		if state.traits_catalog.has(tid):
+			names.append(EvoI18n.trait_name("en", state.traits_catalog[tid] as EvoTypes.TraitDef))
+	return ", ".join(names) if not names.is_empty() else "none"
+
+
+static func _sea_level_info(state: EvoTypes.WorldState) -> Dictionary:
+	var turns_left := 8 - (state.generation % 8)
+	var will_fall := (((state.generation + turns_left) / 8) % 2) == 0
+	return {"turns_left": turns_left, "will_fall": will_fall}
+
+
+static func _collect_vitals(
+	deme: EvoTypes.Deme,
+	state: EvoTypes.WorldState,
+	turn_ctx: Dictionary = {}
+) -> Dictionary:
+	var cell: EvoTypes.HexCell = state.cells[deme.hex_id]
+	var need: float
+	if turn_ctx.has("need_by_deme") and (turn_ctx["need_by_deme"] as Dictionary).has(deme.id):
+		need = float((turn_ctx["need_by_deme"] as Dictionary)[deme.id])
+	else:
+		need = EvoPayoffs.food_need(deme, cell, state)
+
+	var owned: Array[EvoTypes.HexCell]
+	if turn_ctx.has("owned_by_deme") and (turn_ctx["owned_by_deme"] as Dictionary).has(deme.id):
+		owned = (turn_ctx["owned_by_deme"] as Dictionary)[deme.id]
+	else:
+		owned = EvoRuralHinterland.owned_hexes(deme, state)
+
+	var forage_inc: float
+	var intensify_inc: float
+	if turn_ctx.has("forage_inc_by_deme") and (turn_ctx["forage_inc_by_deme"] as Dictionary).has(deme.id):
+		forage_inc = float((turn_ctx["forage_inc_by_deme"] as Dictionary)[deme.id])
+		intensify_inc = float((turn_ctx["intensify_inc_by_deme"] as Dictionary)[deme.id])
+	else:
+		var rural := EvoRuralHinterland.rural_yield_for_owned(deme, state, owned, deme.defense_posture)
+		var pact_mult := EvoPayoffs.pact_multiplier(deme, state, turn_ctx)
+		forage_inc = (EvoPayoffs.urban_harvest(deme, state, "forage") + rural) * pact_mult
+		intensify_inc = (EvoPayoffs.urban_harvest(deme, state, "intensify") + rural) * pact_mult
+
+	var land_pct: int
+	if turn_ctx.has("urban_k_pct_by_deme") and (turn_ctx["urban_k_pct_by_deme"] as Dictionary).has(deme.id):
+		land_pct = int((turn_ctx["urban_k_pct_by_deme"] as Dictionary)[deme.id])
+	else:
+		var k_sum := 0.0
+		var k_max_sum := 0.0
+		for hid in deme.urban_hex_ids:
+			var uc: EvoTypes.HexCell = state.cells[hid]
+			k_sum += uc.carrying_capacity
+			k_max_sum += uc.carrying_capacity_max
+		land_pct = int(roundf(k_sum / maxf(1.0, k_max_sum) * 100.0))
+
+	var safe_buffer := need * EvoPayoffs.SPOILAGE_BUFFER_TURNS
+	var spoil_loss := int(roundf((deme.energy_reserves - safe_buffer) * EvoPayoffs.SPOILAGE_RATE)) if deme.energy_reserves > safe_buffer else 0
+
+	var own_n := 0
+	var own_pop := 0
+	var riv_n := 0
+	var riv_pop := 0
+	if turn_ctx.has("lineage_counts"):
+		var l_counts: Dictionary = turn_ctx["lineage_counts"]
+		var l_pops: Dictionary = turn_ctx["lineage_pops"]
+		own_n = int(l_counts.get(deme.lineage_id, 0))
+		own_pop = int(l_pops.get(deme.lineage_id, 0))
+		riv_n = int(turn_ctx["total_demes"]) - own_n
+		riv_pop = int(turn_ctx["total_pop"]) - own_pop
+	else:
+		for d: EvoTypes.Deme in state.demes.values():
+			if d.lineage_id == deme.lineage_id:
+				own_n += 1
+				own_pop += d.population
+			else:
+				riv_n += 1
+				riv_pop += d.population
+
+	return {
+		"cell": cell,
+		"need": need,
+		"turns_of_food": deme.energy_reserves / maxf(1.0, need),
+		"spoil_loss": spoil_loss,
+		"forage_inc": forage_inc,
+		"intensify_inc": intensify_inc,
+		"land_pct": land_pct,
+		"fields_owned": owned.size(),
+		"fields_quota": EvoRuralHinterland.deme_rural_quota(deme, state),
+		"sal_pct": int(roundf(deme.salubrity * 100.0)),
+		"own_n": own_n,
+		"own_pop": own_pop,
+		"riv_n": riv_n,
+		"riv_pop": riv_pop
+	}
+
+
 static func _horizons_line(
 	deme: EvoTypes.Deme,
 	cell: EvoTypes.HexCell,
@@ -105,13 +201,14 @@ static func _horizons_line(
 ) -> String:
 	var items: Array[String] = []
 	if deme.defense_tier < 3:
-		var next_wall := EvoOutcomeForecast.WALL_NAMES[deme.defense_tier + 1]
+		var next_wall := EvoPayoffs.WALL_NAMES[deme.defense_tier + 1]
 		var req_pop := EvoPayoffs.FORTIFY_MIN_POP[deme.defense_tier]
 		var req_food := EvoPayoffs.fortify_cost_reserves(deme)
+		var req_hex := EvoPayoffs.fortify_cost_hex(deme)
 		if EvoPayoffs.can_fortify(deme, cell):
-			items.append("fortify %s READY (%d food)" % [next_wall, int(req_food)])
+			items.append("fortify %s READY (%d food, %d land)" % [next_wall, int(req_food), int(req_hex)])
 		else:
-			items.append("next wall (%s) at %d pop & %d food" % [next_wall, req_pop, int(req_food)])
+			items.append("next wall (%s) at %d pop, %d food & %d land" % [next_wall, req_pop, int(req_food), int(req_hex)])
 
 	var s_pop := EvoPayoffs.settle_min_pop(deme)
 	var s_food := EvoPayoffs.settle_min_reserves(deme)
@@ -121,19 +218,30 @@ static func _horizons_line(
 		items.append("settle at %d pop & %d food" % [s_pop, int(s_food)])
 
 	for other in contacts:
-		var pk := EvoTypes.make_pair_key(deme.id, other.id)
-		if state.relations.has(pk):
-			var rel: EvoTypes.Relation = state.relations[pk]
-			if rel.pact_turns in [1, 2] and EvoPayoffs.min_urban_distance(deme, other, state) == 1:
-				items.append("union with %s in %dt" % [other.name, 3 - rel.pact_turns])
+		var pk := EvoRelationsStore.make_pair_key(deme.id, other.id)
+		var rel: EvoTypes.Relation = state.relations.get(pk, null)
+		if (
+			rel != null
+			and rel.pact_turns in [1, 2]
+			and rel.trust >= EvoPayoffs.UNION_MIN_TRUST
+			and EvoSpatial.min_urban_distance(deme, other, state) == 1
+			and EvoActionMenu.can_unite_pair(deme, other)
+		):
+			items.append("union with %s in %dt" % [other.name, 3 - rel.pact_turns])
 
-	if EvoCatalog.deme_has_cultural_capacity(deme, state.traits_catalog) and EvoMilestonePhase.count_emergent_cultural_traits(deme, state) < EvoActionMenu.MAX_EMERGENT_CULTURAL:
-		items.append("innovation %.2f/1.0 (+%.2f/t)" % [deme.innovation_counter, EvoPayoffs.innovation_step(deme, state)])
+	if (
+		EvoCatalog.deme_has_cultural_capacity(deme, state.traits_catalog)
+		and EvoPayoffs.count_emergent_cultural_traits(deme, state) < EvoPayoffs.MAX_EMERGENT_CULTURAL
+	):
+		if deme.innovation_counter >= 1.0:
+			items.append("innovation READY (1.00/1.0, need surplus or >=35 food)")
+		else:
+			items.append("innovation %.2f/1.0 (+%.2f/t)" % [deme.innovation_counter, EvoPayoffs.innovation_step(deme, state)])
 
 	if state.glacial_sea_level_cycle:
-		var turns_left := 8 - (state.generation % 8)
-		var will_fall := (((state.generation + turns_left) / 8) % 2) == 0
-		if will_fall:
+		var sea := _sea_level_info(state)
+		var turns_left := int(sea["turns_left"])
+		if bool(sea["will_fall"]):
 			items.append("sea FALLS in %dt (bridges open)" % turns_left)
 		else:
 			var warn := " FLOOD WARNING!" if turns_left <= 3 else ""
@@ -143,12 +251,12 @@ static func _horizons_line(
 
 
 static func _relation_text(deme: EvoTypes.Deme, other: EvoTypes.Deme, state: EvoTypes.WorldState) -> String:
-	var key := EvoTypes.make_pair_key(deme.id, other.id)
+	var key := EvoRelationsStore.make_pair_key(deme.id, other.id)
 	var parts: Array[String] = ["kin" if other.lineage_id == deme.lineage_id else "foreign"]
-	if not state.relations.has(key):
+	var rel: EvoTypes.Relation = state.relations.get(key, null)
+	if rel == null:
 		parts.append("no treaty, neutral")
 		return ", ".join(parts)
-	var rel: EvoTypes.Relation = state.relations[key]
 	if rel.vassal_turns > 0 and rel.vassal_of == other.id:
 		parts.append("YOUR OVERLORD (%dt left)" % rel.vassal_turns)
 	elif rel.vassal_turns > 0 and rel.vassal_of == deme.id:
@@ -197,19 +305,19 @@ static func _perimeter_lines(
 	for other: EvoTypes.Deme in contacts.slice(0, EvoActionMenu.MAX_NEIGHBORS + 2):
 		var ocell: EvoTypes.HexCell = state.cells[other.hex_id]
 		var dir := _compass_dir(cell, ocell)
-		var dist := EvoPayoffs.min_urban_distance(deme, other, state)
+		var dist := EvoSpatial.min_urban_distance(deme, other, state)
 		var dist_txt := "adj" if dist <= 1 else "%d-hex" % dist
 		var size_tag := "T%s %dh-city" % [other.get_village_roman(), other.urban_hex_ids.size()] if other.urban_hex_ids.size() > 1 else "T%s" % other.get_village_roman()
 		lines.append("- %s (%s, %s) %s [%s, %s]: %d pop, %d food, %s, %s; %s; rep %s." % [
 			dir, other.hex_id, dist_txt, other.name, culture_name(other, state), size_tag, other.population, int(other.energy_reserves),
-			EvoOutcomeForecast.WALL_NAMES[other.defense_tier], str(EvoOutcomeForecast.POSTURE_NAMES[other.defense_posture]),
+			EvoPayoffs.WALL_NAMES[other.defense_tier], str(EvoOutcomeForecast.POSTURE_NAMES[other.defense_posture]),
 			_relation_text(deme, other, state), EvoRelations.reputation_word(other.reputation)
 		])
 
 	var land_notes: Array[String] = []
 	for nid in EvoTypes.urban_perimeter_hex_ids(deme, state):
 		var ncell: EvoTypes.HexCell = state.cells[nid]
-		if not EvoActionMenu.is_passable_for(ncell, mobility) or not ncell.deme_ids.is_empty():
+		if not EvoSpatial.is_passable_with_mobility(ncell, mobility) or not ncell.deme_ids.is_empty():
 			continue
 		if ncell.ruin_turns > 0:
 			land_notes.append("%s %s (scorched ruins %d turns to recover)" % [_compass_dir(cell, ncell), ncell.id, ncell.ruin_turns])
@@ -224,41 +332,66 @@ static func _regional_radar_line(
 	deme: EvoTypes.Deme,
 	cell: EvoTypes.HexCell,
 	state: EvoTypes.WorldState,
-	contacts: Array[EvoTypes.Deme]
+	contacts: Array[EvoTypes.Deme],
+	turn_ctx: Dictionary = {}
 ) -> String:
 	var contact_ids: Dictionary = {deme.id: true}
 	for c in contacts:
 		contact_ids[c.id] = true
-	var radar: Array[Dictionary] = []
-	for other: EvoTypes.Deme in state.demes.values():
-		if contact_ids.has(other.id) or other.population <= 0 or not state.cells.has(other.hex_id):
-			continue
-		var ocell: EvoTypes.HexCell = state.cells[other.hex_id]
-		var dist := HexMath.hex_distance(cell.q, cell.r, ocell.q, ocell.r)
-		if dist > 2 and dist <= 4:
-			radar.append({"deme": other, "cell": ocell, "dist": dist})
-	if radar.is_empty():
+
+	var buckets: Array = [[], [], [], []]
+	var any_found := false
+	if turn_ctx.has("living_demes"):
+		# Pre-sorted by (population desc, id asc) once per turn: bucketing by dist 1..4 avoids per-deme sorting.
+		for other: EvoTypes.Deme in turn_ctx["living_demes"]:
+			if contact_ids.has(other.id):
+				continue
+			var ocell: EvoTypes.HexCell = state.cells[other.hex_id]
+			var dist := HexMath.hex_distance(cell.q, cell.r, ocell.q, ocell.r)
+			if dist >= 1 and dist <= 4:
+				var b: Array = buckets[dist - 1]
+				if b.size() < 6:
+					b.append(other)
+					any_found = true
+	else:
+		var radar: Array[Dictionary] = []
+		for other: EvoTypes.Deme in state.demes.values():
+			if contact_ids.has(other.id) or other.population <= 0 or not state.cells.has(other.hex_id):
+				continue
+			var ocell: EvoTypes.HexCell = state.cells[other.hex_id]
+			var dist := HexMath.hex_distance(cell.q, cell.r, ocell.q, ocell.r)
+			if dist >= 1 and dist <= 4:
+				radar.append({"deme": other, "dist": dist})
+		if radar.is_empty():
+			return ""
+		radar.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var da := int(a["dist"])
+			var db := int(b["dist"])
+			if da != db:
+				return da < db
+			var pa := (a["deme"] as EvoTypes.Deme).population
+			var pb := (b["deme"] as EvoTypes.Deme).population
+			if pa != pb:
+				return pa > pb
+			return (a["deme"] as EvoTypes.Deme).id < (b["deme"] as EvoTypes.Deme).id
+		)
+		for item in radar.slice(0, 6):
+			(buckets[int(item["dist"]) - 1] as Array).append(item["deme"])
+			any_found = true
+
+	if not any_found:
 		return ""
-	radar.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var da := int(a["dist"])
-		var db := int(b["dist"])
-		if da != db:
-			return da < db
-		var pa := (a["deme"] as EvoTypes.Deme).population
-		var pb := (b["deme"] as EvoTypes.Deme).population
-		if pa != pb:
-			return pa > pb
-		return (a["deme"] as EvoTypes.Deme).id < (b["deme"] as EvoTypes.Deme).id
-	)
 	var parts: Array[String] = []
-	for item in radar:
-		var other: EvoTypes.Deme = item["deme"]
-		var ocell: EvoTypes.HexCell = item["cell"]
-		var dist := int(item["dist"])
-		parts.append("%s [%s, T%s, %d pop] %s (%s, %d hexes)" % [
-			other.name, culture_name(other, state), other.get_village_roman(), other.population,
-			_compass_dir(cell, ocell), other.hex_id, dist
-		])
+	for d_idx in range(4):
+		var dist := d_idx + 1
+		for other: EvoTypes.Deme in buckets[d_idx]:
+			var ocell: EvoTypes.HexCell = state.cells[other.hex_id]
+			parts.append("%s [%s, T%s, %d pop] %s (%s, %d hexes)" % [
+				other.name, culture_name(other, state), other.get_village_roman(), other.population,
+				_compass_dir(cell, ocell), other.hex_id, dist
+			])
+			if parts.size() >= 6:
+				return "Regional radar (3-4 hexes): %s." % "; ".join(parts)
 	return "Regional radar (3-4 hexes): %s." % "; ".join(parts)
 
 
@@ -267,34 +400,42 @@ static func _corridor_line_from(deme: EvoTypes.Deme, state: EvoTypes.WorldState,
 		return ""
 	var parts: Array[String] = []
 	for t in targets.slice(0, 3):
-		var h := int(hops_map[t.id]) if hops_map.has(t.id) else EvoActionMenu.settle_hop_distance(deme, t.id, state)
+		var h := int(hops_map[t.id]) if hops_map.has(t.id) else EvoSpatial.settle_hop_distance(deme, t.id, state)
 		var bridge := ", land bridge" if t.biome == "coastal_shallows" else ""
 		parts.append("%s (%d-hop %s%s, R=%d)" % [t.id, h, t.biome.replace("_", " "), bridge, int(t.current_resources)])
-	return "Colonization corridors (<=%d hops): %s." % [EvoActionMenu.max_settle_hops(deme, state), "; ".join(parts)]
+	return "Colonization corridors (<=%d hops): %s." % [EvoSpatial.max_settle_hops(deme, state), "; ".join(parts)]
 
 
-static func _lineage_line(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> String:
-	var own_n := 0
-	var own_pop := 0
-	var other_n := 0
-	var other_pop := 0
-	for d: EvoTypes.Deme in state.demes.values():
-		if d.lineage_id == deme.lineage_id:
-			own_n += 1
-			own_pop += d.population
-		else:
-			other_n += 1
-			other_pop += d.population
-	return "Your lineage: %d settlements (%d pop). Rivals: %d settlements (%d pop)." % [own_n, own_pop, other_n, other_pop]
-
-
-static func _pending_lines(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Array[String]:
+static func _pending_lines(
+	deme: EvoTypes.Deme,
+	state: EvoTypes.WorldState,
+	turn_ctx: Dictionary = {}
+) -> Array[String]:
 	var lines: Array[String] = []
+	if turn_ctx.has("pending_by_deme"):
+		var pending_map: Dictionary = turn_ctx["pending_by_deme"]
+		if not pending_map.has(deme.id):
+			return lines
+		for item in pending_map[deme.id]:
+			var partner_id := str(item["proposer_id"])
+			if not state.demes.has(partner_id):
+				continue
+			var partner: EvoTypes.Deme = state.demes[partner_id]
+			var rel: EvoTypes.Relation = item["rel"]
+			match str(item["kind"]):
+				"pact":
+					lines.append("%s proposes an alliance." % partner.name)
+				"union":
+					lines.append("%s proposes to unite with you." % partner.name)
+				"tribute":
+					lines.append("%s demands %d food tribute (vassalage or casus belli)." % [partner.name, int(rel.proposal_amount)])
+		return lines
+
 	for pk in state.relations.keys():
 		var rel: EvoTypes.Relation = state.relations[pk]
 		if rel.proposal_from == "" or rel.proposal_from == deme.id:
 			continue
-		var partner_id := EvoTypes.pair_partner(str(pk), deme.id)
+		var partner_id := EvoRelationsStore.pair_partner(str(pk), deme.id)
 		if partner_id == "" or rel.proposal_from != partner_id or not state.demes.has(partner_id):
 			continue
 		var partner: EvoTypes.Deme = state.demes[partner_id]
@@ -309,8 +450,8 @@ static func _pending_lines(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> A
 
 
 static func build(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> String:
-	var hops_map := EvoActionMenu.settle_corridor_hops(deme, state)
-	var targets := EvoActionMenu.settle_targets_with_hops(deme, state, hops_map)
+	var hops_map := EvoSpatial.settle_corridor_hops(deme, state)
+	var targets := EvoSpatial.settle_targets_with_hops(deme, state, hops_map)
 	return build_with_corridors(deme, state, hops_map, targets, EvoActionMenu.sorted_contact_demes(deme, state))
 
 
@@ -320,26 +461,12 @@ static func build_with_corridors(
 	state: EvoTypes.WorldState,
 	hops_map: Dictionary,
 	targets: Array[EvoTypes.HexCell],
-	contacts: Array[EvoTypes.Deme]
+	contacts: Array[EvoTypes.Deme],
+	turn_ctx: Dictionary = {}
 ) -> String:
-	var cell: EvoTypes.HexCell = state.cells[deme.hex_id]
-	var need := EvoPayoffs.food_need(deme, cell, state)
-	var turns_of_food := deme.energy_reserves / maxf(1.0, need)
-	var safe_buffer := need * EvoPayoffs.SPOILAGE_BUFFER_TURNS
-	var spoil_warn := ""
-	if deme.energy_reserves > safe_buffer:
-		var spoil_loss := int(roundf((deme.energy_reserves - safe_buffer) * EvoPayoffs.SPOILAGE_RATE))
-		spoil_warn = ", spoilage ~%d/t" % spoil_loss
-	var k_sum := 0.0
-	var k_max_sum := 0.0
-	for hid in deme.urban_hex_ids:
-		var uc: EvoTypes.HexCell = state.cells[hid]
-		k_sum += uc.carrying_capacity
-		k_max_sum += uc.carrying_capacity_max
-	var land_pct := int(roundf(k_sum / maxf(1.0, k_max_sum) * 100.0))
-	var fields_owned := EvoRuralHinterland.owned_hexes(deme, state).size()
-	var fields_quota := EvoRuralHinterland.deme_rural_quota(deme, state)
-	var sal_pct := int(roundf(deme.salubrity * 100.0))
+	var v := _collect_vitals(deme, state, turn_ctx)
+	var cell: EvoTypes.HexCell = v["cell"]
+	var spoil_warn := ", spoilage ~%d/t" % int(v["spoil_loss"]) if int(v["spoil_loss"]) > 0 else ""
 	var sal_warn := " (EPIDEMIC RISK!)" if deme.salubrity < 0.48 else ""
 	if deme.infection_turns > 0:
 		sal_warn = " (INFECTED %dt)" % deme.infection_turns
@@ -384,25 +511,30 @@ static func build_with_corridors(
 	lines.append(
 		"TURN %d (%s season, weather: %s): %d pop, food %d (%.1ft need%s), last %s%d food, land K %d%%, %d/%d fields, %s, domestic %s, posture %s, salubrity %d%%%s%s." % [
 			state.generation, "wet" if state.season == "wet_warm" else "dry", weather_txt, deme.population,
-			int(deme.energy_reserves), turns_of_food, spoil_warn, "+" if deme.last_energy_delta >= 0.0 else "",
-			int(roundf(deme.last_energy_delta)), land_pct, fields_owned, fields_quota,
-			EvoOutcomeForecast.WALL_NAMES[deme.defense_tier], deme.domestic_action,
-			str(EvoOutcomeForecast.POSTURE_NAMES[deme.defense_posture]), sal_pct, sal_warn, siege_warn
+			int(deme.energy_reserves), float(v["turns_of_food"]), spoil_warn, "+" if deme.last_energy_delta >= 0.0 else "",
+			int(roundf(deme.last_energy_delta)), int(v["land_pct"]), int(v["fields_owned"]), int(v["fields_quota"]),
+			EvoPayoffs.WALL_NAMES[deme.defense_tier], deme.domestic_action,
+			str(EvoOutcomeForecast.POSTURE_NAMES[deme.defense_posture]), int(v["sal_pct"]), sal_warn, siege_warn
 		]
 	)
 	lines.append(_horizons_line(deme, cell, state, contacts))
-	lines.append("Reputation: %s (%+.2f). %s" % [EvoRelations.reputation_word(deme.reputation), deme.reputation, _lineage_line(deme, state)])
+	lines.append(
+		"Reputation: %s (%+.2f). Your lineage: %d settlements (%d pop). Rivals: %d settlements (%d pop)." % [
+			EvoRelations.reputation_word(deme.reputation), deme.reputation,
+			int(v["own_n"]), int(v["own_pop"]), int(v["riv_n"]), int(v["riv_pop"])
+		]
+	)
 	lines.append("Neighbors & borders:")
 
 	var perim := _perimeter_lines(deme, state, contacts)
 	lines.append_array(perim if not perim.is_empty() else ["- isolated (no passable neighbors)"])
-	var radar := _regional_radar_line(deme, cell, state, contacts)
+	var radar := _regional_radar_line(deme, cell, state, contacts, turn_ctx)
 	if radar != "":
 		lines.append(radar)
 	var corridors := _corridor_line_from(deme, state, hops_map, targets)
 	if corridors != "":
 		lines.append(corridors)
-	var pending := _pending_lines(deme, state)
+	var pending := _pending_lines(deme, state, turn_ctx)
 	if not pending.is_empty():
 		lines.append("Pending proposals: %s" % " ".join(pending))
 	if deme.last_outcome != "":
@@ -416,21 +548,11 @@ static func build_chat_briefing(
 	state: EvoTypes.WorldState,
 	hops_map: Dictionary,
 	targets: Array[EvoTypes.HexCell],
-	contacts: Array[EvoTypes.Deme]
+	contacts: Array[EvoTypes.Deme],
+	turn_ctx: Dictionary = {}
 ) -> String:
-	var cell: EvoTypes.HexCell = state.cells[deme.hex_id]
-	var need := EvoPayoffs.food_need(deme, cell, state)
-	var turns_of_food := deme.energy_reserves / maxf(1.0, need)
-	var k_sum := 0.0
-	var k_max_sum := 0.0
-	for hid in deme.urban_hex_ids:
-		var uc: EvoTypes.HexCell = state.cells[hid]
-		k_sum += uc.carrying_capacity
-		k_max_sum += uc.carrying_capacity_max
-	var land_pct := int(roundf(k_sum / maxf(1.0, k_max_sum) * 100.0))
-	var fields_owned := EvoRuralHinterland.owned_hexes(deme, state).size()
-	var fields_quota := EvoRuralHinterland.deme_rural_quota(deme, state)
-	var sal_pct := int(roundf(deme.salubrity * 100.0))
+	var v := _collect_vitals(deme, state, turn_ctx)
+	var cell: EvoTypes.HexCell = v["cell"]
 	var alert_parts: Array[String] = []
 	if deme.infection_turns > 0:
 		alert_parts.append("INFECTED %dt" % deme.infection_turns)
@@ -441,59 +563,54 @@ static func build_chat_briefing(
 		alert_parts.append("UNDER SIEGE by %s (%dt)" % [b_name, deme.under_siege_turns])
 	var alert_txt := " [%s]" % ", ".join(alert_parts) if not alert_parts.is_empty() else ""
 
-	var trait_names: Array[String] = []
-	for tid in deme.biological_trait_ids + deme.cultural_trait_ids:
-		if state.traits_catalog.has(tid):
-			trait_names.append(EvoI18n.trait_name("en", state.traits_catalog[tid] as EvoTypes.TraitDef))
-
-	var m := float(deme.ethos["martial"]) if deme.ethos.has("martial") else 0.0
-	var t := float(deme.ethos["mercantile"]) if deme.ethos.has("mercantile") else 0.0
-	var c := float(deme.ethos["communal"]) if deme.ethos.has("communal") else 0.0
+	var city_tag := "T%s %dh-city" % [deme.get_village_roman(), deme.urban_hex_ids.size()] if deme.urban_hex_ids.size() > 1 else "T%s" % deme.get_village_roman()
 	var lines: Array[String] = [
-		"YOU: %s (T%s, %s %s) | %s" % [deme.name, deme.get_village_roman(), cell.id, cell.biome.replace("_", " "), culture_name(deme, state)],
+		"YOU: %s (%s, %s %s) | %s" % [deme.name, city_tag, cell.id, cell.biome.replace("_", " "), culture_name(deme, state)],
 		"DOCTRINE: %s" % doctrine_of(deme, state),
-		"ETHOS: martial %+.2f, mercantile %+.2f, communal %+.2f | Traits: %s" % [m, t, c, ", ".join(trait_names) if not trait_names.is_empty() else "none"]
+		"ETHOS: martial %+.2f, mercantile %+.2f, communal %+.2f | Traits: %s" % [
+			float(deme.ethos["martial"]), float(deme.ethos["mercantile"]), float(deme.ethos["communal"]),
+			_compact_trait_names(deme, state)
+		]
 	]
 	if deme.current_plan != "":
 		lines.append("PLAN: %s" % deme.current_plan)
 	if not deme.social_memory.is_empty():
 		lines.append("MEMORY: %s" % "; ".join(deme.social_memory.slice(0, 5)))
+	elif not deme.memory.is_empty():
+		lines.append("MEMORY: %s" % "; ".join(deme.memory.slice(0, 3)))
 	if not deme.inbox.is_empty():
 		var inb: Array[String] = []
 		for msg in deme.inbox.slice(0, 3):
 			inb.append("%s(T%d): \"%s\"" % [str(msg["from_name"]), int(msg["turn"]), str(msg["text"])])
 		lines.append("INBOX: %s" % " | ".join(inb))
 
-	var own_n := 0
-	var own_p := 0
-	var riv_n := 0
-	var riv_p := 0
-	for d: EvoTypes.Deme in state.demes.values():
-		if d.lineage_id == deme.lineage_id:
-			own_n += 1
-			own_p += d.population
-		else:
-			riv_n += 1
-			riv_p += d.population
+	var delta_n := int(roundf(deme.last_energy_delta))
+	var delta_s := "+%d" % delta_n if delta_n >= 0 else str(delta_n)
+	var spoil_s := ", spoil -%d" % int(v["spoil_loss"]) if int(v["spoil_loss"]) > 0 else ""
 	lines.append(
-		"T%d %s, weather %s (%dt->%s): %dp, %df (%.1ft need), K%d%%, %d/%df, %s, %s, sal %d%%, rep %+.2f, kin %d/%dp vs rivals %d/%dp%s." % [
+		"T%d %s, weather %s (%dt->%s): %dp, %df (need %d, forage~%d, intens~%d, delta %s%s), K%d%%, %d/%d fields, %s, %s, sal %d%%, rep %+.2f, kin %d/%dp vs rivals %d/%dp%s." % [
 			state.generation, "wet" if state.season == "wet_warm" else "dry",
 			state.weather_phase.replace("_", " "), state.weather_turns_left, state.next_weather_phase.replace("_", " "),
-			deme.population, int(deme.energy_reserves), turns_of_food, land_pct, fields_owned, fields_quota,
-			EvoOutcomeForecast.WALL_NAMES[deme.defense_tier], deme.defense_posture, sal_pct, deme.reputation,
-			own_n, own_p, riv_n, riv_p, alert_txt
+			deme.population, int(deme.energy_reserves), int(roundf(float(v["need"]))),
+			int(roundf(float(v["forage_inc"]))), int(roundf(float(v["intensify_inc"]))), delta_s, spoil_s,
+			int(v["land_pct"]), int(v["fields_owned"]), int(v["fields_quota"]),
+			EvoPayoffs.WALL_NAMES[deme.defense_tier], deme.defense_posture, int(v["sal_pct"]), deme.reputation,
+			int(v["own_n"]), int(v["own_pop"]), int(v["riv_n"]), int(v["riv_pop"]), alert_txt
 		]
 	)
 
 	var ready_parts: Array[String] = []
 	if deme.defense_tier < 3 and EvoPayoffs.can_fortify(deme, cell):
-		ready_parts.append("fortify %s(%df)" % [EvoOutcomeForecast.WALL_NAMES[deme.defense_tier + 1], int(EvoPayoffs.fortify_cost_reserves(deme))])
-	if EvoCatalog.deme_has_cultural_capacity(deme, state.traits_catalog) and EvoMilestonePhase.count_emergent_cultural_traits(deme, state) < EvoActionMenu.MAX_EMERGENT_CULTURAL:
+		ready_parts.append("fortify %s(%df,%dland)" % [
+			EvoPayoffs.WALL_NAMES[deme.defense_tier + 1],
+			int(EvoPayoffs.fortify_cost_reserves(deme)),
+			int(EvoPayoffs.fortify_cost_hex(deme))
+		])
+	if EvoPayoffs.can_innovate(deme, state):
 		ready_parts.append("innov %.2f(+%.2f)" % [deme.innovation_counter, EvoPayoffs.innovation_step(deme, state)])
 	if state.glacial_sea_level_cycle:
-		var turns_left := 8 - (state.generation % 8)
-		var will_fall := (((state.generation + turns_left) / 8) % 2) == 0
-		ready_parts.append("sea %s %dt" % ["FALLS" if will_fall else "RISES", turns_left])
+		var sea := _sea_level_info(state)
+		ready_parts.append("sea %s %dt" % ["FALLS" if bool(sea["will_fall"]) else "RISES", int(sea["turns_left"])])
 	if not ready_parts.is_empty():
 		lines.append("READY: %s" % " | ".join(ready_parts))
 
@@ -503,34 +620,36 @@ static func build_chat_briefing(
 		lines.append("NEIGHBORS:")
 		for other: EvoTypes.Deme in contacts.slice(0, EvoActionMenu.MAX_NEIGHBORS):
 			var ocell: EvoTypes.HexCell = state.cells[other.hex_id]
-			var dist := EvoPayoffs.min_urban_distance(deme, other, state)
+			var dist := EvoSpatial.min_urban_distance(deme, other, state)
 			var rel_s := _compact_relation(deme, other, state)
 			lines.append("- %s (%s, %s, %s %dh): %dp %df %s %s; %s; rep %+.2f" % [
 				other.id, other.name, culture_name(other, state), _compass_dir(cell, ocell), dist,
-				other.population, int(other.energy_reserves), EvoOutcomeForecast.WALL_NAMES[other.defense_tier],
+				other.population, int(other.energy_reserves), EvoPayoffs.WALL_NAMES[other.defense_tier],
 				other.defense_posture, rel_s, other.reputation
 			])
 
-	var radar := _regional_radar_line(deme, cell, state, contacts)
+	var radar := _regional_radar_line(deme, cell, state, contacts, turn_ctx)
 	if radar != "":
 		lines.append(radar)
-	var pending := _pending_lines(deme, state)
+	var pending := _pending_lines(deme, state, turn_ctx)
 	if not pending.is_empty():
 		lines.append("PENDING: %s" % " ".join(pending))
 	if not targets.is_empty():
 		var best_t: EvoTypes.HexCell = targets[0]
-		var bh := int(hops_map[best_t.id]) if hops_map.has(best_t.id) else EvoActionMenu.settle_hop_distance(deme, best_t.id, state)
+		var bh := int(hops_map[best_t.id]) if hops_map.has(best_t.id) else EvoSpatial.settle_hop_distance(deme, best_t.id, state)
 		lines.append("FRONTIER: %s (%dh %s R%d)" % [best_t.id, bh, best_t.biome.replace("_", " "), int(best_t.current_resources)])
+	if deme.last_outcome != "":
+		lines.append("LAST: %s" % deme.last_outcome)
 	return "\n".join(lines)
 
 
 static func _compact_relation(deme: EvoTypes.Deme, other: EvoTypes.Deme, state: EvoTypes.WorldState) -> String:
-	var key := EvoTypes.make_pair_key(deme.id, other.id)
+	var key := EvoRelationsStore.make_pair_key(deme.id, other.id)
 	var p: Array[String] = ["kin" if other.lineage_id == deme.lineage_id else "foreign"]
-	if not state.relations.has(key):
+	var rel: EvoTypes.Relation = state.relations.get(key, null)
+	if rel == null:
 		p.append("neutral")
 		return ", ".join(p)
-	var rel: EvoTypes.Relation = state.relations[key]
 	if rel.vassal_turns > 0 and rel.vassal_of == other.id:
 		p.append("OVERLORD %dt" % rel.vassal_turns)
 	elif rel.vassal_turns > 0 and rel.vassal_of == deme.id:
@@ -557,63 +676,156 @@ static func _compact_relation(deme: EvoTypes.Deme, other: EvoTypes.Deme, state: 
 	return ", ".join(p)
 
 
-## Compact shared world snapshot for batched `/v1/systemone` multi-deme evaluation.
-static func build_shared_world_state(state: EvoTypes.WorldState, demes: Array[EvoTypes.Deme]) -> String:
+## Compact per-chunk shared world snapshot for batched `/v1/systemone` evaluation.
+## Includes the chunk's demes plus their direct contacts, prioritized active relations,
+## and compact K%, kinship, CB, grievance/favor, and inbox awareness.
+static func build_shared_world_state(
+	state: EvoTypes.WorldState,
+	demes: Array[EvoTypes.Deme],
+	contact_cache: Dictionary = {},
+	turn_ctx: Dictionary = {}
+) -> String:
+	var scoped_demes: Array[EvoTypes.Deme] = []
+	var included_ids: Dictionary = {}
+	for d in demes:
+		if not state.cells.has(d.hex_id) or d.population <= 0 or included_ids.has(d.id):
+			continue
+		included_ids[d.id] = true
+		scoped_demes.append(d)
+	for d in demes:
+		if not included_ids.has(d.id):
+			continue
+		var contacts: Array[EvoTypes.Deme] = (
+			contact_cache[d.id]["contacts"]
+			if contact_cache.has(d.id)
+			else EvoSpatial.contact_demes(d, state)
+		)
+		for other in contacts:
+			if other.population > 0 and state.cells.has(other.hex_id) and not included_ids.has(other.id):
+				included_ids[other.id] = true
+				scoped_demes.append(other)
+
+	var sea_tag := ""
+	if state.glacial_sea_level_cycle:
+		var sea := _sea_level_info(state)
+		sea_tag = " | Sea %s %dt" % ["FALLS" if bool(sea["will_fall"]) else "RISES", int(sea["turns_left"])]
+
 	var lines: Array[String] = [
-		"WORLD TURN %d | Season: %s | Weather: %s (%dt left, next: %s)" % [
+		"WORLD TURN %d | Season: %s | Weather: %s (%dt left, next: %s)%s" % [
 			state.generation,
 			"wet" if state.season == "wet_warm" else "dry",
 			state.weather_phase.replace("_", " "),
 			state.weather_turns_left,
-			state.next_weather_phase.replace("_", " ")
+			state.next_weather_phase.replace("_", " "),
+			sea_tag
 		],
 		"SETTLEMENTS:"
 	]
-	for d in demes:
-		if not state.cells.has(d.hex_id) or d.population <= 0:
-			continue
-		var c: EvoTypes.HexCell = state.cells[d.hex_id]
-		var need := EvoPayoffs.food_need(d, c, state)
+	for d in scoped_demes:
+		var v := _collect_vitals(d, state, turn_ctx)
+		var c: EvoTypes.HexCell = v["cell"]
 		var mem_txt := " | ".join(d.social_memory.slice(0, 4)) if not d.social_memory.is_empty() else "none"
-		var siege_txt := " [UNDER SIEGE]" if d.under_siege_turns > 0 else ""
+		var status_tags: Array[String] = []
+		if d.under_siege_turns > 0:
+			status_tags.append("UNDER SIEGE %dt" % d.under_siege_turns)
+		if d.infection_turns > 0:
+			status_tags.append("INFECTED %dt" % d.infection_turns)
+		if int(v["spoil_loss"]) > 0:
+			status_tags.append("spoil -%d" % int(v["spoil_loss"]))
+		if not d.casus_belli.is_empty():
+			var cb_names: Array[String] = []
+			for tid in d.casus_belli.keys():
+				if int(d.casus_belli[tid]) > 0 and state.demes.has(tid):
+					cb_names.append((state.demes[tid] as EvoTypes.Deme).name)
+			if not cb_names.is_empty():
+				status_tags.append("CB vs %s" % ",".join(cb_names))
+		var status_txt := " [%s]" % "; ".join(status_tags) if not status_tags.is_empty() else ""
 		var plan_txt := " Plan: %s." % d.current_plan if d.current_plan != "" else ""
+		var inbox_txt := ""
+		if not d.inbox.is_empty():
+			var inb: Array[String] = []
+			for msg in d.inbox.slice(0, 2):
+				inb.append("%s: \"%s\"" % [str(msg["from_name"]), str(msg["text"])])
+			inbox_txt = " Inbox: %s." % " | ".join(inb)
+		var city_tag := "T%s %dh" % [d.get_village_roman(), d.urban_hex_ids.size()] if d.urban_hex_ids.size() > 1 else "T%s" % d.get_village_roman()
 		lines.append(
-			"- %s (%s, %s, T%s) [%s | %s]: %d pop, %d food (need %d), %s, %s, sal %d%%, rep %s%s. Doctrine: %s%s Memory: %s." % [
-				d.name, d.hex_id, c.biome.replace("_", " "), d.get_village_roman(),
-				culture_name(d, state), ethos_summary(d), d.population, int(d.energy_reserves), int(roundf(need)),
-				EvoOutcomeForecast.WALL_NAMES[d.defense_tier], str(EvoOutcomeForecast.POSTURE_NAMES[d.defense_posture]),
-				int(roundf(d.salubrity * 100.0)), EvoRelations.reputation_word(d.reputation), siege_txt,
-				doctrine_of(d, state), plan_txt, mem_txt
+			"- %s (%s, %s, %s, kin=%s) [%s | %s]: %dp, %df (need %d), K%d%%, %d/%d fields, %s, %s, sal %d%%, rep %s%s. Doctrine: %s%s%s Memory: %s." % [
+				d.name, d.hex_id, c.biome.replace("_", " "), city_tag, d.lineage_id,
+				culture_name(d, state), ethos_summary(d), d.population, int(d.energy_reserves),
+				int(roundf(float(v["need"]))), int(v["land_pct"]), int(v["fields_owned"]), int(v["fields_quota"]),
+				EvoPayoffs.WALL_NAMES[d.defense_tier], str(EvoOutcomeForecast.POSTURE_NAMES[d.defense_posture]),
+				int(v["sal_pct"]), EvoRelations.reputation_word(d.reputation), status_txt,
+				doctrine_of(d, state), plan_txt, inbox_txt, mem_txt
 			]
 		)
 
-	var rel_lines: Array[String] = []
+	var scored_rels: Array[Dictionary] = []
 	for pk in state.relations.keys():
 		var rel: EvoTypes.Relation = state.relations[pk]
-		var ids := str(pk).split("__")
-		if ids.size() != 2 or not state.demes.has(ids[0]) or not state.demes.has(ids[1]):
+		var id_a := rel.id_a
+		var id_b := rel.id_b
+		if id_a == "" or id_b == "":
+			var ids := str(pk).split("__")
+			if ids.size() != 2:
+				continue
+			id_a = ids[0]
+			id_b = ids[1]
+		if not included_ids.has(id_a) and not included_ids.has(id_b):
 			continue
-		var da: EvoTypes.Deme = state.demes[ids[0]]
-		var db: EvoTypes.Deme = state.demes[ids[1]]
-		var tags: Array[String] = []
-		if rel.pact_turns > 0:
-			tags.append("ALLIED %dt" % rel.pact_turns)
-		if rel.feud_turns > 0:
-			tags.append("FEUD %dt" % rel.feud_turns)
-		if rel.vassal_turns > 0 and rel.vassal_of != "":
-			var ov_name := da.name if rel.vassal_of == da.id else db.name
-			tags.append("VASSAL of %s (%dt)" % [ov_name, rel.vassal_turns])
+		if not state.demes.has(id_a) or not state.demes.has(id_b):
+			continue
+		var da: EvoTypes.Deme = state.demes[id_a]
+		var db: EvoTypes.Deme = state.demes[id_b]
+		var tags: Array[String] = ["kin" if da.lineage_id == db.lineage_id else "foreign"]
+		var prio := 0.0
 		if rel.proposal_from != "":
 			var p_name := da.name if rel.proposal_from == da.id else db.name
 			tags.append("PENDING %s from %s" % [rel.proposal_kind, p_name])
-		if tags.is_empty() and absf(rel.trust) < 0.12 and rel.last_event == "":
+			prio += 1000.0
+		if rel.feud_turns > 0:
+			tags.append("FEUD %dt" % rel.feud_turns)
+			prio += 600.0
+		if da.casus_belli.has(db.id) and int(da.casus_belli[db.id]) > 0:
+			tags.append("CB %s->%s" % [da.name, db.name])
+			prio += 550.0
+		if db.casus_belli.has(da.id) and int(db.casus_belli[da.id]) > 0:
+			tags.append("CB %s->%s" % [db.name, da.name])
+			prio += 550.0
+		if rel.vassal_turns > 0 and rel.vassal_of != "":
+			var ov_name := da.name if rel.vassal_of == da.id else db.name
+			tags.append("VASSAL of %s (%dt)" % [ov_name, rel.vassal_turns])
+			prio += 500.0
+		if rel.pact_turns > 0:
+			tags.append("ALLIED %dt" % rel.pact_turns)
+			prio += 400.0
+		if rel.truce_turns > 0:
+			tags.append("truce %dt" % rel.truce_turns)
+			prio += 200.0
+		var max_griev := maxf(rel.grievance_a, rel.grievance_b)
+		var max_favor := maxf(rel.favor_a, rel.favor_b)
+		if max_griev >= 0.08:
+			tags.append("griev %.2f/%.2f" % [rel.grievance_a, rel.grievance_b])
+		if max_favor >= 0.08:
+			tags.append("favor %.2f/%.2f" % [rel.favor_a, rel.favor_b])
+		if prio == 0.0 and absf(rel.trust) < 0.12 and max_griev < 0.08 and max_favor < 0.08 and rel.last_event == "":
 			continue
-		rel_lines.append("- %s <-> %s: %s (op %+.2f/%+.2f%s)" % [
-			da.name, db.name, ", ".join(tags) if not tags.is_empty() else "no treaty",
+		prio += absf(rel.trust) * 100.0 + max_griev * 80.0 + max_favor * 60.0
+		var line := "- %s <-> %s: %s (op %+.2f/%+.2f%s)" % [
+			da.name, db.name, ", ".join(tags),
 			rel.opinion_a_to_b, rel.opinion_b_to_a,
 			"; " + rel.last_event if rel.last_event != "" else ""
-		])
-	if not rel_lines.is_empty():
+		]
+		scored_rels.append({"prio": prio, "key": str(pk), "line": line})
+
+	if not scored_rels.is_empty():
+		scored_rels.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var pa := float(a["prio"])
+			var pb := float(b["prio"])
+			if not is_equal_approx(pa, pb):
+				return pa > pb
+			return str(a["key"]) < str(b["key"])
+		)
 		lines.append("RELATIONS:")
-		lines.append_array(rel_lines.slice(0, 14))
+		for item in scored_rels.slice(0, 16):
+			lines.append(str(item["line"]))
 	return "\n".join(lines)
