@@ -126,12 +126,7 @@ func _is_text_input_or_modal_active() -> bool:
 		var focus_owner := get_viewport().gui_get_focus_owner()
 		if focus_owner is LineEdit or focus_owner is TextEdit:
 			return true
-	if is_input_blocked.is_valid():
-		return bool(is_input_blocked.call())
-	var p := get_parent()
-	if p != null and "hud" in p and p.hud != null:
-		return (p.hud as EvoMainHud).has_blocking_modal()
-	return false
+	return is_input_blocked.is_valid() and bool(is_input_blocked.call())
 
 
 func _process(delta: float) -> void:

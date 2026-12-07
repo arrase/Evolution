@@ -111,7 +111,7 @@ static func build_urban_hex_architecture(
 		plaza_xforms.append(Transform3D(Basis.from_scale(Vector3(plaza_scale, 1.0, plaza_scale)), center))
 		var stone_tint := Color.WHITE.lerp(faction_col, 0.22)
 		if is_merged:
-			stone_tint = stone_tint.lerp(EvoUiStyle.ACCENT_GOLD_BRIGHT, 0.14)
+			stone_tint = stone_tint.lerp(EvoVisualPalette.get_interaction_color("milestone"), 0.14)
 		plaza_colors.append(stone_tint)
 		plaza_y = center.y + PLAZA_TOP_Y
 

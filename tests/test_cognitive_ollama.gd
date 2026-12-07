@@ -952,8 +952,8 @@ static func _test_nonblocking_async_decision_and_smooth_panning(r) -> void:
 
 	main.camera.reset_camera(true)
 	r._assert(
-		is_equal_approx(main.camera.get_yaw(), EvoCameraRig3D.DEFAULT_YAW)
-		and is_equal_approx(main.camera.get_distance(), EvoCameraRig3D.DEFAULT_DISTANCE),
+		is_equal_approx(main.camera.get_yaw(), EvoCameraController.DEFAULT_YAW)
+		and is_equal_approx(main.camera.get_distance(), EvoCameraController.DEFAULT_DISTANCE),
 		"3D camera reset_camera(true) restores default yaw and distance"
 	)
 
@@ -962,7 +962,7 @@ static func _test_nonblocking_async_decision_and_smooth_panning(r) -> void:
 
 	main.camera.apply_preset("fit", true)
 	var fit_dist := main.camera.get_distance()
-	r._assert(fit_dist >= EvoCameraRig3D.MIN_DISTANCE and fit_dist <= EvoCameraRig3D.MAX_DISTANCE, "3D camera apply_preset('fit', true) sets bounded fit distance (%.2f)" % fit_dist)
+	r._assert(fit_dist >= EvoCameraController.MIN_DISTANCE and fit_dist <= EvoCameraController.MAX_DISTANCE, "3D camera apply_preset('fit', true) sets bounded fit distance (%.2f)" % fit_dist)
 
 	main.camera.apply_preset("high", true)
 	r._assert(is_equal_approx(main.camera.get_pitch_deg(), 72.0), "3D camera apply_preset('high', true) switches pitch to 72 degrees")

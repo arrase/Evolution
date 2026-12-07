@@ -207,7 +207,8 @@ func rebuild(
 		var style := EvoSettlementBuilder.resolve_cultural_style(deme)
 		var faction_col := EvoWorldCoords.resolve_deme_color(state, deme)
 		var is_merged := deme.merged_count > 0 or urban_hexes.size() > 1 or deme.secondary_color != ""
-		var secondary_col := Color.from_string(deme.secondary_color, EvoUiStyle.ACCENT_GOLD_BRIGHT) if deme.secondary_color != "" else EvoUiStyle.ACCENT_GOLD_BRIGHT
+		var gold_fallback := EvoVisualPalette.get_interaction_color("milestone")
+		var secondary_col := Color.from_string(deme.secondary_color, gold_fallback) if deme.secondary_color != "" else gold_fallback
 		var is_starving := deme.get_vital_status() == "starving"
 		var is_selected := deme.id == selected_deme_id
 		var is_lineage_hl := highlighted_lineage_id != "" and deme.lineage_id == highlighted_lineage_id

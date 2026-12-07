@@ -2,8 +2,12 @@ class_name EvoHudSettingsModals
 extends Control
 
 signal settings_popover_toggled(is_open: bool)
+signal cognitive_config_requested(patch: Dictionary)
 signal cognitive_settings_changed()
 signal decision_models_changed()
+signal ollama_refresh_requested()
+signal ollama_pull_requested(models: Array[String])
+signal ollama_pull_cancel_requested()
 signal settings_changed(auto_pause: bool, unlimited_pressure: bool, free_sandbox: bool)
 signal camera_preset_requested(action: String, value: float)
 signal language_changed(lang: String)
@@ -23,11 +27,14 @@ const CAMERA_PRESETS: Array[Dictionary] = [
 
 var _lang: String = "es"
 var _last_state: EvoTypes.WorldState = null
+var _last_status: Dictionary = {}
 var _suppress_cognitive_signal: bool = false
 var _startup_models_checked: bool = false
 var _ollama_startup_blocked: bool = false
 var _pull_in_progress: bool = false
 var _pending_missing_models: Array[String] = []
+var _awaiting_probe_revision: int = -1
+var _awaiting_models_refresh: bool = false
 
 # Settings Popover widgets
 var _settings_popup: PanelContainer
@@ -71,6 +78,11 @@ var _modal_download_btn: Button
 var _modal_skip_btn: Button
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and _settings_popup != null:
+		_fit_settings_popup()
+
+
 func setup(lang: String = "es") -> void:
 	_lang = lang
 	if _settings_popup != null:
@@ -91,8 +103,8 @@ func set_settings_open(open: bool) -> void:
 		return
 	_settings_popup.visible = open
 	if open:
-		EvoDecisionModel.check_ollama_status(true)
-		refresh_decision_model_selectors()
+		_fit_settings_popup()
+		_begin_models_refresh()
 		if _last_state != null:
 			refresh(_last_state, _lang)
 
@@ -121,31 +133,31 @@ func set_language(lang: String) -> void:
 	if _settings_popup == null:
 		return
 
-	_title_lbl.text = EvoUiStyle.tr_text(_lang, "Ajustes y Motor IA", "Settings & AI Engine")
+	_title_lbl.text = EvoUiDomainMeta.tr_text(_lang, "Ajustes y Motor IA", "Settings & AI Engine")
 	_cognitive_mode_lbl.text = EvoI18n.t(_lang, "ui.cognitive_engine")
 	_primary_model_lbl.text = (
-		EvoUiStyle.tr_text(_lang, "Modelo Estrategia A", "Strategy A Model")
+		EvoUiDomainMeta.tr_text(_lang, "Modelo Estrategia A", "Strategy A Model")
 		if EvoUserSettings.dual_model_duel
 		else EvoI18n.t(_lang, "ui.single_pinned_model")
 	)
-	_secondary_model_lbl.text = EvoUiStyle.tr_text(_lang, "Modelo Estrategia B", "Strategy B Model")
-	_kv_hint_lbl.text = EvoUiStyle.tr_text(
+	_secondary_model_lbl.text = EvoUiDomainMeta.tr_text(_lang, "Modelo Estrategia B", "Strategy B Model")
+	_kv_hint_lbl.text = EvoUiDomainMeta.tr_text(
 		_lang,
 		"1 modelo fijo comparte caché KV en Ollama y evita recargas de VRAM.",
 		"1 pinned model shares Ollama's KV cache and prevents VRAM swaps."
 	)
 	_dual_duel_check.text = EvoI18n.t(_lang, "ui.dual_model_duel")
-	_dual_duel_check.tooltip_text = EvoUiStyle.tr_text(
+	_dual_duel_check.tooltip_text = EvoUiDomainMeta.tr_text(
 		_lang,
 		"Asigna un segundo modelo a la Estrategia B (alternar dos modelos causa recargas de VRAM).",
 		"Assigns a second model to Strategy B (switching two models causes VRAM swaps)."
 	)
-	_refresh_models_btn.text = EvoUiStyle.tr_text(_lang, "Actualizar modelos Ollama", "Refresh Ollama models")
+	_refresh_models_btn.text = EvoUiDomainMeta.tr_text(_lang, "Actualizar modelos Ollama", "Refresh Ollama models")
 
-	_rules_hdr_lbl.text = EvoUiStyle.tr_text(_lang, "REGLAS DEL MUNDO", "WORLD RULES")
+	_rules_hdr_lbl.text = EvoUiDomainMeta.tr_text(_lang, "REGLAS DEL MUNDO", "WORLD RULES")
 	_auto_pause_check.text = EvoI18n.t(_lang, "top.auto_pause")
-	_unlimited_pressure_check.text = EvoUiStyle.tr_text(_lang, "Presión ambiental ilimitada", "Unlimited selective pressure")
-	_free_sandbox_check.text = EvoUiStyle.tr_text(_lang, "Sandbox libre (sin ley termodinámica)", "Free sandbox (no thermodynamic law)")
+	_unlimited_pressure_check.text = EvoUiDomainMeta.tr_text(_lang, "Presión ambiental ilimitada", "Unlimited selective pressure")
+	_free_sandbox_check.text = EvoUiDomainMeta.tr_text(_lang, "Sandbox libre (sin ley termodinámica)", "Free sandbox (no thermodynamic law)")
 
 	_cam_hdr_lbl.text = EvoI18n.t(_lang, "camera.title").to_upper()
 	for i in range(CAMERA_PRESETS.size()):
@@ -154,7 +166,7 @@ func set_language(lang: String) -> void:
 		_cam_buttons[i].text = lbl
 		_cam_buttons[i].tooltip_text = "%s (%d°)" % [lbl, int(preset["value"])] if str(preset["action"]) == "pitch" else lbl
 
-	_data_hdr_lbl.text = EvoUiStyle.tr_text(_lang, "IDIOMA Y GUARDADO", "LANGUAGE & DATA")
+	_data_hdr_lbl.text = EvoUiDomainMeta.tr_text(_lang, "IDIOMA Y GUARDADO", "LANGUAGE & DATA")
 	_lang_lbl.text = EvoI18n.t(_lang, "top.lang")
 	EvoUiStyle.style_button(_lang_es_btn, "active" if _lang == "es" else "secondary")
 	EvoUiStyle.style_button(_lang_en_btn, "active" if _lang == "en" else "secondary")
@@ -162,8 +174,6 @@ func set_language(lang: String) -> void:
 	_import_btn.text = EvoI18n.t(_lang, "top.import_json")
 
 	refresh_decision_model_selectors()
-	if _last_state != null:
-		refresh(_last_state, _lang)
 
 
 func refresh(state: EvoTypes.WorldState, lang: String) -> void:
@@ -172,7 +182,7 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 	if state == null or _settings_popup == null:
 		return
 
-	var status := EvoDecisionModel.check_ollama_status(false)
+	var status := _resolve_status()
 	_update_ollama_status_pill(status)
 
 	var is_chat := EvoUserSettings.is_chat_json_mode()
@@ -183,8 +193,7 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 	var primary_count := 0
 	var secondary_count := 0
 	var avg_conf := 0.0
-	for d_val in state.demes.values():
-		var d: EvoTypes.Deme = d_val
+	for d: EvoTypes.Deme in state.demes.values():
 		if d.faction_slot == "B":
 			secondary_count += 1
 		else:
@@ -195,20 +204,18 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 	var conf_pct := int(round(avg_conf * 100.0))
 
 	if EvoUserSettings.dual_model_duel:
-		_models_diag_lbl.text = EvoUiStyle.tr_text(
-			_lang,
-			"%s · A: %s (%d) · B: %s (%d) · Conf. %d%%" % [mode_short, p_model, primary_count, s_model, secondary_count, conf_pct],
-			"%s · A: %s (%d) · B: %s (%d) · Conf. %d%%" % [mode_short, p_model, primary_count, s_model, secondary_count, conf_pct]
-		)
+		_models_diag_lbl.text = "%s · A: %s (%d) · B: %s (%d) · Conf. %d%%" % [
+			mode_short, p_model, primary_count, s_model, secondary_count, conf_pct
+		]
 	else:
-		_models_diag_lbl.text = EvoUiStyle.tr_text(
+		_models_diag_lbl.text = EvoUiDomainMeta.tr_text(
 			_lang,
 			"%s · %s (%d aldeas) · Conf. %d%%" % [mode_short, p_model, total_villages, conf_pct],
 			"%s · %s (%d villages) · Conf. %d%%" % [mode_short, p_model, total_villages, conf_pct]
 		)
 
 	_primary_model_lbl.text = (
-		EvoUiStyle.tr_text(_lang, "Modelo Estrategia A", "Strategy A Model")
+		EvoUiDomainMeta.tr_text(_lang, "Modelo Estrategia A", "Strategy A Model")
 		if EvoUserSettings.dual_model_duel
 		else EvoI18n.t(_lang, "ui.single_pinned_model")
 	)
@@ -218,7 +225,7 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 	_suppress_cognitive_signal = false
 
 	if _settings_popup.visible or _primary_model_opt.item_count == 0:
-		refresh_decision_model_selectors()
+		refresh_decision_model_selectors(status)
 
 	_auto_pause_check.set_pressed_no_signal(state.auto_pause_on_milestone)
 	_unlimited_pressure_check.set_pressed_no_signal(state.unlimited_pressure_mode)
@@ -235,7 +242,7 @@ func get_settings_summary_tooltip(state: EvoTypes.WorldState) -> String:
 	return "%s · %s (%d)" % [mode_short, p_model, total]
 
 
-func refresh_decision_model_selectors() -> void:
+func refresh_decision_model_selectors(status_override: Dictionary = {}) -> void:
 	if _primary_model_opt == null or _secondary_model_opt == null:
 		return
 	_suppress_cognitive_signal = true
@@ -250,22 +257,18 @@ func refresh_decision_model_selectors() -> void:
 	_dual_duel_check.set_pressed_no_signal(EvoUserSettings.dual_model_duel)
 	_secondary_row.visible = EvoUserSettings.dual_model_duel
 
-	var status := EvoDecisionModel.check_ollama_status(false)
+	var status := status_override if not status_override.is_empty() else _resolve_status()
 	_update_ollama_status_pill(status)
 	var is_chat := EvoUserSettings.is_chat_json_mode()
-	var models: Array[String] = (
-		EvoOllamaClient.get_available_chat_models()
-		if is_chat
-		else EvoOllamaClient.get_available_decision_models()
-	)
+	var raw_models: Array = status["chat_models"] if is_chat else status["decision_models"]
 	var p_model := EvoUserSettings.primary_model if is_chat else EvoUserSettings.systemone_model
 	var s_model := EvoUserSettings.secondary_model
 
 	_primary_model_opt.clear()
 	_secondary_model_opt.clear()
 
-	if models.is_empty():
-		var empty_lbl := EvoUiStyle.tr_text(_lang, "Sin modelos descargados", "No models downloaded")
+	if raw_models.is_empty():
+		var empty_lbl := EvoUiDomainMeta.tr_text(_lang, "Sin modelos descargados", "No models downloaded")
 		_primary_model_opt.add_item("%s (%s)" % [p_model, empty_lbl], 0)
 		_primary_model_opt.set_item_metadata(0, p_model)
 		_primary_model_opt.disabled = true
@@ -280,8 +283,8 @@ func refresh_decision_model_selectors() -> void:
 
 	var p_idx := 0
 	var s_idx := 0
-	for i in range(models.size()):
-		var m_tag := models[i]
+	for i in range(raw_models.size()):
+		var m_tag := str(raw_models[i])
 		_primary_model_opt.add_item(m_tag, i)
 		_primary_model_opt.set_item_metadata(i, m_tag)
 		if m_tag == p_model:
@@ -296,28 +299,47 @@ func refresh_decision_model_selectors() -> void:
 	_suppress_cognitive_signal = false
 
 
-func poll_ollama(state: EvoTypes.WorldState) -> void:
+func apply_ollama_snapshot(
+	state: EvoTypes.WorldState,
+	status: Dictionary,
+	pull_st: Dictionary = {}
+) -> void:
 	_last_state = state
-	if not _startup_models_checked:
-		var status := EvoDecisionModel.check_ollama_status(false)
-		if bool(status["probed"]):
-			_startup_models_checked = true
-			refresh_decision_model_selectors()
-			if not bool(status["connected"]):
-				show_ollama_offline_popup()
-			else:
-				var missing: Array = status["missing_models"]
-				if not missing.is_empty():
-					_pending_missing_models.clear()
-					for m in missing:
-						_pending_missing_models.append(str(m))
-					show_missing_models_popup(_pending_missing_models)
-				else:
-					_ollama_modal.visible = false
-					set_startup_blocked(false)
+	_last_status = status
 
-	if _pull_in_progress and _ollama_modal != null and _ollama_modal.visible:
-		var pull_st := EvoOllamaClient.get_pull_state()
+	var status_rev := int(status["status_revision"]) if status.has("status_revision") else 0
+	var probe_running := bool(status["probe_running"]) if status.has("probe_running") else false
+	var probe_settled := bool(status["probed"]) and not probe_running and status_rev > _awaiting_probe_revision
+
+	if _awaiting_models_refresh and probe_settled:
+		_awaiting_models_refresh = false
+		_awaiting_probe_revision = -1
+		if _refresh_models_btn != null:
+			_refresh_models_btn.disabled = false
+		refresh_decision_model_selectors(status)
+		if state != null:
+			refresh(state, _lang)
+
+	if not _startup_models_checked and probe_settled:
+		_startup_models_checked = true
+		_awaiting_probe_revision = -1
+		if _modal_retry_btn != null:
+			_modal_retry_btn.disabled = false
+		refresh_decision_model_selectors(status)
+		if not bool(status["connected"]):
+			show_ollama_offline_popup()
+		else:
+			var missing: Array = status["missing_models"]
+			if not missing.is_empty():
+				_pending_missing_models.clear()
+				for m in missing:
+					_pending_missing_models.append(str(m))
+				show_missing_models_popup(_pending_missing_models)
+			else:
+				_ollama_modal.visible = false
+				set_startup_blocked(false)
+
+	if _pull_in_progress and _ollama_modal != null and _ollama_modal.visible and not pull_st.is_empty():
 		if bool(pull_st["running"]):
 			_modal_progress_bar.value = float(pull_st["percent"])
 			_modal_status_lbl.text = str(pull_st["status_text"])
@@ -329,19 +351,25 @@ func poll_ollama(state: EvoTypes.WorldState) -> void:
 		elif bool(pull_st["failed"]):
 			_pull_in_progress = false
 			_modal_download_btn.disabled = false
-			_modal_status_lbl.text = EvoUiStyle.tr_text(
+			_modal_status_lbl.text = EvoUiDomainMeta.tr_text(
 				_lang,
 				"Error al descargar los modelos desde Ollama.",
 				"Failed to download models from Ollama."
 			)
 
 
+func poll_ollama(state: EvoTypes.WorldState) -> void:
+	var status := EvoDecisionModel.check_ollama_status(false)
+	var pull_st := EvoOllamaClient.get_pull_state() if _pull_in_progress else {}
+	apply_ollama_snapshot(state, status, pull_st)
+
+
 func show_ollama_offline_popup() -> void:
 	if _ollama_modal == null:
 		return
 	set_startup_blocked(true)
-	_modal_title_lbl.text = EvoUiStyle.tr_text(_lang, "Ollama está desconectado", "Ollama Is Offline")
-	_modal_desc_lbl.text = EvoUiStyle.tr_text(
+	_modal_title_lbl.text = EvoUiDomainMeta.tr_text(_lang, "Ollama está desconectado", "Ollama Is Offline")
+	_modal_desc_lbl.text = EvoUiDomainMeta.tr_text(
 		_lang,
 		"No se ha podido conectar con el servidor local de Ollama (http://127.0.0.1:11434).\n\nEvolution requiere que Ollama esté activo para que los modelos cognitivos gobiernen las poblaciones.",
 		"Could not connect to the local Ollama server (http://127.0.0.1:11434).\n\nEvolution requires Ollama to be running so cognitive models can govern populations."
@@ -352,8 +380,8 @@ func show_ollama_offline_popup() -> void:
 	_modal_download_btn.visible = false
 	_modal_retry_btn.visible = true
 	_modal_retry_btn.disabled = false
-	_modal_retry_btn.text = EvoUiStyle.tr_text(_lang, "Reintentar conexión", "Retry connection")
-	_modal_skip_btn.text = EvoUiStyle.tr_text(_lang, "Cerrar aplicación", "Close application")
+	_modal_retry_btn.text = EvoUiDomainMeta.tr_text(_lang, "Reintentar conexión", "Retry connection")
+	_modal_skip_btn.text = EvoUiDomainMeta.tr_text(_lang, "Cerrar aplicación", "Close application")
 	_ollama_modal.visible = true
 
 
@@ -362,8 +390,8 @@ func show_missing_models_popup(missing_models: Array) -> void:
 		return
 	set_startup_blocked(true)
 	var models_str := ", ".join(PackedStringArray(missing_models))
-	_modal_title_lbl.text = EvoUiStyle.tr_text(_lang, "Modelo de Ollama no descargado", "Missing Ollama Model")
-	_modal_desc_lbl.text = EvoUiStyle.tr_text(
+	_modal_title_lbl.text = EvoUiDomainMeta.tr_text(_lang, "Modelo de Ollama no descargado", "Missing Ollama Model")
+	_modal_desc_lbl.text = EvoUiDomainMeta.tr_text(
 		_lang,
 		"El modelo configurado para el motor cognitivo activo no está disponible en Ollama:\n• %s\n\nDescárgalo automáticamente para iniciar la simulación." % models_str,
 		"The model configured for the active cognitive engine is not downloaded in Ollama:\n• %s\n\nDownload it automatically to start the simulation." % models_str
@@ -374,28 +402,52 @@ func show_missing_models_popup(missing_models: Array) -> void:
 	_modal_retry_btn.visible = false
 	_modal_download_btn.visible = true
 	_modal_download_btn.disabled = false
-	_modal_download_btn.text = EvoUiStyle.tr_text(_lang, "Descargar automáticamente", "Download automatically")
-	_modal_skip_btn.text = EvoUiStyle.tr_text(_lang, "Cerrar aplicación", "Close application")
+	_modal_download_btn.text = EvoUiDomainMeta.tr_text(_lang, "Descargar automáticamente", "Download automatically")
+	_modal_skip_btn.text = EvoUiDomainMeta.tr_text(_lang, "Cerrar aplicación", "Close application")
 	_ollama_modal.visible = true
 
 
 func dismiss_ollama_modal() -> void:
 	if _pull_in_progress:
-		EvoOllamaClient.cancel_pull()
 		_pull_in_progress = false
+		ollama_pull_cancel_requested.emit()
 	if _ollama_modal != null:
 		_ollama_modal.visible = false
 	quit_requested.emit()
 
 
 func apply_decision_models_update(state: EvoTypes.WorldState) -> void:
-	EvoOllamaClient.clear_cache()
-	EvoDecisionModel.check_ollama_status(true)
-	if state != null:
-		EvoDecisionModel.reassign_world_models(state)
-		EvoDecisionModel.evaluate_all_demes(state, _lang)
-		refresh(state, _lang)
+	_last_state = state
+	cognitive_settings_changed.emit()
 	decision_models_changed.emit()
+
+
+func _resolve_status() -> Dictionary:
+	if not _last_status.is_empty():
+		return _last_status
+	_last_status = EvoDecisionModel.check_ollama_status(false)
+	return _last_status
+
+
+func _fit_settings_popup() -> void:
+	if _settings_popup == null:
+		return
+	var vp_h := get_viewport_rect().size.y if is_inside_tree() else 960.0
+	if vp_h <= 0.0:
+		vp_h = 960.0
+	_settings_popup.offset_top = 64.0
+	_settings_popup.offset_bottom = minf(616.0, maxf(240.0, vp_h - 76.0))
+
+
+func _begin_models_refresh() -> void:
+	var st := _resolve_status()
+	_awaiting_probe_revision = int(st["status_revision"]) if st.has("status_revision") else 0
+	_awaiting_models_refresh = true
+	if _refresh_models_btn != null:
+		_refresh_models_btn.disabled = true
+	if _ollama_status_pill != null:
+		_ollama_status_pill.set_status(EvoUiDomainMeta.tr_text(_lang, "Comprobando", "Checking"), EvoUiStyle.STATUS_WARN)
+	ollama_refresh_requested.emit()
 
 
 func _build_settings_popover() -> void:
@@ -407,8 +459,7 @@ func _build_settings_popover() -> void:
 	_settings_popup.anchor_bottom = 0.0
 	_settings_popup.offset_left = -392
 	_settings_popup.offset_right = -12
-	_settings_popup.offset_top = 64
-	_settings_popup.offset_bottom = 616
+	_fit_settings_popup()
 	_settings_popup.add_theme_stylebox_override("panel", EvoUiStyle.make_glass_panel(14, 12, EvoUiStyle.RADIUS_LG))
 	add_child(_settings_popup)
 
@@ -416,7 +467,6 @@ func _build_settings_popover() -> void:
 	outer_vb.add_theme_constant_override("separation", 10)
 	_settings_popup.add_child(outer_vb)
 
-	# Popover Header
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 8)
 	outer_vb.add_child(hdr)
@@ -563,9 +613,7 @@ func _build_settings_popover() -> void:
 		btn.clip_text = true
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		EvoUiStyle.style_button(btn, "secondary")
-		var act := str(preset["action"])
-		var val := float(preset["value"])
-		btn.pressed.connect(func() -> void: camera_preset_requested.emit(act, val))
+		btn.pressed.connect(camera_preset_requested.emit.bind(str(preset["action"]), float(preset["value"])))
 		cam_grid.add_child(btn)
 		_cam_buttons.append(btn)
 
@@ -586,13 +634,13 @@ func _build_settings_popover() -> void:
 	_lang_es_btn = Button.new()
 	_lang_es_btn.text = "ES"
 	_lang_es_btn.custom_minimum_size = Vector2(48, 28)
-	_lang_es_btn.pressed.connect(func() -> void: language_changed.emit("es"))
+	_lang_es_btn.pressed.connect(language_changed.emit.bind("es"))
 	lang_row.add_child(_lang_es_btn)
 
 	_lang_en_btn = Button.new()
 	_lang_en_btn.text = "EN"
 	_lang_en_btn.custom_minimum_size = Vector2(48, 28)
-	_lang_en_btn.pressed.connect(func() -> void: language_changed.emit("en"))
+	_lang_en_btn.pressed.connect(language_changed.emit.bind("en"))
 	lang_row.add_child(_lang_en_btn)
 
 	var io_row := HBoxContainer.new()
@@ -603,14 +651,14 @@ func _build_settings_popover() -> void:
 	_export_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_export_btn.custom_minimum_size = Vector2(0, 30)
 	EvoUiStyle.style_button(_export_btn, "secondary")
-	_export_btn.pressed.connect(func() -> void: export_requested.emit())
+	_export_btn.pressed.connect(export_requested.emit)
 	io_row.add_child(_export_btn)
 
 	_import_btn = Button.new()
 	_import_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_import_btn.custom_minimum_size = Vector2(0, 30)
 	EvoUiStyle.style_button(_import_btn, "secondary")
-	_import_btn.pressed.connect(func() -> void: import_requested.emit())
+	_import_btn.pressed.connect(import_requested.emit)
 	io_row.add_child(_import_btn)
 
 
@@ -703,8 +751,9 @@ func _make_section_row() -> Dictionary:
 func _update_ollama_status_pill(status: Dictionary) -> void:
 	if _ollama_status_pill == null:
 		return
-	if not bool(status["probed"]):
-		_ollama_status_pill.set_status(EvoUiStyle.tr_text(_lang, "Comprobando", "Checking"), EvoUiStyle.STATUS_WARN)
+	var probing := not bool(status["probed"]) or bool(status.get("probe_running", false)) or _awaiting_models_refresh
+	if probing:
+		_ollama_status_pill.set_status(EvoUiDomainMeta.tr_text(_lang, "Comprobando", "Checking"), EvoUiStyle.STATUS_WARN)
 	elif bool(status["connected"]):
 		_ollama_status_pill.set_status("Ollama Online", EvoUiStyle.STATUS_OK)
 	else:
@@ -717,19 +766,14 @@ func _on_cognitive_mode_selected(index: int) -> void:
 	var mode_id := str(_cognitive_mode_opt.get_item_metadata(index))
 	if mode_id == "" or mode_id == EvoUserSettings.cognitive_mode:
 		return
-	EvoUserSettings.cognitive_mode = mode_id
-	EvoUserSettings.save_settings()
-	refresh_decision_model_selectors()
-	cognitive_settings_changed.emit()
+	cognitive_config_requested.emit({"cognitive_mode": mode_id})
 
 
 func _on_dual_duel_toggled(toggled_on: bool) -> void:
 	if _suppress_cognitive_signal:
 		return
-	EvoUserSettings.dual_model_duel = toggled_on
-	EvoUserSettings.save_settings()
 	_secondary_row.visible = toggled_on
-	cognitive_settings_changed.emit()
+	cognitive_config_requested.emit({"dual_model_duel": toggled_on})
 
 
 func _on_primary_model_selected(index: int) -> void:
@@ -741,13 +785,11 @@ func _on_primary_model_selected(index: int) -> void:
 	if EvoUserSettings.is_chat_json_mode():
 		if selected_tag == EvoUserSettings.primary_model:
 			return
-		EvoUserSettings.primary_model = selected_tag
+		cognitive_config_requested.emit({"primary_model": selected_tag})
 	else:
 		if selected_tag == EvoUserSettings.systemone_model:
 			return
-		EvoUserSettings.systemone_model = selected_tag
-	EvoUserSettings.save_settings()
-	cognitive_settings_changed.emit()
+		cognitive_config_requested.emit({"systemone_model": selected_tag})
 
 
 func _on_secondary_model_selected(index: int) -> void:
@@ -756,49 +798,44 @@ func _on_secondary_model_selected(index: int) -> void:
 	var selected_tag := str(_secondary_model_opt.get_item_metadata(index))
 	if selected_tag == "" or selected_tag == EvoUserSettings.secondary_model:
 		return
-	EvoUserSettings.secondary_model = selected_tag
-	EvoUserSettings.save_settings()
-	cognitive_settings_changed.emit()
+	cognitive_config_requested.emit({"secondary_model": selected_tag})
 
 
 func _on_refresh_models_pressed() -> void:
-	EvoOllamaClient.refresh_ollama_status_async()
-	refresh_decision_model_selectors()
-	if _last_state != null:
-		refresh(_last_state, _lang)
+	_begin_models_refresh()
 
 
 func _on_world_rule_toggled(_pressed: bool) -> void:
-	var ap := _auto_pause_check.button_pressed
-	var up := _unlimited_pressure_check.button_pressed
-	var fs := _free_sandbox_check.button_pressed
-	if _last_state != null:
-		_last_state.auto_pause_on_milestone = ap
-		_last_state.unlimited_pressure_mode = up
-		_last_state.free_sandbox_mode = fs
-	settings_changed.emit(ap, up, fs)
+	settings_changed.emit(
+		_auto_pause_check.button_pressed,
+		_unlimited_pressure_check.button_pressed,
+		_free_sandbox_check.button_pressed
+	)
 
 
 func _on_retry_ollama_pressed() -> void:
+	var st := _resolve_status()
+	_awaiting_probe_revision = int(st["status_revision"]) if st.has("status_revision") else 0
+	_startup_models_checked = false
 	_modal_retry_btn.disabled = true
 	_modal_status_lbl.visible = true
-	_modal_status_lbl.text = EvoUiStyle.tr_text(_lang, "Reconectando con Ollama...", "Reconnecting to Ollama...")
-	_startup_models_checked = false
-	EvoOllamaClient.refresh_ollama_status_async()
+	_modal_status_lbl.text = EvoUiDomainMeta.tr_text(_lang, "Reconectando con Ollama...", "Reconnecting to Ollama...")
+	ollama_refresh_requested.emit()
 
 
 func _on_download_models_pressed() -> void:
 	if _pending_missing_models.is_empty():
 		_ollama_modal.visible = false
+		set_startup_blocked(false)
 		return
 	_pull_in_progress = true
 	_modal_download_btn.disabled = true
 	_modal_progress_bar.visible = true
 	_modal_progress_bar.value = 0.0
 	_modal_status_lbl.visible = true
-	_modal_status_lbl.text = EvoUiStyle.tr_text(
+	_modal_status_lbl.text = EvoUiDomainMeta.tr_text(
 		_lang,
 		"Iniciando descarga desde Ollama...",
 		"Starting download from Ollama..."
 	)
-	EvoOllamaClient.start_pull_models(_pending_missing_models)
+	ollama_pull_requested.emit(_pending_missing_models.duplicate())

@@ -3,7 +3,6 @@ extends Control
 
 signal catalog_item_saved(item_type: String, item_data: Dictionary)
 signal inject_trait_requested(deme_id: String, trait_id: String)
-signal strategy_saved(strategy_id: String) # Retained for Wave 1 main.gd connection; save routes via catalog_item_saved
 signal strategy_assigned(slot: String, strategy_id: String)
 
 const SHELL_MIN_SIZE: Vector2 = Vector2(680.0, 460.0)

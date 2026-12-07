@@ -167,7 +167,7 @@ static func kinetics_kind(ev_type: String) -> String:
 
 
 static func format_badge_label(ev_type: String, ev: Dictionary, is_intention: bool, lang: String) -> String:
-	var pill := EvoUiStyle.format_interaction_pill(ev_type, lang)
+	var pill := EvoVisualPalette.format_interaction_pill(ev_type, lang)
 	if is_intention:
 		return "→ %s" % pill
 	var mag := int(round(float(ev.get("magnitude", 0.0))))

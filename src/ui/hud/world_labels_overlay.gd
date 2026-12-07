@@ -45,9 +45,14 @@ const DEOVERLAP_OFFSETS: Array[Vector2] = [
 	Vector2(-118.0, 34.0)
 ]
 
-var world_renderer: EvoWorldRenderer = null
-var camera_controller: EvoCameraController = null
+var camera_3d: Camera3D = null
 var hud: EvoMainHud = null
+
+var _lang: String = "es"
+var _settlement_provider: Callable = Callable()
+var _badges_provider: Callable = Callable()
+var _revision_provider: Callable = Callable()
+var _replay_active_provider: Callable = Callable()
 
 var _font_ui: Font
 var _font_bold: Font
@@ -58,10 +63,15 @@ var _box_hovered: StyleBoxFlat
 var _box_lineage: StyleBoxFlat
 var _box_glow: StyleBoxFlat
 var _badge_box_cache: Dictionary = {}
+var _badge_width_cache: Dictionary = {}
 
-var _drawn_settlements: int = 0
-var _drawn_badges: int = 0
-var _drawn_pings: int = 0
+var _cached_settlement_entries: Array[Dictionary] = []
+var _payload_dirty: bool = true
+var _redraw_dirty: bool = true
+var _last_data_rev: int = -1
+var _last_cam_xform: Transform3D = Transform3D()
+var _last_vp_size: Vector2 = Vector2.ZERO
+var _last_hud_sig: int = -1
 
 
 func _init() -> void:
@@ -77,41 +87,75 @@ func _ready() -> void:
 
 
 func setup(
-	p_renderer: EvoWorldRenderer,
-	p_camera: EvoCameraController,
-	p_hud: EvoMainHud = null
+	p_camera_3d: Camera3D,
+	p_hud: EvoMainHud,
+	p_settlement_provider: Callable,
+	p_badges_provider: Callable,
+	p_revision_provider: Callable,
+	p_replay_active_provider: Callable = Callable()
 ) -> void:
-	world_renderer = p_renderer
-	camera_controller = p_camera
+	camera_3d = p_camera_3d
 	hud = p_hud
+	_settlement_provider = p_settlement_provider
+	_badges_provider = p_badges_provider
+	_revision_provider = p_revision_provider
+	_replay_active_provider = p_replay_active_provider
+	invalidate()
 
 
-func get_drawn_settlement_count() -> int:
-	return _drawn_settlements
+func set_language(lang: String) -> void:
+	if _lang == lang:
+		return
+	_lang = lang
+	_badge_width_cache.clear()
+	invalidate()
 
 
-func get_drawn_badge_count() -> int:
-	return _drawn_badges
+func invalidate() -> void:
+	_payload_dirty = true
+	_redraw_dirty = true
 
 
-func get_drawn_ping_count() -> int:
-	return _drawn_pings
+func sync_dirty_state() -> bool:
+	if not visible or camera_3d == null or not camera_3d.is_inside_tree():
+		return false
+
+	var data_rev := int(_revision_provider.call()) if _revision_provider.is_valid() else 0
+	if _payload_dirty or data_rev != _last_data_rev:
+		_last_data_rev = data_rev
+		_payload_dirty = false
+		_refresh_cached_settlement_payload()
+		_redraw_dirty = true
+
+	var cam_xform := camera_3d.global_transform
+	var vp_size := get_viewport_rect().size
+	var hud_sig := _compute_hud_layout_sig()
+	var anim_active := _replay_active_provider.is_valid() and bool(_replay_active_provider.call())
+
+	var needs_redraw := (
+		_redraw_dirty
+		or anim_active
+		or cam_xform != _last_cam_xform
+		or vp_size != _last_vp_size
+		or hud_sig != _last_hud_sig
+	)
+	if not needs_redraw:
+		return false
+
+	_last_cam_xform = cam_xform
+	_last_vp_size = vp_size
+	_last_hud_sig = hud_sig
+	_redraw_dirty = false
+	return true
 
 
 func _process(_delta: float) -> void:
-	if visible and DisplayServer.get_name() != "headless":
+	if sync_dirty_state() and DisplayServer.get_name() != "headless":
 		queue_redraw()
 
 
 func _draw() -> void:
-	_drawn_settlements = 0
-	_drawn_badges = 0
-	_drawn_pings = 0
-
-	if world_renderer == null or camera_controller == null or world_renderer.world_state == null:
-		return
-	var cam := camera_controller.get_camera()
-	if cam == null or not cam.is_inside_tree():
+	if camera_3d == null or not camera_3d.is_inside_tree():
 		return
 	if hud != null and hud.has_blocking_modal():
 		return
@@ -120,26 +164,60 @@ func _draw() -> void:
 	if vp_size.x <= 1.0 or vp_size.y <= 1.0:
 		return
 
+	if _payload_dirty:
+		_payload_dirty = false
+		_refresh_cached_settlement_payload()
+
 	var safe_rect := _compute_safe_rect(vp_size)
 	var occupied: Array[Rect2] = []
 
-	# Reserve bottom-left chronicle feed footprint
 	if hud != null and hud.banners_toasts != null:
-		if bool(hud.banners_toasts.is_collapsed()):
+		if hud.banners_toasts.is_collapsed():
 			occupied.append(Rect2(0.0, vp_size.y - 110.0, 340.0, 110.0))
 		else:
 			occupied.append(Rect2(0.0, vp_size.y - 302.0, 340.0, 302.0))
 
 	var building_rects: Array[Rect2] = []
-	_draw_settlement_nameplates(cam, safe_rect, occupied, building_rects)
+	_draw_settlement_nameplates(camera_3d, safe_rect, occupied, building_rects)
 	for br in building_rects:
 		occupied.append(br)
-	var offscreen_candidates := _draw_interaction_badges(cam, safe_rect, occupied)
-	_draw_offscreen_pings(cam, safe_rect, offscreen_candidates)
+	var offscreen_candidates := _draw_interaction_badges(camera_3d, safe_rect, occupied)
+	_draw_offscreen_pings(camera_3d, safe_rect, offscreen_candidates)
+
+
+func _compute_hud_layout_sig() -> int:
+	if hud == null:
+		return 0
+	var sig := 0
+	if hud.has_blocking_modal():
+		sig |= 1
+	if hud.inspector_panel != null and hud.inspector_panel.is_collapsed():
+		sig |= 2
+	if hud.banners_toasts != null and hud.banners_toasts.is_collapsed():
+		sig |= 4
+	if hud.hotbar_dock != null:
+		if hud.hotbar_dock.is_tray_open():
+			sig |= 8
+		if hud.hotbar_dock.is_status_banner_visible():
+			sig |= 16
+	return sig
+
+
+func _refresh_cached_settlement_payload() -> void:
+	_cached_settlement_entries.clear()
+	if not _settlement_provider.is_valid():
+		return
+	var items: Array = _settlement_provider.call()
+	for item_v in items:
+		var item: Dictionary = item_v
+		_cached_settlement_entries.append({
+			"item": item,
+			"layout": _measure_settlement_pill(item)
+		})
 
 
 func _compute_safe_rect(vp_size: Vector2) -> Rect2:
-	var inspector_open: bool = hud != null and hud.inspector_panel != null and not bool(hud.inspector_panel.is_collapsed())
+	var inspector_open := hud != null and hud.inspector_panel != null and not hud.inspector_panel.is_collapsed()
 	var right_margin := SAFE_RIGHT_EXPANDED if inspector_open else SAFE_RIGHT_COLLAPSED
 	var bottom_pad := SAFE_BOTTOM_PAD
 	if hud != null and hud.hotbar_dock != null:
@@ -158,12 +236,14 @@ func _draw_settlement_nameplates(
 	occupied: Array[Rect2],
 	building_rects: Array[Rect2]
 ) -> void:
-	var yaw := camera_controller.get_yaw()
-	var south_xz := Vector3(sin(yaw), 0.0, cos(yaw))
+	var cam_back := cam.global_basis.z
+	var south_xz := Vector3(cam_back.x, 0.0, cam_back.z)
+	south_xz = south_xz.normalized() if south_xz.length_squared() > 1e-6 else Vector3.BACK
 	var cam_right := cam.global_basis.x
-	var items := world_renderer.get_settlement_label_data()
 
-	for item in items:
+	for entry in _cached_settlement_entries:
+		var item: Dictionary = entry["item"]
+		var layout: Dictionary = entry["layout"]
 		var base_pos: Vector3 = item["base_world_pos"]
 		var top_pos: Vector3 = item["top_world_pos"]
 		if not cam.is_position_behind(base_pos) and not cam.is_position_behind(top_pos):
@@ -181,11 +261,9 @@ func _draw_settlement_nameplates(
 			continue
 
 		var anchor_2d := cam.unproject_position(anchor_3d)
-		# Skip settlements whose projected anchor is well outside the open safe viewport
 		if not safe_rect.grow(16.0).has_point(anchor_2d):
 			continue
 
-		var layout := _measure_settlement_pill(item)
 		var pill_size: Vector2 = layout["size"]
 		var ideal_pos := Vector2(anchor_2d.x - pill_size.x * 0.5, anchor_2d.y + 4.0)
 		var placed := _place_non_overlapping(ideal_pos, pill_size, safe_rect, occupied)
@@ -193,7 +271,6 @@ func _draw_settlement_nameplates(
 			continue
 
 		occupied.append(placed.grow(6.0))
-		_drawn_settlements += 1
 
 		var center_top := Vector2(placed.position.x + placed.size.x * 0.5, placed.position.y)
 		if center_top.distance_to(anchor_2d) > 16.0:
@@ -205,19 +282,17 @@ func _draw_settlement_nameplates(
 
 
 func _measure_settlement_pill(item: Dictionary) -> Dictionary:
-	var roman: String = str(item["roman"])
-	var raw_name: String = str(item["name"])
-	var short_name := _truncate(raw_name, 18)
+	var roman := str(item["roman"])
+	var short_name := _truncate(str(item["name"]), 18)
 	var pop_str := str(int(item["population"]))
 
 	var roman_w := _font_mono.get_string_size(roman, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 8.0
 	var name_w := _font_bold.get_string_size(short_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 	var pop_w := _font_mono.get_string_size(pop_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 
-	var lang := world_renderer.lang
-	var pips := _build_status_pips(item, lang)
+	var pips := _build_status_pips(item, _lang)
 	var show_action := bool(item["is_selected"]) or bool(item["is_hovered"])
-	var raw_act := str(item["action_label"]) if item.has("action_label") else str(EvoUiStyle.get_interaction_callout(str(item["action_type"]), lang)["label"])
+	var raw_act := str(item["action_label"]) if item.has("action_label") else str(EvoVisualPalette.get_interaction_callout(str(item["action_type"]), _lang)["label"])
 	var action_label := _truncate(raw_act, 16)
 	var action_w := (_font_bold.get_string_size(action_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0) if show_action else 0.0
 	var has_footer := not pips.is_empty() or show_action
@@ -252,14 +327,14 @@ func _measure_settlement_pill(item: Dictionary) -> Dictionary:
 func _build_status_pips(item: Dictionary, lang: String) -> Array[Dictionary]:
 	var pips: Array[Dictionary] = []
 	if bool(item["is_besieged"]):
-		pips.append({"text": EvoUiStyle.format_interaction_pill("siege", lang), "color": EvoUiStyle.STATUS_DANGER})
+		pips.append({"text": EvoVisualPalette.format_interaction_pill("siege", lang), "color": EvoUiStyle.STATUS_DANGER})
 	if bool(item["is_infected"]):
-		pips.append({"text": EvoUiStyle.format_interaction_pill("epidemic", lang), "color": EvoUiStyle.get_interaction_color("epidemic")})
+		pips.append({"text": EvoVisualPalette.format_interaction_pill("epidemic", lang), "color": EvoVisualPalette.get_interaction_color("epidemic")})
 	if bool(item["is_starving"]) and pips.size() < 2:
-		pips.append({"text": EvoUiStyle.format_interaction_pill("famine", lang), "color": EvoUiStyle.get_interaction_color("famine")})
+		pips.append({"text": EvoVisualPalette.format_interaction_pill("famine", lang), "color": EvoVisualPalette.get_interaction_color("famine")})
 	var pacts := int(item["pact_count"])
 	if pacts > 0 and pips.size() < 2:
-		pips.append({"text": "🤝 ×%d" % pacts, "color": EvoUiStyle.get_interaction_color("pact")})
+		pips.append({"text": "🤝 ×%d" % pacts, "color": EvoVisualPalette.get_interaction_color("pact")})
 	return pips
 
 
@@ -279,14 +354,11 @@ func _render_settlement_pill(rect: Rect2, item: Dictionary, layout: Dictionary) 
 	else:
 		draw_style_box(_box_normal, rect)
 
-	# Left faction color strip
-	var strip := Rect2(rect.position.x + 2.0, rect.position.y + 3.0, 4.0, rect.size.y - 6.0)
-	draw_rect(strip, fcol, true)
+	draw_rect(Rect2(rect.position.x + 2.0, rect.position.y + 3.0, 4.0, rect.size.y - 6.0), fcol, true)
 
-	# Row 1: Roman tier chip + Settlement name + Mono population
 	var x := rect.position.x + 9.0
 	var top_y := rect.position.y + 4.0
-	var roman_w: float = float(layout["roman_w"])
+	var roman_w := float(layout["roman_w"])
 	var chip_rect := Rect2(x, top_y, roman_w, 14.0)
 	draw_rect(chip_rect, BG_TIER_CHIP.lerp(fcol, 0.16), true)
 	draw_rect(chip_rect, EvoUiStyle.ACCENT_GOLD_BRIGHT if is_sel else Color(fcol, 0.60), false, 1.0)
@@ -300,8 +372,8 @@ func _render_settlement_pill(rect: Rect2, item: Dictionary, layout: Dictionary) 
 		EvoUiStyle.ACCENT_GOLD_BRIGHT if is_sel else EvoUiStyle.TEXT_SECONDARY
 	)
 
-	var pop_str: String = str(layout["pop_str"])
-	var pop_w: float = float(layout["pop_w"])
+	var pop_str := str(layout["pop_str"])
+	var pop_w := float(layout["pop_w"])
 	var pop_x := rect.end.x - pop_w - 7.0
 	var name_x := x + roman_w + 5.0
 	var name_max_w := maxf(36.0, pop_x - name_x - 6.0)
@@ -332,7 +404,6 @@ func _render_settlement_pill(rect: Rect2, item: Dictionary, layout: Dictionary) 
 		pop_col
 	)
 
-	# Row 2: Slim dual micro-bars (Food/Reserves + Salubrity)
 	var bar_y := rect.position.y + 22.0
 	var bar_total_w := rect.size.x - 16.0
 	var gap := 4.0
@@ -340,14 +411,13 @@ func _render_settlement_pill(rect: Rect2, item: Dictionary, layout: Dictionary) 
 	var right_w := (bar_total_w - gap) - left_w
 
 	var food_r := clampf(float(item["food_ratio"]), 0.0, 1.0)
-	var food_col := EvoUiStyle.STATUS_OK if food_r >= 0.65 else (EvoUiStyle.STATUS_WARN if food_r >= 0.32 else EvoUiStyle.STATUS_DANGER)
+	var food_col := EvoUiStyle.STATUS_OK if food_r >= 0.70 else (EvoUiStyle.STATUS_WARN if food_r >= 0.35 else EvoUiStyle.STATUS_DANGER)
 	_draw_micro_bar(Rect2(x, bar_y, left_w, 3.0), food_r, food_col)
 
 	var sal_r := clampf(float(item["salubrity"]), 0.0, 1.0)
-	var sal_col := EvoUiStyle.get_interaction_color("epidemic") if bool(item["is_infected"]) else (EvoUiStyle.STATUS_INFO if sal_r >= 0.65 else EvoUiStyle.STATUS_WARN)
+	var sal_col := EvoVisualPalette.get_interaction_color("epidemic") if bool(item["is_infected"]) else (EvoUiStyle.STATUS_INFO if sal_r >= 0.70 else (EvoUiStyle.STATUS_WARN if sal_r >= 0.48 else EvoUiStyle.STATUS_DANGER))
 	_draw_micro_bar(Rect2(x + left_w + gap, bar_y, right_w, 3.0), sal_r, sal_col)
 
-	# Optional Row 3: Plain-word crisis/pact chips (<= 2) + plain action label (on select/hover)
 	if bool(layout["has_footer"]):
 		var fx := x
 		var fy := rect.position.y + 28.0
@@ -355,7 +425,7 @@ func _render_settlement_pill(rect: Rect2, item: Dictionary, layout: Dictionary) 
 		for pip_dict in pips:
 			var txt := str(pip_dict["text"])
 			var pcol: Color = pip_dict["color"]
-			var pw: float = float(pip_dict["width"])
+			var pw := float(pip_dict["width"])
 			var pr := Rect2(fx, fy, pw, 14.0)
 			draw_rect(pr, Color(pcol.r, pcol.g, pcol.b, 0.22), true)
 			draw_rect(pr, Color(pcol.r, pcol.g, pcol.b, 0.72), false, 1.0)
@@ -365,7 +435,7 @@ func _render_settlement_pill(rect: Rect2, item: Dictionary, layout: Dictionary) 
 		if bool(layout["show_action"]):
 			var act_lbl := str(layout["action_label"])
 			var act_col: Color = item["action_color"]
-			var aw: float = float(layout["action_w"])
+			var aw := float(layout["action_w"])
 			var ax := rect.end.x - aw - 7.0
 			if ax >= fx + 2.0:
 				var ar := Rect2(ax, fy, aw, 14.0)
@@ -379,12 +449,14 @@ func _draw_interaction_badges(
 	safe_rect: Rect2,
 	occupied: Array[Rect2]
 ) -> Array[Dictionary]:
-	var badges := world_renderer.get_interaction_badges()
-	var lang := world_renderer.lang
+	if not _badges_provider.is_valid():
+		return []
+	var badges: Array = _badges_provider.call()
 	var offscreen: Array[Dictionary] = []
 	var drawn := 0
 
-	for badge in badges:
+	for badge_v in badges:
+		var badge: Dictionary = badge_v
 		var wpos: Vector3 = badge["world_pos"]
 		var prio := int(badge["priority"])
 		var is_dimmed := float(badge["dim_factor"]) < 0.35
@@ -402,14 +474,14 @@ func _draw_interaction_badges(
 
 		var raw_label := str(badge["label"]).strip_edges()
 		if raw_label == "":
-			raw_label = EvoUiStyle.format_interaction_pill(str(badge["event_type"]), lang)
+			raw_label = EvoVisualPalette.format_interaction_pill(str(badge["event_type"]), _lang)
 		var label_txt := _truncate(raw_label, 26)
 		var envoy_txt := str(badge["envoy"]).strip_edges()
 		var show_envoy := envoy_txt != "" and not is_dimmed and (drawn < 2 or prio >= 100)
 		var quote_str := "«%s»" % _truncate(envoy_txt, 32) if show_envoy else ""
 
-		var lbl_w := _font_bold.get_string_size(label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-		var quote_w := _font_ui.get_string_size(quote_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x if show_envoy else 0.0
+		var lbl_w := _measure_cached_width(_font_bold, label_txt, 10, "b:")
+		var quote_w := _measure_cached_width(_font_ui, quote_str, 10, "u:") if show_envoy else 0.0
 		var pill_w := clampf(maxf(lbl_w + 26.0, quote_w + 20.0), 70.0, 244.0)
 		var pill_h := 36.0 if show_envoy else 22.0
 		var pill_size := Vector2(pill_w, pill_h)
@@ -421,7 +493,6 @@ func _draw_interaction_badges(
 
 		occupied.append(placed.grow(6.0))
 		drawn += 1
-		_drawn_badges = drawn
 
 		var col: Color = badge["color"]
 		var ink_col := EvoUiStyle.get_parchment_ink_color(col)
@@ -483,7 +554,6 @@ func _draw_offscreen_pings(
 	if half.x <= 10.0 or half.y <= 10.0:
 		return
 
-	var lang := world_renderer.lang
 	var count := mini(MAX_OFFSCREEN_PINGS, candidates.size())
 	var used_rects: Array[Rect2] = []
 
@@ -500,8 +570,8 @@ func _draw_offscreen_pings(
 
 		var col: Color = badge["color"]
 		var ink_col := EvoUiStyle.get_parchment_ink_color(col)
-		var pill_txt := EvoUiStyle.format_interaction_pill(str(badge["event_type"]), lang)
-		var txt_w := _font_bold.get_string_size(pill_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		var pill_txt := EvoVisualPalette.format_interaction_pill(str(badge["event_type"]), _lang)
+		var txt_w := _measure_cached_width(_font_bold, pill_txt, 10, "b:")
 		var pill_w := clampf(txt_w + 20.0, 66.0, 142.0)
 		var pill_h := 22.0
 		var pill_size := Vector2(pill_w, pill_h)
@@ -529,7 +599,6 @@ func _draw_offscreen_pings(
 			if not hit:
 				break
 		used_rects.append(pill_rect.grow(4.0))
-		_drawn_pings += 1
 
 		var box := _get_badge_box(col, false)
 		draw_style_box(box, pill_rect)
@@ -552,6 +621,17 @@ func _draw_offscreen_pings(
 			10,
 			ink_col
 		)
+
+
+func _measure_cached_width(font: Font, text: String, font_size: int, prefix: String) -> float:
+	var key := prefix + text
+	if _badge_width_cache.has(key):
+		return float(_badge_width_cache[key])
+	if _badge_width_cache.size() >= 192:
+		_badge_width_cache.clear()
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	_badge_width_cache[key] = w
+	return w
 
 
 func _draw_micro_bar(rect: Rect2, ratio: float, fill_col: Color) -> void:

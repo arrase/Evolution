@@ -15,16 +15,16 @@ signal sea_level_change_requested(delta: float)
 signal lineage_clear_requested()
 
 const HOTBAR_SLOTS_DEF: Array[Dictionary] = [
-	{"slot": 0, "key": "1", "tool": "inspect", "sub": "", "icon": "slot_inspect", "cost": 0},
-	{"slot": 1, "key": "2", "tool": "set_biome", "sub": "tropical_forest", "icon": "slot_tropical", "cost": 10},
-	{"slot": 2, "key": "3", "tool": "set_biome", "sub": "savanna", "icon": "slot_savanna", "cost": 10},
-	{"slot": 3, "key": "4", "tool": "set_biome", "sub": "arid_steppe", "icon": "slot_arid", "cost": 10},
-	{"slot": 4, "key": "5", "tool": "set_biome", "sub": "tundra", "icon": "slot_tundra", "cost": 10},
-	{"slot": 5, "key": "6", "tool": "adjust_altitude", "sub": "raise", "icon": "slot_raise", "cost": 15},
-	{"slot": 6, "key": "7", "tool": "adjust_altitude", "sub": "lower", "icon": "slot_lower", "cost": 15},
-	{"slot": 7, "key": "8", "tool": "adjust_carrying_capacity", "sub": "enrich", "icon": "slot_enrich", "cost": 10},
-	{"slot": 8, "key": "9", "tool": "adjust_carrying_capacity", "sub": "deplete", "icon": "slot_deplete", "cost": 10},
-	{"slot": 9, "key": "0", "tool": "sea_level", "sub": "sea_level", "icon": "slot_sealevel", "cost": 25}
+	{"slot": 0, "key": "1", "tool": "inspect", "sub": "", "icon": "tool_inspect", "cost": 0},
+	{"slot": 1, "key": "2", "tool": "set_biome", "sub": "tropical_forest", "icon": "tool_tropical", "cost": 10},
+	{"slot": 2, "key": "3", "tool": "set_biome", "sub": "savanna", "icon": "tool_savanna", "cost": 10},
+	{"slot": 3, "key": "4", "tool": "set_biome", "sub": "arid_steppe", "icon": "tool_arid", "cost": 10},
+	{"slot": 4, "key": "5", "tool": "set_biome", "sub": "tundra", "icon": "tool_tundra", "cost": 10},
+	{"slot": 5, "key": "6", "tool": "adjust_altitude", "sub": "raise", "icon": "tool_raise", "cost": 15},
+	{"slot": 6, "key": "7", "tool": "adjust_altitude", "sub": "lower", "icon": "tool_lower", "cost": 15},
+	{"slot": 7, "key": "8", "tool": "adjust_carrying_capacity", "sub": "enrich", "icon": "tool_enrich", "cost": 10},
+	{"slot": 8, "key": "9", "tool": "adjust_carrying_capacity", "sub": "deplete", "icon": "tool_deplete", "cost": 10},
+	{"slot": 9, "key": "0", "tool": "sea_level", "sub": "sea_level", "icon": "tool_sealevel", "cost": 25}
 ]
 
 const LENS_IDS: Array[String] = ["biome", "food", "health", "diplomacy", "territory"]
@@ -51,6 +51,7 @@ var _tray_open: bool = false
 var _highlighted_lineage_id: String = ""
 var _highlighted_lineage_name: String = ""
 var _last_lens_banner_key: String = ""
+var _last_legend_key: String = ""
 
 var _play_glyph: EvoUiWidgets.VectorGlyph
 var _play_lbl: Label
@@ -67,6 +68,7 @@ var _tools_lbl: Label
 var _tray_anchor: CenterContainer
 var _tray_panel: PanelContainer
 var _slot_buttons: Array[Button] = []
+var _slot_glyphs: Array[EvoUiWidgets.VectorGlyph] = []
 var _radius_1_btn: Button
 var _radius_2_btn: Button
 var _sub_row: HBoxContainer
@@ -137,11 +139,6 @@ func set_startup_blocked(blocked: bool) -> void:
 		step_button.disabled = blocked
 
 
-func set_speed_index(speed_idx: int) -> void:
-	_speed_index = clampi(speed_idx, 0, SPEED_LABELS.size() - 1)
-	_update_playback_visuals()
-
-
 func cycle_speed() -> void:
 	_speed_index = (_speed_index + 1) % SPEED_LABELS.size()
 	_update_playback_visuals()
@@ -209,13 +206,6 @@ func set_tool(tool_id: String, sub_mode: String = "", emit_sig: bool = true) -> 
 		tool_changed.emit(_active_tool, _active_sub_mode, _brush_radius)
 
 
-func set_sub_mode(sub_mode: String, emit_sig: bool = true) -> void:
-	_active_sub_mode = sub_mode
-	_update_tools_visuals()
-	if emit_sig:
-		tool_changed.emit(_active_tool, _active_sub_mode, _brush_radius)
-
-
 func set_brush_radius(radius: int, emit_sig: bool = true) -> void:
 	_brush_radius = clampi(radius, 1, 2)
 	_update_tools_visuals()
@@ -273,10 +263,6 @@ func get_active_sub_mode() -> String:
 
 func get_brush_radius() -> int:
 	return _brush_radius
-
-
-func get_active_lens() -> String:
-	return _active_lens
 
 
 func _build_main_dock() -> void:
@@ -399,15 +385,13 @@ func _build_main_dock() -> void:
 	intentions_button.toggle_mode = true
 	intentions_button.button_pressed = EvoUserSettings.show_intentions_overlay
 	intentions_button.toggled.connect(func(on: bool) -> void:
-		EvoUserSettings.show_intentions_overlay = on
-		EvoUserSettings.save_settings()
 		EvoUiWidgets.set_icon_button_variant(intentions_button, "active" if on else "ghost")
 		intentions_toggled.emit(on)
 	)
 	filter_cluster.add_child(intentions_button)
 
 	_fit_btn = EvoUiWidgets.make_icon_button("fit", "", "ghost", 15.0, Vector2(30, 32))
-	_fit_btn.pressed.connect(func() -> void: fit_map_requested.emit())
+	_fit_btn.pressed.connect(fit_map_requested.emit)
 	filter_cluster.add_child(_fit_btn)
 
 	row.add_child(VSeparator.new())
@@ -444,7 +428,6 @@ func _build_terraform_tray() -> void:
 	tray_vb.add_theme_constant_override("separation", 6)
 	_tray_panel.add_child(tray_vb)
 
-	# Sub-mode chips row (shown when sea_level or coastal/ocean/high_mountain biome active)
 	_sub_row = HBoxContainer.new()
 	_sub_row.visible = false
 	_sub_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -454,13 +437,13 @@ func _build_terraform_tray() -> void:
 	_sea_plus_btn = Button.new()
 	_sea_plus_btn.custom_minimum_size = Vector2(0, 26)
 	EvoUiStyle.style_button(_sea_plus_btn, "secondary")
-	_sea_plus_btn.pressed.connect(func() -> void: sea_level_change_requested.emit(0.05))
+	_sea_plus_btn.pressed.connect(sea_level_change_requested.emit.bind(0.05))
 	_sub_row.add_child(_sea_plus_btn)
 
 	_sea_minus_btn = Button.new()
 	_sea_minus_btn.custom_minimum_size = Vector2(0, 26)
 	EvoUiStyle.style_button(_sea_minus_btn, "secondary")
-	_sea_minus_btn.pressed.connect(func() -> void: sea_level_change_requested.emit(-0.05))
+	_sea_minus_btn.pressed.connect(sea_level_change_requested.emit.bind(-0.05))
 	_sub_row.add_child(_sea_minus_btn)
 
 	_sub_row.add_child(VSeparator.new())
@@ -473,17 +456,17 @@ func _build_terraform_tray() -> void:
 		_sub_row.add_child(b_btn)
 		_extra_biome_btns[extra_b] = b_btn
 
-	# Main 10-slot brush row + 1x / 7x radius toggle
 	var slots_row := HBoxContainer.new()
 	slots_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	slots_row.add_theme_constant_override("separation", 4)
 	tray_vb.add_child(slots_row)
 
 	_slot_buttons.clear()
+	_slot_glyphs.clear()
 	for slot_def in HOTBAR_SLOTS_DEF:
 		var s_idx := int(slot_def["slot"])
 		var key_str := str(slot_def["key"])
-		var icon_key := str(slot_def["icon"])
+		var icon_name := str(slot_def["icon"])
 		var cost_val := int(slot_def["cost"])
 
 		var slot_btn := Button.new()
@@ -507,15 +490,11 @@ func _build_terraform_tray() -> void:
 		key_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		overlay.add_child(key_lbl)
 
-		var icon_rect := TextureRect.new()
-		icon_rect.texture = EvoUiStyle.get_pixel_icon(icon_key)
-		icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon_rect.position = Vector2(10, 7)
-		icon_rect.size = Vector2(20, 20)
-		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		overlay.add_child(icon_rect)
+		var glyph := EvoUiWidgets.VectorGlyph.new(icon_name, _slot_glyph_color(icon_name), 20.0)
+		glyph.position = Vector2(10, 7)
+		glyph.size = Vector2(20, 20)
+		overlay.add_child(glyph)
+		_slot_glyphs.append(glyph)
 
 		if cost_val > 0:
 			var cost_lbl := Label.new()
@@ -599,7 +578,6 @@ func _build_status_banners() -> void:
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_banner_anchor.add_child(strip)
 
-	# Active Lens Banner (visible whenever active_lens != "biome")
 	_lens_banner = PanelContainer.new()
 	_lens_banner.visible = false
 	_lens_banner.add_theme_stylebox_override("panel", EvoUiStyle.make_glass_panel(10, 4, EvoUiStyle.RADIUS_MD))
@@ -632,7 +610,6 @@ func _build_status_banners() -> void:
 	_lens_reset_btn.pressed.connect(set_lens.bind("biome", true))
 	lens_hb.add_child(_lens_reset_btn)
 
-	# Active Lineage Highlight Chip (visible whenever highlighted_lineage_id != "")
 	_lineage_chip = PanelContainer.new()
 	_lineage_chip.visible = false
 	_lineage_chip.add_theme_stylebox_override("panel", EvoUiStyle.make_card_panel(10, 4, EvoUiStyle.RADIUS_MD, EvoUiStyle.ACCENT_GOLD_BRIGHT))
@@ -686,39 +663,39 @@ func _rebuild_lens_banner_swatches() -> void:
 
 	for child in _lens_swatches_row.get_children():
 		_lens_swatches_row.remove_child(child)
-		child.queue_free()
+		child.free()
 
 	var swatches: Array[Array] = []
 	match _active_lens:
 		"food":
 			swatches = [
-				[EvoUiStyle.LENS_COLORS["food_scarce"], EvoUiStyle.tr_text(_lang, "Escaso", "Scarce")],
-				[EvoUiStyle.LENS_COLORS["food_moderate"], EvoUiStyle.tr_text(_lang, "Moderado", "Moderate")],
-				[EvoUiStyle.LENS_COLORS["food_rich"], EvoUiStyle.tr_text(_lang, "Rico", "Rich")],
-				[EvoUiStyle.LENS_COLORS["food_abundant"], EvoUiStyle.tr_text(_lang, "Abundante", "Abundant")],
-				[EvoUiStyle.STATUS_DANGER, EvoUiStyle.tr_text(_lang, "Borde: degradado", "Rim: degraded")]
+				[EvoVisualPalette.LENS_COLORS["food_scarce"], EvoUiDomainMeta.tr_text(_lang, "Escaso", "Scarce")],
+				[EvoVisualPalette.LENS_COLORS["food_moderate"], EvoUiDomainMeta.tr_text(_lang, "Moderado", "Moderate")],
+				[EvoVisualPalette.LENS_COLORS["food_rich"], EvoUiDomainMeta.tr_text(_lang, "Rico", "Rich")],
+				[EvoVisualPalette.LENS_COLORS["food_abundant"], EvoUiDomainMeta.tr_text(_lang, "Abundante", "Abundant")],
+				[EvoUiStyle.STATUS_DANGER, EvoUiDomainMeta.tr_text(_lang, "Borde: degradado", "Rim: degraded")]
 			]
 		"health":
 			swatches = [
-				[EvoUiStyle.LENS_COLORS["health_healthy"], EvoUiStyle.tr_text(_lang, "Sana", "Healthy")],
-				[EvoUiStyle.LENS_COLORS["health_susceptible"], EvoUiStyle.tr_text(_lang, "Susceptible", "Susceptible")],
-				[EvoUiStyle.LENS_COLORS["health_risk"], EvoUiStyle.tr_text(_lang, "Riesgo", "At Risk")],
-				[EvoUiStyle.LENS_COLORS["health_epidemic"], EvoUiStyle.tr_text(_lang, "Epidemia", "Epidemic")],
-				[EvoUiStyle.LENS_COLORS["health_immune"], EvoUiStyle.tr_text(_lang, "Inmune", "Immune")]
+				[EvoVisualPalette.LENS_COLORS["health_healthy"], EvoUiDomainMeta.tr_text(_lang, "Sana", "Healthy")],
+				[EvoVisualPalette.LENS_COLORS["health_susceptible"], EvoUiDomainMeta.tr_text(_lang, "Susceptible", "Susceptible")],
+				[EvoVisualPalette.LENS_COLORS["health_risk"], EvoUiDomainMeta.tr_text(_lang, "Riesgo", "At Risk")],
+				[EvoVisualPalette.LENS_COLORS["health_epidemic"], EvoUiDomainMeta.tr_text(_lang, "Epidemia", "Epidemic")],
+				[EvoVisualPalette.LENS_COLORS["health_immune"], EvoUiDomainMeta.tr_text(_lang, "Inmune", "Immune")]
 			]
 		"diplomacy":
 			swatches = [
-				[EvoUiStyle.ACCENT_GOLD_BRIGHT, EvoUiStyle.tr_text(_lang, "Seleccionado", "Selected")],
-				[EvoUiStyle.LENS_COLORS["diplomacy_ally"], EvoUiStyle.tr_text(_lang, "Aliado", "Ally")],
-				[EvoUiStyle.LENS_COLORS["diplomacy_trade"], EvoUiStyle.tr_text(_lang, "Comercio", "Trade")],
-				[EvoUiStyle.LENS_COLORS["diplomacy_vassal"], EvoUiStyle.tr_text(_lang, "Vasallo", "Vassal")],
-				[EvoUiStyle.LENS_COLORS["diplomacy_feud"], EvoUiStyle.tr_text(_lang, "Rencor", "Feud")]
+				[EvoUiStyle.ACCENT_GOLD_BRIGHT, EvoUiDomainMeta.tr_text(_lang, "Seleccionado", "Selected")],
+				[EvoVisualPalette.LENS_COLORS["diplomacy_ally"], EvoUiDomainMeta.tr_text(_lang, "Aliado", "Ally")],
+				[EvoVisualPalette.LENS_COLORS["diplomacy_trade"], EvoUiDomainMeta.tr_text(_lang, "Comercio", "Trade")],
+				[EvoVisualPalette.LENS_COLORS["diplomacy_vassal"], EvoUiDomainMeta.tr_text(_lang, "Vasallo", "Vassal")],
+				[EvoVisualPalette.LENS_COLORS["diplomacy_feud"], EvoUiDomainMeta.tr_text(_lang, "Rencor", "Feud")]
 			]
 		"territory":
 			swatches = [
-				[EvoUiStyle.FACTION_SLOT_COLORS["A"], EvoUiStyle.tr_text(_lang, "Dominio", "Realm")],
-				[EvoUiStyle.ACCENT_GOLD_BRIGHT, EvoUiStyle.tr_text(_lang, "Borde oro: Linaje", "Gold rim: Lineage")],
-				[EvoUiStyle.TEXT_MUTED, EvoUiStyle.tr_text(_lang, "Salvaje", "Wild")]
+				[EvoVisualPalette.FACTION_SLOT_COLORS["A"], EvoUiDomainMeta.tr_text(_lang, "Dominio", "Realm")],
+				[EvoUiStyle.ACCENT_GOLD_BRIGHT, EvoUiDomainMeta.tr_text(_lang, "Borde oro: Linaje", "Gold rim: Lineage")],
+				[EvoUiStyle.TEXT_MUTED, EvoUiDomainMeta.tr_text(_lang, "Salvaje", "Wild")]
 			]
 
 	for item in swatches:
@@ -727,11 +704,7 @@ func _rebuild_lens_banner_swatches() -> void:
 		pair.add_theme_constant_override("separation", 4)
 		_lens_swatches_row.add_child(pair)
 
-		var sw := ColorRect.new()
-		sw.custom_minimum_size = Vector2(9, 9)
-		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		sw.color = item[0] as Color
-		pair.add_child(sw)
+		pair.add_child(EvoUiWidgets.make_swatch(Vector2(9, 9), item[0] as Color))
 
 		var lbl := Label.new()
 		lbl.text = str(item[1])
@@ -762,29 +735,10 @@ func _refresh_lineage_chip_label() -> void:
 
 
 func _make_icon_label_button(glyph_name: String, variant: String, cb: Callable) -> Dictionary:
-	var wrap := PanelContainer.new()
-	wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-
-	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(0, 32)
-	EvoUiStyle.style_button(btn, variant)
+	var chip := EvoUiWidgets.make_chip_button(variant, 32.0, 9, 4, 5)
+	var btn: Button = chip["btn"]
+	var hb: HBoxContainer = chip["hbox"]
 	btn.pressed.connect(cb)
-	wrap.add_child(btn)
-
-	var margin := MarginContainer.new()
-	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 9)
-	margin.add_theme_constant_override("margin_right", 10)
-	margin.add_theme_constant_override("margin_top", 4)
-	margin.add_theme_constant_override("margin_bottom", 4)
-	wrap.add_child(margin)
-
-	var hb := HBoxContainer.new()
-	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	hb.add_theme_constant_override("separation", 5)
-	margin.add_child(hb)
 
 	var fg := EvoUiStyle.TEXT_ON_ACCENT if variant == "primary" else EvoUiStyle.TEXT_PRIMARY
 	var glyph := EvoUiWidgets.VectorGlyph.new(glyph_name, fg, 13.0)
@@ -798,7 +752,7 @@ func _make_icon_label_button(glyph_name: String, variant: String, cb: Callable) 
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(lbl)
 
-	return {"wrap": wrap, "btn": btn, "glyph": glyph, "lbl": lbl}
+	return {"wrap": chip["wrap"], "btn": btn, "glyph": glyph, "lbl": lbl}
 
 
 func _update_playback_visuals() -> void:
@@ -810,14 +764,14 @@ func _update_playback_visuals() -> void:
 	_play_glyph.set_glyph("pause" if _is_playing else "play", play_fg, 13.0)
 	_play_lbl.text = EvoI18n.t(_lang, "top.pause" if _is_playing else "top.play")
 	_play_lbl.add_theme_color_override("font_color", play_fg)
-	play_button.tooltip_text = EvoUiStyle.tr_text(_lang, "Reproducir / Pausar (Espacio)", "Play / Pause (Space)")
+	play_button.tooltip_text = EvoUiDomainMeta.tr_text(_lang, "Reproducir / Pausar (Espacio)", "Play / Pause (Space)")
 
 	step_button.tooltip_text = EvoI18n.t(_lang, "top.step")
 	speed_button.text = SPEED_LABELS[_speed_index]
 	EvoUiStyle.style_button(speed_button, "active" if _speed_index != 1 else "secondary")
-	speed_button.tooltip_text = EvoUiStyle.tr_text(_lang, "Velocidad de simulación", "Simulation speed")
+	speed_button.tooltip_text = EvoUiDomainMeta.tr_text(_lang, "Velocidad de simulación", "Simulation speed")
 
-	follow_events_button.tooltip_text = EvoUiStyle.tr_text(
+	follow_events_button.tooltip_text = EvoUiDomainMeta.tr_text(
 		_lang,
 		"Seguir eventos clave del turno",
 		"Follow key turn events"
@@ -834,14 +788,14 @@ func _update_lens_visuals() -> void:
 		btn.text = _lens_short_label(_lang, l_id)
 		btn.tooltip_text = EvoI18n.t(_lang, "lens." + l_id)
 		EvoUiStyle.style_button(btn, "active" if _active_lens == l_id else "ghost")
-	_legend_btn.tooltip_text = EvoUiStyle.tr_text(_lang, "Leyenda del mapa e interacciones", "Map & interaction legend")
+	_legend_btn.tooltip_text = EvoUiDomainMeta.tr_text(_lang, "Leyenda del mapa e interacciones", "Map & interaction legend")
 	EvoUiStyle.style_button(_legend_btn, "active" if is_legend_open() else "ghost")
 
 
 func _update_filter_visuals() -> void:
 	var all_btn := _filter_buttons["all"] as Button
 	all_btn.text = EvoI18n.t(_lang, "filter.interaction.all")
-	all_btn.tooltip_text = EvoUiStyle.tr_text(_lang, "Mostrar todas las interacciones", "Show all interactions")
+	all_btn.tooltip_text = EvoUiDomainMeta.tr_text(_lang, "Mostrar todas las interacciones", "Show all interactions")
 	EvoUiStyle.style_button(all_btn, "active" if _interaction_filter == "all" else "ghost")
 
 	for f_id: String in ["conflict", "diplomacy", "economy", "ecology"]:
@@ -891,7 +845,7 @@ func _update_tools_visuals() -> void:
 		_tools_lbl.text = "%s · ⚡%d" % [_short_tool_name(_lang, active_idx), cost]
 	else:
 		_tools_lbl.text = EvoI18n.t(_lang, "ui.tools")
-	_tools_btn.tooltip_text = EvoUiStyle.tr_text(
+	_tools_btn.tooltip_text = EvoUiDomainMeta.tr_text(
 		_lang,
 		"Herramientas de terraformación (Teclas 1–0)",
 		"Terraforming tools (Keys 1–0)"
@@ -900,8 +854,12 @@ func _update_tools_visuals() -> void:
 	for i in range(_slot_buttons.size()):
 		var btn := _slot_buttons[i]
 		var info := get_slot_title_and_desc(_lang, i)
+		var icon_name := str(HOTBAR_SLOTS_DEF[i]["icon"])
 		btn.tooltip_text = "[%s] %s\n%s" % [str(HOTBAR_SLOTS_DEF[i]["key"]), info["title"], info["desc"]]
-		EvoUiStyle.style_button(btn, "active" if i == active_idx else "secondary")
+		var is_sel := i == active_idx
+		EvoUiStyle.style_button(btn, "active" if is_sel else "secondary")
+		var base_col := _slot_glyph_color(icon_name)
+		_slot_glyphs[i].set_glyph(icon_name, EvoUiStyle.ACCENT_GOLD_BRIGHT if is_sel else base_col, 20.0)
 
 	_radius_1_btn.tooltip_text = EvoI18n.t(_lang, "tool.brush_small")
 	_radius_2_btn.tooltip_text = EvoI18n.t(_lang, "tool.brush_large")
@@ -911,75 +869,92 @@ func _update_tools_visuals() -> void:
 	var show_sub := (_active_tool == "sea_level") or (_active_tool == "set_biome" and _active_sub_mode in ["coastal_shallows", "ocean", "high_mountain"])
 	_sub_row.visible = show_sub
 	_tray_anchor.offset_top = -156 if show_sub else -120
-	_sea_plus_btn.text = EvoUiStyle.tr_text(_lang, "+5% Mar (⚡25)", "+5% Sea (⚡25)")
-	_sea_minus_btn.text = EvoUiStyle.tr_text(_lang, "-5% Mar (⚡25)", "-5% Sea (⚡25)")
+	_sea_plus_btn.text = EvoUiDomainMeta.tr_text(_lang, "+5% Mar (⚡25)", "+5% Sea (⚡25)")
+	_sea_minus_btn.text = EvoUiDomainMeta.tr_text(_lang, "-5% Mar (⚡25)", "-5% Sea (⚡25)")
 	for extra_b in _extra_biome_btns.keys():
 		var b_btn := _extra_biome_btns[extra_b] as Button
-		b_btn.text = EvoUiStyle.get_biome_label(str(extra_b), _lang)
+		b_btn.text = EvoUiDomainMeta.get_biome_label(str(extra_b), _lang)
 		EvoUiStyle.style_button(b_btn, "active" if (_active_tool == "set_biome" and _active_sub_mode == str(extra_b)) else "secondary")
 
 
+func _compute_legend_key() -> String:
+	var key := "%s|%s" % [_active_lens, _lang]
+	if _active_lens == "territory" and _last_state != null:
+		var slot_parts: Array[String] = []
+		var seen: Dictionary = {}
+		for d: EvoTypes.Deme in _last_state.demes.values():
+			if not seen.has(d.faction_slot):
+				seen[d.faction_slot] = true
+				slot_parts.append("%s:%s:%s" % [d.faction_slot, d.strategy_id, d.color])
+		slot_parts.sort()
+		key += "|" + ",".join(slot_parts)
+	return key
+
+
 func _rebuild_legend_content() -> void:
+	var key := _compute_legend_key()
+	if key == _last_legend_key:
+		return
+	_last_legend_key = key
+
 	for child in _legend_vbox.get_children():
 		_legend_vbox.remove_child(child)
-		child.queue_free()
+		child.free()
 
-	var hdr := EvoUiWidgets.make_section_header(_lens_legend_title(_lang, _active_lens))
-	_legend_vbox.add_child(hdr)
+	_legend_vbox.add_child(EvoUiWidgets.make_section_header(_lens_legend_title(_lang, _active_lens)))
 
 	match _active_lens:
 		"food":
-			_add_legend_row(EvoUiStyle.LENS_COLORS["food_scarce"], EvoUiStyle.tr_text(_lang, "Escaso · Biomasa muy baja", "Scarce · Very low biomass"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["food_moderate"], EvoUiStyle.tr_text(_lang, "Moderado · Reserva intermedia", "Moderate · Mid-level food"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["food_rich"], EvoUiStyle.tr_text(_lang, "Rico · Alta fertilidad", "Rich · High fertility"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["food_abundant"], EvoUiStyle.tr_text(_lang, "Abundante · Biomasa plena", "Abundant · Peak biomass"))
-			_add_legend_row(EvoUiStyle.STATUS_DANGER, EvoUiStyle.tr_text(_lang, "Borde rojo sólido · Suelo degradado (K/Kmax < 60%)", "Solid red rim · Degraded soil (K/Kmax < 60%)"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["food_scarce"], EvoUiDomainMeta.tr_text(_lang, "Escaso · Biomasa muy baja", "Scarce · Very low biomass"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["food_moderate"], EvoUiDomainMeta.tr_text(_lang, "Moderado · Reserva intermedia", "Moderate · Mid-level food"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["food_rich"], EvoUiDomainMeta.tr_text(_lang, "Rico · Alta fertilidad", "Rich · High fertility"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["food_abundant"], EvoUiDomainMeta.tr_text(_lang, "Abundante · Biomasa plena", "Abundant · Peak biomass"))
+			_add_legend_row(EvoUiStyle.STATUS_DANGER, EvoUiDomainMeta.tr_text(_lang, "Borde rojo sólido · Suelo degradado (K/Kmax < 60%)", "Solid red rim · Degraded soil (K/Kmax < 60%)"))
 		"health":
-			_add_legend_row(EvoUiStyle.LENS_COLORS["health_healthy"], EvoUiStyle.tr_text(_lang, "Sana · Salubridad ≥ 75% (resiste contagio)", "Healthy · Salubrity ≥ 75% (resists contagion)"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["health_susceptible"], EvoUiStyle.tr_text(_lang, "Susceptible · Salubridad 45–74%", "Susceptible · Salubrity 45–74%"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["health_risk"], EvoUiStyle.tr_text(_lang, "En riesgo · Salubridad < 45%", "At Risk · Salubrity < 45%"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["health_epidemic"], EvoUiStyle.tr_text(_lang, "Epidemia activa y contagio", "Active epidemic & contagion"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["health_immune"], EvoUiStyle.tr_text(_lang, "Inmune · Inmunidad post-epidemia", "Immune · Post-epidemic immunity"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["health_healthy"], EvoUiDomainMeta.tr_text(_lang, "Sana · Salubridad ≥ 70% (resiste contagio)", "Healthy · Salubrity ≥ 70% (resists contagion)"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["health_susceptible"], EvoUiDomainMeta.tr_text(_lang, "Susceptible · Salubridad 48–69%", "Susceptible · Salubrity 48–69%"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["health_risk"], EvoUiDomainMeta.tr_text(_lang, "En riesgo · Salubridad < 48%", "At Risk · Salubrity < 48%"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["health_epidemic"], EvoUiDomainMeta.tr_text(_lang, "Epidemia activa y contagio", "Active epidemic & contagion"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["health_immune"], EvoUiDomainMeta.tr_text(_lang, "Inmune · Inmunidad post-epidemia", "Immune · Post-epidemic immunity"))
 		"diplomacy":
-			_add_legend_row(EvoUiStyle.ACCENT_GOLD_BRIGHT, EvoUiStyle.tr_text(_lang, "Asentamiento seleccionado", "Selected settlement"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["diplomacy_ally"], EvoUiStyle.tr_text(_lang, "Aliado · Pacto formal activo", "Ally · Active formal pact"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["diplomacy_trade"], EvoUiStyle.tr_text(_lang, "Comercio · Socio comercial", "Trade · Trading partner"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["diplomacy_vassal"], EvoUiStyle.tr_text(_lang, "Vasallo / Señor tributario", "Vassal / Tributary overlord"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["diplomacy_feud"], EvoUiStyle.tr_text(_lang, "Rencor · Asedio u hostilidad", "Feud · Siege or hostility"))
-			_add_legend_row(EvoUiStyle.LENS_COLORS["diplomacy_truce"], EvoUiStyle.tr_text(_lang, "Tregua activa", "Active truce"))
+			_add_legend_row(EvoUiStyle.ACCENT_GOLD_BRIGHT, EvoUiDomainMeta.tr_text(_lang, "Asentamiento seleccionado", "Selected settlement"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["diplomacy_ally"], EvoUiDomainMeta.tr_text(_lang, "Aliado · Pacto formal activo", "Ally · Active formal pact"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["diplomacy_trade"], EvoUiDomainMeta.tr_text(_lang, "Comercio · Socio comercial", "Trade · Trading partner"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["diplomacy_vassal"], EvoUiDomainMeta.tr_text(_lang, "Vasallo / Señor tributario", "Vassal / Tributary overlord"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["diplomacy_feud"], EvoUiDomainMeta.tr_text(_lang, "Rencor · Asedio u hostilidad", "Feud · Siege or hostility"))
+			_add_legend_row(EvoVisualPalette.LENS_COLORS["diplomacy_truce"], EvoUiDomainMeta.tr_text(_lang, "Tregua activa", "Active truce"))
 		"territory":
 			if _last_state != null:
 				var shown: Dictionary = {}
-				for d_val in _last_state.demes.values():
-					var d: EvoTypes.Deme = d_val
+				for d: EvoTypes.Deme in _last_state.demes.values():
 					if shown.has(d.faction_slot):
 						continue
 					shown[d.faction_slot] = true
-					var col := Color.from_string(d.color, EvoUiStyle.STATUS_OK)
+					var col := EvoVisualPalette.resolve_deme_color(d, _last_state, EvoUiStyle.STATUS_OK)
 					var label := d.faction_slot
 					if _last_state.strategies_catalog.has(d.strategy_id):
 						var sdef: EvoTypes.StrategyDef = _last_state.strategies_catalog[d.strategy_id]
 						label = EvoI18n.strategy_name(_lang, sdef)
 					_add_legend_row(col, "%s · %s" % [d.faction_slot, label])
-			_add_legend_row(EvoUiStyle.ACCENT_GOLD_BRIGHT, EvoUiStyle.tr_text(_lang, "Borde dorado · Linaje resaltado", "Gold rim · Highlighted lineage"))
-			_add_legend_row(EvoUiStyle.TEXT_MUTED, EvoUiStyle.tr_text(_lang, "Tierra salvaje sin reclamar", "Unclaimed wild territory"))
+			_add_legend_row(EvoUiStyle.ACCENT_GOLD_BRIGHT, EvoUiDomainMeta.tr_text(_lang, "Borde dorado · Linaje resaltado", "Gold rim · Highlighted lineage"))
+			_add_legend_row(EvoUiStyle.TEXT_MUTED, EvoUiDomainMeta.tr_text(_lang, "Tierra salvaje sin reclamar", "Unclaimed wild territory"))
 		_:
 			for b_id in EvoTypes.BIOMES:
-				_add_legend_row(EvoUiStyle.get_biome_color(b_id), EvoUiStyle.get_biome_label(b_id, _lang))
-			_add_legend_row(EvoUiStyle.STATUS_WARN, EvoUiStyle.tr_text(_lang, "Clima · Sequía (-35%), Helada (-25%), Floración (+25%)", "Weather · Drought (-35%), Frost (-25%), Bloom (+25%)"))
-			_add_legend_row(EvoUiStyle.get_biome_color("arid_steppe").darkened(0.25), EvoUiStyle.tr_text(_lang, "Salud ecológica · El suelo agotado (< 65% K) se seca", "Ecological health · Depleted soil (< 65% K) dries out"))
-			_add_legend_row(EvoUiStyle.ACCENT_BRASS, EvoUiStyle.tr_text(_lang, "Rutas en tierra · Caminos, arcos de pacto y caravanas", "Ground routes · Stone roads, pact arches & caravans"))
+				_add_legend_row(EvoVisualPalette.get_biome_color(b_id), EvoUiDomainMeta.get_biome_label(b_id, _lang))
+			_add_legend_row(EvoUiStyle.STATUS_WARN, EvoUiDomainMeta.tr_text(_lang, "Clima · Sequía (-35%), Helada (-25%), Floración (+25%)", "Weather · Drought (-35%), Frost (-25%), Bloom (+25%)"))
+			_add_legend_row(EvoVisualPalette.get_biome_color("arid_steppe").darkened(0.25), EvoUiDomainMeta.tr_text(_lang, "Salud ecológica · El suelo agotado (< 65% K) se seca", "Ecological health · Depleted soil (< 65% K) dries out"))
+			_add_legend_row(EvoUiStyle.ACCENT_BRASS, EvoUiDomainMeta.tr_text(_lang, "Rutas en tierra · Caminos, arcos de pacto y caravanas", "Ground routes · Stone roads, pact arches & caravans"))
 
 	_legend_vbox.add_child(EvoUiWidgets.make_section_header(
-		EvoUiStyle.tr_text(_lang, "Interacciones (Mapa 3D)", "Interactions (3D Map)")
+		EvoUiDomainMeta.tr_text(_lang, "Interacciones (Mapa 3D)", "Interactions (3D Map)")
 	))
-	_add_legend_row(EvoUiStyle.get_interaction_color("war"), EvoUiStyle.tr_text(_lang, "⚔ Guerra · 🏰 Asedio · 🔥 Saqueo · 💔 Traición", "⚔ War · 🏰 Siege · 🔥 Raid · 💔 Betrayal"))
-	_add_legend_row(EvoUiStyle.get_interaction_color("fortify"), EvoUiStyle.tr_text(_lang, "🛡 Defensa · Asalto repelido · Refuerzo aliado", "🛡 Defense · Repelled assault · Allied support"))
-	_add_legend_row(EvoUiStyle.get_interaction_color("pact"), EvoUiStyle.tr_text(_lang, "🤝 Pacto · ✚ Ayuda · 🌿 Simbiosis · 🕊 Tregua", "🤝 Pact · ✚ Aid · 🌿 Symbiosis · 🕊 Truce"))
-	_add_legend_row(EvoUiStyle.get_interaction_color("trade"), EvoUiStyle.tr_text(_lang, "⚖ Comercio · 👑 Tributo", "⚖ Trade · 👑 Tribute"))
-	_add_legend_row(EvoUiStyle.get_interaction_color("vassal"), EvoUiStyle.tr_text(_lang, "👑 Vasallaje · ✦ Innovación cultural", "👑 Vassalage · ✦ Cultural innovation"))
-	_add_legend_row(EvoUiStyle.get_interaction_color("colonize"), EvoUiStyle.tr_text(_lang, "🌱 Colonización · 🏃 Refugiados · Migración", "🌱 Colonization · 🏃 Refugees · Migration"))
-	_add_legend_row(EvoUiStyle.get_interaction_color("epidemic"), EvoUiStyle.tr_text(_lang, "☣ Epidemia · Contagio", "☣ Epidemic · Contagion"))
+	_add_legend_row(EvoVisualPalette.get_interaction_color("war"), EvoUiDomainMeta.tr_text(_lang, "⚔ Guerra · 🏰 Asedio · 🔥 Saqueo · 💔 Traición", "⚔ War · 🏰 Siege · 🔥 Raid · 💔 Betrayal"))
+	_add_legend_row(EvoVisualPalette.get_interaction_color("fortify"), EvoUiDomainMeta.tr_text(_lang, "🛡 Defensa · Asalto repelido · Refuerzo aliado", "🛡 Defense · Repelled assault · Allied support"))
+	_add_legend_row(EvoVisualPalette.get_interaction_color("pact"), EvoUiDomainMeta.tr_text(_lang, "🤝 Pacto · ✚ Ayuda · 🌿 Simbiosis · 🕊 Tregua", "🤝 Pact · ✚ Aid · 🌿 Symbiosis · 🕊 Truce"))
+	_add_legend_row(EvoVisualPalette.get_interaction_color("trade"), EvoUiDomainMeta.tr_text(_lang, "⚖ Comercio · 👑 Tributo", "⚖ Trade · 👑 Tribute"))
+	_add_legend_row(EvoVisualPalette.get_interaction_color("vassal"), EvoUiDomainMeta.tr_text(_lang, "👑 Vasallaje · ✦ Innovación cultural", "👑 Vassalage · ✦ Cultural innovation"))
+	_add_legend_row(EvoVisualPalette.get_interaction_color("colonize"), EvoUiDomainMeta.tr_text(_lang, "🌱 Colonización · 🏃 Refugiados · Migración", "🌱 Colonization · 🏃 Refugees · Migration"))
+	_add_legend_row(EvoVisualPalette.get_interaction_color("epidemic"), EvoUiDomainMeta.tr_text(_lang, "☣ Epidemia · Contagio", "☣ Epidemic · Contagion"))
 
 
 func _add_legend_row(col: Color, text: String) -> void:
@@ -987,11 +962,7 @@ func _add_legend_row(col: Color, text: String) -> void:
 	row.add_theme_constant_override("separation", 8)
 	_legend_vbox.add_child(row)
 
-	var sw := ColorRect.new()
-	sw.custom_minimum_size = Vector2(10, 10)
-	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sw.color = col
-	row.add_child(sw)
+	row.add_child(EvoUiWidgets.make_swatch(Vector2(10, 10), col))
 
 	var lbl := Label.new()
 	lbl.text = text
@@ -1000,6 +971,29 @@ func _add_legend_row(col: Color, text: String) -> void:
 	EvoUiStyle.style_label(lbl, "secondary")
 	lbl.add_theme_color_override("font_color", EvoUiStyle.TEXT_PRIMARY)
 	row.add_child(lbl)
+
+
+static func _slot_glyph_color(icon_name: String) -> Color:
+	match icon_name:
+		"tool_tropical":
+			return (EvoVisualPalette.BIOME_COLORS["tropical_forest"] as Color).lightened(0.36)
+		"tool_savanna":
+			return (EvoVisualPalette.BIOME_COLORS["savanna"] as Color).lightened(0.34)
+		"tool_arid":
+			return (EvoVisualPalette.BIOME_COLORS["arid_steppe"] as Color).lightened(0.26)
+		"tool_tundra":
+			return (EvoVisualPalette.BIOME_COLORS["tundra"] as Color).lightened(0.38)
+		"tool_raise":
+			return EvoUiStyle.ACCENT_GOLD_BRIGHT
+		"tool_lower":
+			return EvoUiStyle.STATUS_WARN
+		"tool_enrich":
+			return EvoUiStyle.STATUS_OK
+		"tool_deplete":
+			return EvoUiStyle.STATUS_DANGER
+		"tool_sealevel":
+			return EvoUiStyle.STATUS_INFO
+	return EvoUiStyle.TEXT_PRIMARY
 
 
 static func get_active_hotbar_slot_index(active_tool: String, active_sub_mode: String) -> int:
@@ -1066,39 +1060,39 @@ static func _short_tool_name(lang: String, slot_idx: int) -> String:
 static func _lens_short_label(lang: String, lens_id: String) -> String:
 	match lens_id:
 		"biome":
-			return EvoUiStyle.tr_text(lang, "Bioma", "Biome")
+			return EvoUiDomainMeta.tr_text(lang, "Bioma", "Biome")
 		"food":
-			return EvoUiStyle.tr_text(lang, "Alimento", "Food")
+			return EvoUiDomainMeta.tr_text(lang, "Alimento", "Food")
 		"health":
-			return EvoUiStyle.tr_text(lang, "Salud", "Health")
+			return EvoUiDomainMeta.tr_text(lang, "Salud", "Health")
 		"diplomacy":
-			return EvoUiStyle.tr_text(lang, "Diplom.", "Diplom.")
+			return EvoUiDomainMeta.tr_text(lang, "Diplom.", "Diplom.")
 		"territory":
-			return EvoUiStyle.tr_text(lang, "Territ.", "Territ.")
+			return EvoUiDomainMeta.tr_text(lang, "Territ.", "Territ.")
 	return lens_id
 
 
 static func _lens_legend_title(lang: String, lens_id: String) -> String:
 	match lens_id:
 		"food":
-			return EvoUiStyle.tr_text(lang, "Lente · Alimento y Capacidad K", "Lens · Food & Capacity K")
+			return EvoUiDomainMeta.tr_text(lang, "Lente · Alimento y Capacidad K", "Lens · Food & Capacity K")
 		"health":
-			return EvoUiStyle.tr_text(lang, "Lente · Salubridad y Epidemias", "Lens · Salubrity & Epidemics")
+			return EvoUiDomainMeta.tr_text(lang, "Lente · Salubridad y Epidemias", "Lens · Salubrity & Epidemics")
 		"diplomacy":
-			return EvoUiStyle.tr_text(lang, "Lente · Diplomacia y Relaciones", "Lens · Diplomacy & Relations")
+			return EvoUiDomainMeta.tr_text(lang, "Lente · Diplomacia y Relaciones", "Lens · Diplomacy & Relations")
 		"territory":
-			return EvoUiStyle.tr_text(lang, "Lente · Dominio Territorial", "Lens · Territorial Control")
-	return EvoUiStyle.tr_text(lang, "Lente · Biomas", "Lens · Biomes")
+			return EvoUiDomainMeta.tr_text(lang, "Lente · Dominio Territorial", "Lens · Territorial Control")
+	return EvoUiDomainMeta.tr_text(lang, "Lente · Biomas", "Lens · Biomes")
 
 
 static func _filter_accent(filter_id: String) -> Color:
 	match filter_id:
 		"conflict":
-			return EvoUiStyle.get_interaction_color("war")
+			return EvoVisualPalette.get_interaction_color("war")
 		"diplomacy":
-			return EvoUiStyle.get_interaction_color("pact")
+			return EvoVisualPalette.get_interaction_color("pact")
 		"economy":
-			return EvoUiStyle.get_interaction_color("trade")
+			return EvoVisualPalette.get_interaction_color("trade")
 		"ecology":
-			return EvoUiStyle.get_interaction_color("colonize")
+			return EvoVisualPalette.get_interaction_color("colonize")
 	return EvoUiStyle.ACCENT_BRASS
