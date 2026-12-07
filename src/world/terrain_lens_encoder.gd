@@ -9,6 +9,8 @@ extends RefCounted
 const LENS_UNCLAIMED_SLATE := Color("#344150")
 const LENS_HEALTH_IDLE := Color("#364656")
 const GOLD_HIGHLIGHT := Color("#F2C97D")
+const SALUBRITY_RISK_THRESHOLD := 0.48
+const SALUBRITY_HEALTHY_THRESHOLD := 0.70
 
 
 static func encode_hex_data_image(
@@ -74,10 +76,10 @@ static func _write_cell_texels(
 	var rim_strength: float = 0.0
 
 	if is_water:
-		top_col = EvoUiStyle.BIOME_COLORS["ocean"]
+		top_col = EvoVisualPalette.BIOME_COLORS["ocean"]
 		lens_blend = 0.0 if active_lens == "biome" else 0.35
 	else:
-		var biome_base: Color = EvoUiStyle.BIOME_COLORS[cell.biome]
+		var biome_base: Color = EvoVisualPalette.BIOME_COLORS[cell.biome]
 		var owner_info := EvoWorldCoords.resolve_cell_owner(state, cell)
 		var owner_deme: EvoTypes.Deme = owner_info["deme"]
 		var is_urban: bool = owner_info["is_urban"]
@@ -90,10 +92,10 @@ static func _write_cell_texels(
 				var food_score := clampf(rel_res * 0.42 + abs_res * 0.58, 0.0, 1.0)
 				top_col = _food_heatmap_color(food_score)
 				if k_ratio < 0.60:
-					rim_col = EvoUiStyle.STATUS_DANGER
+					rim_col = EvoVisualPalette.get_interaction_color("war")
 					rim_strength = 0.90
 				elif k_ratio < 0.85:
-					rim_col = EvoUiStyle.STATUS_WARN
+					rim_col = EvoVisualPalette.get_interaction_color("trade")
 					rim_strength = 0.54
 				else:
 					rim_col = top_col.lightened(0.20)
@@ -155,10 +157,10 @@ static func _write_cell_texels(
 
 
 static func _food_heatmap_color(ratio: float) -> Color:
-	var scarce: Color = EvoUiStyle.LENS_COLORS["food_scarce"]
-	var moderate: Color = EvoUiStyle.LENS_COLORS["food_moderate"]
-	var rich: Color = EvoUiStyle.LENS_COLORS["food_rich"]
-	var abundant: Color = EvoUiStyle.LENS_COLORS["food_abundant"]
+	var scarce: Color = EvoVisualPalette.LENS_COLORS["food_scarce"]
+	var moderate: Color = EvoVisualPalette.LENS_COLORS["food_moderate"]
+	var rich: Color = EvoVisualPalette.LENS_COLORS["food_rich"]
+	var abundant: Color = EvoVisualPalette.LENS_COLORS["food_abundant"]
 	if ratio < 0.35:
 		return scarce.lerp(moderate, ratio / 0.35)
 	if ratio < 0.72:
@@ -167,11 +169,11 @@ static func _food_heatmap_color(ratio: float) -> Color:
 
 
 static func _health_lens_color(deme: EvoTypes.Deme, is_urban: bool) -> Dictionary:
-	var healthy: Color = EvoUiStyle.LENS_COLORS["health_healthy"]
-	var susceptible: Color = EvoUiStyle.LENS_COLORS["health_susceptible"]
-	var risk: Color = EvoUiStyle.LENS_COLORS["health_risk"]
-	var epidemic: Color = EvoUiStyle.LENS_COLORS["health_epidemic"]
-	var immune: Color = EvoUiStyle.LENS_COLORS["health_immune"]
+	var healthy: Color = EvoVisualPalette.LENS_COLORS["health_healthy"]
+	var susceptible: Color = EvoVisualPalette.LENS_COLORS["health_susceptible"]
+	var risk: Color = EvoVisualPalette.LENS_COLORS["health_risk"]
+	var epidemic: Color = EvoVisualPalette.LENS_COLORS["health_epidemic"]
+	var immune: Color = EvoVisualPalette.LENS_COLORS["health_immune"]
 	var fill: Color
 	var rim: Color
 	var rim_s: float
@@ -183,16 +185,16 @@ static func _health_lens_color(deme: EvoTypes.Deme, is_urban: bool) -> Dictionar
 		fill = immune
 		rim = immune.lightened(0.35)
 		rim_s = 0.78
-	elif deme.salubrity < 0.45:
-		fill = risk.lerp(susceptible, clampf(deme.salubrity / 0.45, 0.0, 1.0))
+	elif deme.salubrity < SALUBRITY_RISK_THRESHOLD:
+		fill = risk.lerp(susceptible, clampf(deme.salubrity / SALUBRITY_RISK_THRESHOLD, 0.0, 1.0))
 		rim = risk.lightened(0.35)
 		rim_s = 0.80
-	elif deme.salubrity < 0.75:
-		fill = susceptible.lerp(healthy, (deme.salubrity - 0.45) / 0.30)
+	elif deme.salubrity < SALUBRITY_HEALTHY_THRESHOLD:
+		fill = susceptible.lerp(healthy, (deme.salubrity - SALUBRITY_RISK_THRESHOLD) / (SALUBRITY_HEALTHY_THRESHOLD - SALUBRITY_RISK_THRESHOLD))
 		rim = susceptible.lightened(0.35)
 		rim_s = 0.58
 	else:
-		fill = healthy.lerp(immune, clampf((deme.salubrity - 0.75) / 0.25, 0.0, 1.0))
+		fill = healthy.lerp(immune, clampf((deme.salubrity - SALUBRITY_HEALTHY_THRESHOLD) / (1.0 - SALUBRITY_HEALTHY_THRESHOLD), 0.0, 1.0))
 		rim = healthy.lightened(0.35)
 		rim_s = 0.62
 	if not is_urban:
@@ -223,35 +225,35 @@ static func _diplomacy_lens_color(
 		rim_s = 0.96
 	else:
 		var ref_deme: EvoTypes.Deme = state.demes[ref_deme_id]
-		var pk := EvoTypes.make_pair_key(ref_deme_id, deme.id)
+		var pk := EvoRelationsStore.make_pair_key(ref_deme_id, deme.id)
 		var rel: EvoTypes.Relation = state.relations[pk] if state.relations.has(pk) else null
 		var in_siege := deme.besieged_by_id == ref_deme_id or ref_deme.besieged_by_id == deme.id
 		if in_siege or (rel != null and rel.feud_turns > 0):
-			fill = EvoUiStyle.LENS_COLORS["diplomacy_feud"]
+			fill = EvoVisualPalette.LENS_COLORS["diplomacy_feud"]
 			rim = fill.lightened(0.32)
 			rim_s = 0.90
 		elif rel != null and (rel.vassal_of == ref_deme_id or rel.vassal_of == deme.id):
-			fill = EvoUiStyle.LENS_COLORS["diplomacy_vassal"]
+			fill = EvoVisualPalette.LENS_COLORS["diplomacy_vassal"]
 			rim = fill.lightened(0.32)
 			rim_s = 0.84
 		elif rel != null and rel.pact_turns > 0:
-			fill = EvoUiStyle.LENS_COLORS["diplomacy_ally"]
+			fill = EvoVisualPalette.LENS_COLORS["diplomacy_ally"]
 			rim = fill.lightened(0.32)
 			rim_s = 0.84
 		elif trade_partners.has(deme.id) or (rel != null and rel.trade_count > 0):
-			fill = EvoUiStyle.LENS_COLORS["diplomacy_trade"]
+			fill = EvoVisualPalette.LENS_COLORS["diplomacy_trade"]
 			rim = fill.lightened(0.32)
 			rim_s = 0.78
 		elif rel != null and rel.truce_turns > 0:
-			fill = EvoUiStyle.LENS_COLORS["diplomacy_truce"]
+			fill = EvoVisualPalette.LENS_COLORS["diplomacy_truce"]
 			rim = fill.lightened(0.32)
 			rim_s = 0.68
 		elif rel != null and rel.trust >= 0.25:
-			fill = (EvoUiStyle.LENS_COLORS["diplomacy_ally"] as Color).lightened(0.22)
+			fill = (EvoVisualPalette.LENS_COLORS["diplomacy_ally"] as Color).lightened(0.22)
 			rim = fill.lightened(0.25)
 			rim_s = 0.58
 		elif rel != null and rel.trust <= -0.25:
-			fill = EvoUiStyle.INTERACTION_COLORS["raid"]
+			fill = EvoVisualPalette.get_interaction_color("raid")
 			rim = fill.lightened(0.32)
 			rim_s = 0.65
 

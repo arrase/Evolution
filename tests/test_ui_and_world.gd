@@ -97,7 +97,7 @@ static func _test_wave1_engine_telemetry_and_i18n(r) -> void:
 	joiner.defense_tier = 1
 	EvoTypes.push_event(st_union, "aid", "0,0", "1,0", host.id, joiner_id, 25.0, 0, {"is_rescue": true})
 	var ev_before_erase: Dictionary = st_union.turn_events[-1]
-	EvoSettlementPhase.unite(host, joiner, st_union, "en")
+	EvoUnionMerge.unite(host, joiner, st_union, "en")
 	r._assert(not st_union.demes.has(joiner_id), "walled_union erases joined deme from state.demes")
 	r._assert(str(ev_before_erase["actor_name"]) == host.name and str(ev_before_erase["target_name"]) == joiner_name, "push_event preserves actor_name and target_name after target deme is erased")
 	var union_ev: Dictionary = {}
@@ -169,7 +169,7 @@ static func _test_wave1_engine_telemetry_and_i18n(r) -> void:
 	var ovl: EvoTypes.Deme = st_rev.demes["deme-rift-east"]
 	_place_deme(st_rev, vas, ["0,0"], 150, 150.0)
 	_place_deme(st_rev, ovl, ["1,0"], 150, 150.0)
-	var vrel := EvoTypes.get_relation(st_rev, vas.id, ovl.id)
+	var vrel := EvoRelationsStore.get_relation(st_rev, vas.id, ovl.id)
 	vrel.vassal_of = ovl.id
 	vrel.vassal_turns = 3
 	vas.chosen_action = EvoActionMenu.option("revolt", ovl.id)
@@ -217,7 +217,7 @@ static func _test_wave1_engine_telemetry_and_i18n(r) -> void:
 	)
 	r._assert(mutual_ok, "Mutual trade emits 'trade' event with mutual == true")
 
-	var low_rel := EvoTypes.get_relation(st_eco, t_a.id, t_b.id)
+	var low_rel := EvoRelationsStore.get_relation(st_eco, t_a.id, t_b.id)
 	low_rel.opinion_a_to_b = -0.8
 	low_rel.opinion_b_to_a = -0.8
 	low_rel.sync_trust()
@@ -231,7 +231,7 @@ static func _test_wave1_engine_telemetry_and_i18n(r) -> void:
 	r._assert(blocked_low, "Unilateral trade under low trust emits trade_blocked with cause == 'low_trust'")
 
 	st_eco.turn_events.clear()
-	var pk_ab := EvoTypes.make_pair_key(t_a.id, t_b.id)
+	var pk_ab := EvoRelationsStore.make_pair_key(t_a.id, t_b.id)
 	EvoEconomyPhase.harvest(st_eco, "en", {pk_ab: true})
 	var blocked_war := st_eco.turn_events.any(func(ev: Dictionary) -> bool:
 		return str(ev["type"]) == "trade_blocked" and str(ev.get("cause", "")) == "hostilities"
@@ -261,7 +261,8 @@ static func _test_wave1_engine_telemetry_and_i18n(r) -> void:
 	EvoRelations.propose(st_prop, p_a, p_b, "tribute", 24.0)
 	st_prop.generation = 3
 	st_prop.turn_events.clear()
-	EvoRelations.tick(st_prop, "en")
+	EvoRelations.tick_timers(st_prop)
+	EvoRelations.expire_proposals(st_prop, "en")
 	var trib_rej := st_prop.turn_events.any(func(ev: Dictionary) -> bool:
 		return str(ev["type"]) == "proposal_rejected" and str(ev.get("proposal_kind", "")) == "tribute" and bool(ev.get("casus_belli", false))
 	)
@@ -270,7 +271,8 @@ static func _test_wave1_engine_telemetry_and_i18n(r) -> void:
 	EvoRelations.propose(st_prop, p_a, p_b, "pact", 0.0)
 	st_prop.generation = 5
 	st_prop.turn_events.clear()
-	EvoRelations.tick(st_prop, "en")
+	EvoRelations.tick_timers(st_prop)
+	EvoRelations.expire_proposals(st_prop, "en")
 	var pact_rej := st_prop.turn_events.any(func(ev: Dictionary) -> bool:
 		return str(ev["type"]) == "proposal_rejected" and str(ev.get("proposal_kind", "")) == "pact" and not bool(ev.get("casus_belli", true))
 	)
@@ -335,7 +337,7 @@ static func _test_wave1_engine_telemetry_and_i18n(r) -> void:
 		m_b.infection_turns = 0
 		m_b.immunity_turns = 0
 		m_b.salubrity = 0.05
-		EvoEpidemicSalubrity._run_epidemic_phase(st_misc, "en", [])
+		EvoEpidemicSalubrity.run_epidemic_phase(st_misc, "en")
 		if st_misc.active_flows.any(func(fl: EvoTypes.HexEdgeFlow) -> bool: return fl.flow_type == "epidemic"):
 			saw_epi_flow = true
 			break
@@ -432,6 +434,16 @@ static func _test_3d_world_pipeline(r) -> void:
 	var l0 := EvoWorldCoords.lane_offset("0,0", "1,0", 0)
 	var l1 := EvoWorldCoords.lane_offset("1,0", "0,0", 0)
 	r._assert(is_equal_approx(l0, -l1) and absf(l0) > 0.01, "EvoWorldCoords.lane_offset separates opposing traffic lanes symmetrically")
+
+	# BUG-P1-31: 3D bidirectional sample_ground_path(A, B, 0.5) vs (B, A, 0.5) must separate cleanly in world space
+	var p_a := EvoWorldCoords.hex_id_to_world(st, "-1,0", 0.04)
+	var p_b := EvoWorldCoords.hex_id_to_world(st, "1,0", 0.04)
+	var lat_ab := EvoWorldCoords.lane_offset("-1,0", "1,0", 0, 0.24)
+	var lat_ba := EvoWorldCoords.lane_offset("1,0", "-1,0", 0, 0.24)
+	var mid_ab := EvoWorldCoords.sample_ground_path(p_a, p_b, 0.5, st, lat_ab)
+	var mid_ba := EvoWorldCoords.sample_ground_path(p_b, p_a, 0.5, st, lat_ba)
+	var xz_sep := Vector2(mid_ab.x - mid_ba.x, mid_ab.z - mid_ba.z).length()
+	r._assert(xz_sep >= 0.20, "BUG-P1-31: 3D sample_ground_path separates opposing lanes A->B vs B->A in XZ (sep=%.3f)" % xz_sep)
 
 	var arc_mid := EvoWorldCoords.sample_arc(Vector3(0, 0.5, 0), Vector3(2, 0.5, 0), 1.4, 0.5)
 	var cubic_mid := EvoWorldCoords.sample_cubic_arc(Vector3(0, 0.5, 0), Vector3(2, 0.5, 0), 1.4, 0.5)
@@ -636,8 +648,7 @@ static func _test_3d_world_pipeline(r) -> void:
 	inter.replay_single_event({"type": "walled_union", "from_hex": "-1,0", "to_hex": "1,0", "actor_name": i_a.name, "target_name": i_b.name})
 	r._assert(not inter._temp_spotlight_entry.is_empty(), "replay_single_event spawns immediate temporary spotlight arc")
 
-	# Regression: vassal spotlight + clear_spotlight_event() + _process(0.1) leaks 0 crown tethers & runs cleanly
-	var crowns_before := inter._crown_tethers.size()
+	# Regression: vassal spotlight + clear_spotlight_event() + _process(0.1) leaks 0 temp nodes & reset_world_state() clears spotlight/replay (BUG-P1-30)
 	for _vc in range(3):
 		inter.set_spotlight_event("-1,0", "1,0", "vassal")
 		inter._process(0.1)
@@ -647,7 +658,17 @@ static func _test_3d_world_pipeline(r) -> void:
 	inter._process(0.1)
 	inter.clear_spotlight_event()
 	inter._process(0.1)
-	r._assert(inter._crown_tethers.size() == crowns_before, "Vassal spotlight + clear_spotlight_event + _process(0.1) leaves zero leaked _crown_tethers")
+	r._assert(
+		inter._temp_spotlight_entry.is_empty() and inter._spotlight_temp_root.get_child_count() == 0,
+		"Vassal spotlight + clear_spotlight_event + _process(0.1) leaves zero leaked spotlight nodes"
+	)
+
+	inter.set_spotlight_event("-1,0", "1,0", "raid")
+	inter.reset_world_state()
+	r._assert(
+		not inter._spotlight_active and inter._last_replay_sig == "" and inter._temp_spotlight_entry.is_empty() and inter._arc_entries.is_empty(),
+		"BUG-P1-30: EvoInteractions3D.reset_world_state() clears active spotlight, replay signature, and entries"
+	)
 
 	# Regression: bidirectional mutual trade pair deduplicates to 1 golden corridor (2 opposing carts, not 4)
 	st_int.turn_events = [
@@ -674,7 +695,7 @@ static func _test_3d_world_pipeline(r) -> void:
 	main.camera.set_yaw(0.6, true)
 	main.camera.apply_preset("reset_orbit", true)
 	main.camera.focus_world_pair(Vector3(-2.0, 0.5, 0.0), Vector3(2.0, 0.5, 0.0))
-	r._assert(is_equal_approx(p_low, 30.0) and is_equal_approx(p_tac, 58.0) and is_equal_approx(main.camera.get_yaw(), EvoCameraRig3D.DEFAULT_YAW), "EvoCameraController applies low/tactical/reset_orbit presets and focus_world_pair cleanly")
+	r._assert(is_equal_approx(p_low, 30.0) and is_equal_approx(p_tac, 58.0) and is_equal_approx(main.camera.get_yaw(), EvoCameraController.DEFAULT_YAW), "EvoCameraController applies low/tactical/reset_orbit presets and focus_world_pair cleanly")
 	var label_data := main.world_renderer.get_settlement_label_data()
 	r._assert(label_data.size() == main.world_state.demes.size() and label_data[0].has("action_tag") and label_data[0].has("food_ratio"), "EvoWorldRenderer.get_settlement_label_data provides structured Layer 3 nameplate payloads")
 
@@ -691,14 +712,14 @@ static func _test_3d_world_pipeline(r) -> void:
 static func _test_obsidian_atlas_hud_and_modals(r) -> void:
 	print("-- Testing Obsidian Atlas HUD, Semantic Palette, Widgets, Zero Popup Overlap & Modals --")
 
-	# 1. EvoUiStyle 49+ semantic interaction palette coverage
-	r._assert(EvoUiStyle.INTERACTION_COLORS.size() >= 49, "EvoUiStyle.INTERACTION_COLORS defines >= 49 semantic interaction types (has %d)" % EvoUiStyle.INTERACTION_COLORS.size())
+	# 1. EvoVisualPalette 49+ semantic interaction palette coverage & EvoUiStyle delegation
+	r._assert(EvoVisualPalette.INTERACTION_META.size() >= 49, "EvoVisualPalette.INTERACTION_META defines >= 49 semantic interaction types (has %d)" % EvoVisualPalette.INTERACTION_META.size())
 	var all_events_styled := true
 	for ev_type in EvoTypes.EVENT_TYPES:
-		if not EvoUiStyle.INTERACTION_COLORS.has(ev_type) or not EvoUiStyle.INTERACTION_CATEGORIES.has(ev_type) or not EvoUiStyle.INTERACTION_TAGS.has(ev_type):
+		if not EvoVisualPalette.INTERACTION_META.has(ev_type) or EvoUiStyle.get_interaction_tag(ev_type) == "EVT":
 			all_events_styled = false
 			break
-	r._assert(all_events_styled, "Every canonical event type in EvoTypes.EVENT_TYPES has explicit color, category, and 3-char tag in EvoUiStyle")
+	r._assert(all_events_styled, "Every canonical event type in EvoTypes.EVENT_TYPES has explicit color, category, and 3-char tag in EvoVisualPalette/EvoUiStyle")
 
 	# Defense posture & village tier formatting in ES & EN
 	for p_case in [
@@ -780,7 +801,7 @@ static func _test_obsidian_atlas_hud_and_modals(r) -> void:
 
 	# 4. Cognitive settings, Dual-Model Duel, & Ollama Blocking Popups
 	EvoUserSettings.config_path_override = ""
-	r._assert(EvoUserSettings.get_config_dir().ends_with("/.config/Evolution"), "Default config dir points to ~/.config/Evolution")
+	r._assert(EvoUserSettings.get_config_dir() == OS.get_user_data_dir(), "Default config dir points to OS.get_user_data_dir()")
 	EvoUserSettings.config_path_override = r._suite_cfg_path
 	r._assert(EvoUserSettings.cognitive_mode == EvoUserSettings.MODE_CHAT_JSON and not EvoUserSettings.dual_model_duel, "Default cognitive engine uses chat_json single-pinned model")
 	r._assert(EvoDecisionModel.resolve_model_for_slot("A") == EvoUserSettings.DEFAULT_PRIMARY_MODEL and EvoDecisionModel.resolve_model_for_slot("B") == EvoUserSettings.DEFAULT_PRIMARY_MODEL, "Slots A & B share single pinned chat model by default")
@@ -1206,7 +1227,7 @@ static func _test_obsidian_atlas_hud_and_modals(r) -> void:
 	(lab.sliders["spatial_mobility"] as HSlider).value = 0.80
 	(lab.sliders["metabolic_cost"] as HSlider).value = 0.0
 	lab._update_thermodynamics_preview()
-	var thermo_ov: EvoLabThermoForm.ThermoThresholdOverlay = lab._thermo_overlay as EvoLabThermoForm.ThermoThresholdOverlay
+	var thermo_ov: EvoLabTraitTab.ThermoThresholdOverlay = lab._thermo_overlay as EvoLabTraitTab.ThermoThresholdOverlay
 	r._assert(thermo_ov != null and thermo_ov.c_req > 0.5 and not thermo_ov.is_balanced, "EvoLabModal ThermoThresholdOverlay tracks C_req threshold and detects thermodynamic deficit")
 	lab._auto_balance_vector()
 	r._assert(thermo_ov.is_balanced and thermo_ov.c_actual >= thermo_ov.c_req - 0.01, "EvoLabModal auto-balance raises C_actual to meet C_req threshold")
@@ -1218,27 +1239,33 @@ static func _test_obsidian_atlas_hud_and_modals(r) -> void:
 static func _test_domain_regressions_and_stats(r) -> void:
 	print("-- Testing Domain Regressions, Disused Connections, Rural Quota, Stats History & Sprites --")
 
-	# 1. Pixel-art sprite asset inventory integrity
-	EvoPixelArtGen.ensure_all_assets()
-	var total_sprites := 0
-	for group in [
-		["terrain", EvoPixelArtGen.TERRAIN_SPRITES],
-		["villages", EvoPixelArtGen.VILLAGE_SPRITES],
-		["ui", EvoPixelArtGen.UI_SPRITES]
-	]:
-		var folder: String = group[0]
-		var names: Array = group[1]
-		for s_name in names:
-			var path := "res://assets/sprites/%s/%s.png" % [folder, s_name]
-			var tex := EvoPixelArtGen.get_texture(s_name)
-			r._assert(FileAccess.file_exists(ProjectSettings.globalize_path(path)) and tex != null and tex.get_width() > 0, "Sprite asset valid: %s" % path)
-			total_sprites += 1
-	r._assert(total_sprites >= 60, "All %d sprite assets verified" % total_sprites)
+	# 1. All 10 Hotbar VectorGlyph tool icons render cleanly with zero legacy pixel_art_gen / assets/sprites dependencies (BUG-P0-01 + BUG-P1-23)
+	var hotbar_check := EvoHudHotbarDock.new()
+	hotbar_check.setup("en")
+	var expected_tool_glyphs: Array[String] = [
+		"tool_inspect", "tool_tropical", "tool_savanna", "tool_arid", "tool_tundra",
+		"tool_raise", "tool_lower", "tool_enrich", "tool_deplete", "tool_sealevel"
+	]
+	var seen_glyphs: Dictionary = {}
+	for i in range(hotbar_check._slot_glyphs.size()):
+		var g: EvoUiWidgets.VectorGlyph = hotbar_check._slot_glyphs[i]
+		if g != null and g.glyph_name == expected_tool_glyphs[i]:
+			seen_glyphs[g.glyph_name] = true
+	r._assert(
+		hotbar_check._slot_glyphs.size() == 10 and seen_glyphs.size() == 10,
+		"All 10 hotbar slots render distinct EvoUiWidgets.VectorGlyph tool icons (BUG-P1-23)"
+	)
+	r._assert(
+		not FileAccess.file_exists(ProjectSettings.globalize_path("res://src/world/pixel_art_gen.gd"))
+		and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://assets/sprites")),
+		"Legacy 2D sprite generator and res://assets/sprites/ directory are completely retired (BUG-P0-01)"
+	)
+	hotbar_check.free()
 
 	# 2. Core utility & thermodynamic regressions
-	r._assert(EvoSettlementPhase.strip_migration_suffix("deme-rift-west") == "deme-rift-west", "strip_migration_suffix preserves root ID")
-	r._assert(EvoSettlementPhase.strip_migration_suffix("deme-rift-west-m3-0_0") == "deme-rift-west", "strip_migration_suffix strips migration suffix")
-	r._assert(EvoSettlementPhase.strip_migration_suffix("deme-rift-west-w2") == "deme-rift-west", "strip_migration_suffix strips warband suffix")
+	r._assert(EvoTypes.strip_migration_suffix("deme-rift-west") == "deme-rift-west", "strip_migration_suffix preserves root ID")
+	r._assert(EvoTypes.strip_migration_suffix("deme-rift-west-m3-0_0") == "deme-rift-west", "strip_migration_suffix strips migration suffix")
+	r._assert(EvoTypes.strip_migration_suffix("deme-rift-west-w2") == "deme-rift-west", "strip_migration_suffix strips warband suffix")
 	r._assert(EvoDecisionModel.resolve_model_for_slot("B", "d3:4b", "tev1:4b") == "tev1:4b", "resolve_model_for_slot assigns Slot B to secondary model")
 
 	var mountain_cell := EvoTypes.HexCell.new()
@@ -1250,10 +1277,16 @@ static func _test_domain_regressions_and_stats(r) -> void:
 
 	var high_vec := EvoTypes.BiophysicalVector.new(0.0, 1.0, 0.30, 1.0, 1.0, 0.0)
 	var balanced_high := EvoThermodynamics.validate_and_balance_thermodynamics(high_vec, false)
-	r._assert(is_equal_approx(balanced_high.metabolic_cost, 1.0) and is_equal_approx(balanced_high.ecological_impact, 0.10), "validate_and_balance_thermodynamics caps metabolic_cost at 1.0 and preserves excess ecological_impact")
+	var balanced_eval := EvoThermodynamics.evaluate_thermodynamics(balanced_high)
+	r._assert(
+		is_equal_approx(balanced_high.metabolic_cost, 1.0)
+		and is_equal_approx(balanced_high.ecological_impact, -0.20)
+		and bool(balanced_eval["is_balanced"]),
+		"validate_and_balance_thermodynamics caps metabolic_cost at 1.0 and sets ecological_impact == -0.20 with is_balanced == true"
+	)
 
 	# 3. Disused connections aging lifecycle
-	var life_state := EvoCatalog.create_preset_world("preset-finite-island", "es")
+	var life_state := EvoPresets.create_preset_world("preset-finite-island", "es")
 	var ld1: EvoTypes.Deme = life_state.demes["deme-island-1"]
 	var ld2: EvoTypes.Deme = life_state.demes["deme-island-2"]
 	_reset_savanna_board(life_state)
@@ -1348,7 +1381,7 @@ static func _test_domain_regressions_and_stats(r) -> void:
 
 	for g_idx in range(20, 20 + EvoTypes.STATS_HISTORY_LIMIT + 15):
 		st_hist.generation = g_idx
-		EvoTypes.record_turn_stats(st_hist)
+		EvoWorldStats.record_turn_stats(st_hist)
 	r._assert(st_hist.stats_history.size() == EvoTypes.STATS_HISTORY_LIMIT, "record_turn_stats caps stats_history at STATS_HISTORY_LIMIT")
 
 	var sd: EvoTypes.Deme = st_hist.demes.values()[0]
@@ -1407,8 +1440,8 @@ static func _test_clarity_and_stability_regressions(r) -> void:
 		"EvoCameraController scenario default yaws frame Rift (+30 deg), Four Realms (0.18), and Darwin (0.0)"
 	)
 	r._assert(
-		is_equal_approx(EvoCameraRig3D.DEFAULT_PITCH_DEG, 55.0),
-		"EvoCameraRig3D.DEFAULT_PITCH_DEG is locked at 55.0"
+		is_equal_approx(EvoCameraController.DEFAULT_PITCH_DEG, 55.0),
+		"EvoCameraController.DEFAULT_PITCH_DEG is locked at 55.0"
 	)
 
 	var hm_cell := EvoTypes.HexCell.new()
@@ -1781,8 +1814,8 @@ static func _test_clarity_and_stability_regressions(r) -> void:
 	var bg_lin := EvoUiStyle.BG_MSG_PARCHMENT.srgb_to_linear()
 	var bg_lum := 0.2126 * bg_lin.r + 0.7152 * bg_lin.g + 0.0722 * bg_lin.b
 	var min_contrast := 99.0
-	for ev_k in EvoUiStyle.INTERACTION_COLORS.keys():
-		var ink := EvoUiStyle.get_parchment_ink_color(EvoUiStyle.INTERACTION_COLORS[ev_k] as Color)
+	for ev_k in EvoVisualPalette.INTERACTION_META.keys():
+		var ink := EvoUiStyle.get_parchment_ink_color(EvoVisualPalette.get_interaction_color(str(ev_k)))
 		var fg_lin := ink.srgb_to_linear()
 		var fg_lum := 0.2126 * fg_lin.r + 0.7152 * fg_lin.g + 0.0722 * fg_lin.b
 		var cr := (bg_lum + 0.05) / (fg_lum + 0.05)
@@ -1806,3 +1839,215 @@ static func _test_clarity_and_stability_regressions(r) -> void:
 		"Urban hearth lights remain non-blowout (max_energy=%.2f <= 0.55)" % max_hearth_energy
 	)
 	s3d.free()
+
+	_test_v1_integration_regressions(r)
+
+
+static func _test_v1_integration_regressions(r) -> void:
+	print("-- Testing v1.0 Integration, UI, Wiring & Release Hygiene Regressions --")
+
+	# 1. BUG-P1-28: make_button_style(border_left) isolates cache keys without mutating shared entries
+	var sty_base := EvoUiStyle.make_button_style(EvoUiStyle.BG_ELEVATED, EvoUiStyle.BORDER_DEFAULT, 1, 10, 6)
+	var sty_accent := EvoUiStyle.make_button_style(EvoUiStyle.BG_ELEVATED, EvoUiStyle.BORDER_DEFAULT, 1, 10, 6, 4)
+	r._assert(
+		sty_base != sty_accent and sty_base.border_width_left == 1 and sty_accent.border_width_left == 4,
+		"BUG-P1-28: EvoUiStyle.make_button_style(border_left=4) caches cleanly without mutating default style"
+	)
+
+	# 2. BUG-P2-21: EN short_toast_actor strips English Hominids/Clan suffixes
+	r._assert(
+		EvoHudBannersToasts.short_toast_actor("Western Forest Hominids") == "Western Forest"
+		and EvoHudBannersToasts.short_toast_actor("Northern Quarry Clan") == "Northern Quarry",
+		"BUG-P2-21: EvoHudBannersToasts.short_toast_actor strips English suffixes cleanly"
+	)
+
+	var main := _boot_main_scene(r)
+	main.hud._set_startup_blocked(false)
+	var hud: EvoMainHud = main.hud
+	var dock: EvoHudHotbarDock = hud.hotbar_dock
+
+	# 3. BUG-P2-20: Health legend thresholds aligned to 70% / 48%
+	dock.set_lens("health", true)
+	dock.set_legend_open(true)
+	var health_legend_texts: Array[String] = []
+	_collect_label_texts(dock._legend_vbox, health_legend_texts)
+	var joined_health := " ".join(health_legend_texts)
+	r._assert(
+		"70%" in joined_health and "48–69%" in joined_health and "< 48%" in joined_health,
+		"BUG-P2-20: Health legend salubrity thresholds align to simulation 0.48 / 0.70"
+	)
+	dock.set_legend_open(false)
+	dock.set_lens("biome", true)
+
+	# 4. BUG-P1-21: English Forge built-in strategy stays non-dirty and retains origin == 'base'
+	main._on_language_changed("en")
+	hud.open_lab_modal()
+	var lab: EvoLabModal = hud.lab_modal
+	lab._switch_tab("strategy")
+	lab._on_catalog_strategy_clicked("strat-cooperation")
+	var coop_def: EvoTypes.StrategyDef = main.world_state.strategies_catalog["strat-cooperation"]
+	var en_dirty := lab._strategy_tab.is_form_dirty(
+		coop_def,
+		lab.id_edit.text.strip_edges(),
+		lab.name_edit.text.strip_edges(),
+		lab.desc_edit.text.strip_edges(),
+		main.world_state,
+		"en"
+	)
+	r._assert(not en_dirty, "BUG-P1-21: Built-in strategy in English Forge is NOT marked dirty")
+	lab._on_use_strategy_slot_pressed("a")
+	var coop_after: EvoTypes.StrategyDef = main.world_state.strategies_catalog["strat-cooperation"]
+	r._assert(
+		coop_after.origin == "base" and EvoI18n.strategy_name("es", coop_after) != EvoI18n.strategy_name("en", coop_after),
+		"BUG-P1-21: Clicking Use as Strategy A in EN preserves built-in origin=='base' and ES/EN localization"
+	)
+	lab.close_modal()
+
+	# 5. BUG-P1-29: Four Realms disables Forge Use as A/B buttons and guards Gen-0 slot matching
+	main.load_preset("preset-four-realms")
+	var fr_strat_b := (main.world_state.demes["deme-realm-steppe"] as EvoTypes.Deme).strategy_id
+	hud.open_lab_modal()
+	lab._switch_tab("strategy")
+	r._assert(
+		lab.use_strategy_a_button.disabled and lab.use_strategy_b_button.disabled,
+		"BUG-P1-29: Four Realms preset disables Forge Use as Strategy A/B buttons"
+	)
+	main._on_catalog_item_saved("strategy", {"id": "strat-cooperation"})
+	r._assert(
+		(main.world_state.demes["deme-realm-steppe"] as EvoTypes.Deme).strategy_id == fr_strat_b,
+		"BUG-P1-29: Saving a strategy at Gen 0 on Four Realms does not overwrite other realms"
+	)
+	lab.close_modal()
+
+	# 6. BUG-P1-26: TreeModal diff badges render +N overflow pill for 4+ new traits without dropping 3rd+
+	var root_lin_id := str(main.world_state.lineage_tree.keys()[0])
+	var parent_lin: EvoTypes.LineageNode = main.world_state.lineage_tree[root_lin_id]
+	var child_lin := EvoTypes.LineageNode.new()
+	child_lin.id = "lin-overflow-test"
+	child_lin.name = "Overflow Clade"
+	child_lin.parent_id = root_lin_id
+	child_lin.founded_generation = 4
+	child_lin.founder_hex_id = parent_lin.founder_hex_id
+	child_lin.divergence_reason = "cultural_schism"
+	child_lin.color = "#a855f7"
+	child_lin.biological_trait_ids.assign(parent_lin.biological_trait_ids)
+	child_lin.cultural_trait_ids.assign(parent_lin.cultural_trait_ids)
+	for extra_t in ["bio-thermal-tolerance", "bio-digestive-spec", "cul-fire-processing", "cul-extraction-tools"]:
+		if not child_lin.biological_trait_ids.has(extra_t) and not child_lin.cultural_trait_ids.has(extra_t):
+			if extra_t.begins_with("bio-"):
+				child_lin.biological_trait_ids.append(extra_t)
+			else:
+				child_lin.cultural_trait_ids.append(extra_t)
+	main.world_state.lineage_tree[child_lin.id] = child_lin
+	hud.open_tree_modal(child_lin.id)
+	var diffs_for_child: Array = hud.tree_modal._canvas.diff_traits_map.get(child_lin.id, [])
+	# Simulate _draw_diff_badges overflow rule at zoom=1.0 on a 240px card
+	var sim_labels: Array[String] = []
+	var sim_shown := 0
+	for d_idx in range(diffs_for_child.size()):
+		var rem := diffs_for_child.size() - d_idx
+		var is_ov := (sim_shown >= 2 and rem > 1)
+		sim_labels.append(("+%d" % rem) if is_ov else ("+" + str(diffs_for_child[d_idx])))
+		sim_shown += 1
+		if is_ov:
+			break
+	r._assert(
+		diffs_for_child.size() >= 3 and sim_labels.size() == 3 and sim_labels[2] == ("+%d" % (diffs_for_child.size() - 2)),
+		"BUG-P1-26: TreeModal diff badges display 2 trait pills + reachable '+N' overflow pill (%s)" % str(sim_labels)
+	)
+	hud.tree_modal.close_modal()
+
+	# 7. BUG-P1-27: KEY_0 activates slot 9 (sea_level) and does NOT trigger camera Fit Map
+	main.camera.zoom_by(-0.35)
+	for _zi in range(25):
+		main.camera._process(0.05)
+	var dist_before_key0 := main.camera.get_distance()
+	var ev_k0 := InputEventKey.new()
+	ev_k0.keycode = KEY_0
+	ev_k0.pressed = true
+	hud._unhandled_key_input(ev_k0)
+	main.camera._unhandled_input(ev_k0)
+	main.camera._process(0.05)
+	r._assert(
+		hud.get_active_tool() == "sea_level" and is_equal_approx(main.camera.get_distance(), dist_before_key0),
+		"BUG-P1-27: KEY_0 equips Sea Level tool without triggering camera Fit Map"
+	)
+	dock.select_hotbar_slot(0)
+
+	# 8. BUG-P1-24 & BUG-P1-25: Lineage highlight clears on load_preset; empty hex jump syncs selected_deme_id
+	main._on_lineage_highlight_requested(root_lin_id)
+	hud._highlighted_lineage_id = root_lin_id
+	main.load_preset("preset-rift-savanna")
+	r._assert(
+		hud._highlighted_lineage_id == "" and not dock._lineage_chip.visible,
+		"BUG-P1-24: load_preset resets HUD _highlighted_lineage_id and hides lineage chip"
+	)
+	var empty_h := ""
+	for hid in main.world_state.cells.keys():
+		if (main.world_state.cells[hid] as EvoTypes.HexCell).deme_ids.is_empty():
+			empty_h = str(hid)
+			break
+	hud._on_modal_jump_to_hex(empty_h, "")
+	r._assert(
+		main.world_renderer.selected_deme_id == "" and main.world_renderer.selected_hex_id == empty_h,
+		"BUG-P1-25: Jumping to uninhabited hex clears world_renderer.selected_deme_id"
+	)
+
+	# 9. BUG-P2-15: JSON Export/Import error surfacing, round-trip & transient state reset
+	var bad_export_ok := main.export_world_json("/nonexistent_evo_dir_v1/world.json")
+	r._assert(
+		not bad_export_ok and hud.banners_toasts._toast_dot.color == EvoUiStyle.STATUS_DANGER,
+		"BUG-P2-15: Failed JSON export returns false and surfaces STATUS_DANGER toast (not STATUS_OK)"
+	)
+	var tmp_json := "/tmp/evo_v1_roundtrip_%d.json" % Time.get_ticks_usec()
+	main.world_state.generation = 7
+	var good_export_ok := main.export_world_json(tmp_json)
+	r._assert(good_export_ok and FileAccess.file_exists(tmp_json), "BUG-P2-15: Valid JSON export writes world state cleanly")
+	main._brush_dirty_eval = true
+	main._last_progress_sig = Vector3i(2, 4, 1)
+	main.world_state.generation = 0
+	var good_import_ok := main.import_world_json(tmp_json)
+	r._assert(
+		good_import_ok
+		and main.world_state.generation == 7
+		and not main._brush_dirty_eval
+		and main._last_progress_sig == Vector3i(-1, -1, 0),
+		"BUG-P2-15: Valid JSON import restores world state and resets _brush_dirty_eval & _last_progress_sig"
+	)
+	var bad_f := FileAccess.open(tmp_json, FileAccess.WRITE)
+	bad_f.store_string("{corrupt_json_payload!!!")
+	bad_f.close()
+	var bad_import_ok := main.import_world_json(tmp_json)
+	r._assert(
+		not bad_import_ok and main.world_state.generation == 7 and hud.banners_toasts._toast_dot.color == EvoUiStyle.STATUS_DANGER,
+		"BUG-P2-15: Corrupt JSON import surfaces error toast without altering current world_state"
+	)
+	DirAccess.remove_absolute(tmp_json)
+
+	# 10. BUG-P1-20 & BUG-P2-17: Ollama status_revision/probe_running gating & empty download unblock
+	var sm := hud.settings_modals
+	sm.show_ollama_offline_popup()
+	sm._last_status = {"probed": true, "connected": false, "status_revision": 3, "probe_running": false, "chat_models": [], "decision_models": [], "missing_models": []}
+	sm._on_retry_ollama_pressed()
+	# Stale revision 3 (or probe_running == true) must NOT re-open offline popup prematurely
+	sm.apply_ollama_snapshot(main.world_state, {"probed": true, "connected": false, "status_revision": 3, "probe_running": true, "chat_models": [], "decision_models": [], "missing_models": []})
+	r._assert(not sm._startup_models_checked, "BUG-P1-20: Retry connection waits for fresh status_revision > awaiting and probe_running == false")
+	sm.apply_ollama_snapshot(main.world_state, {"probed": true, "connected": true, "status_revision": 4, "probe_running": false, "chat_models": ["gemma4:e4b-it-qat"], "decision_models": ["tev1:4b"], "missing_models": []})
+	r._assert(sm._startup_models_checked and not sm.is_ollama_modal_visible() and not sm.is_startup_blocked(), "BUG-P1-20: Fresh connected probe settles retry and unblocks startup")
+	sm.show_missing_models_popup(["missing:1b"])
+	sm._pending_missing_models.clear()
+	sm._on_download_models_pressed()
+	r._assert(not sm.is_ollama_modal_visible() and not sm.is_startup_blocked(), "BUG-P2-17: Empty download list unblocks startup via set_startup_blocked(false)")
+
+	# 11. Perf Rank #6: world_labels_overlay dirty-gate skips idle redraws when stationary
+	main.world_renderer.interactions._process(5.0)
+	var first_sync := main.labels_overlay.sync_dirty_state()
+	var idle_sync := main.labels_overlay.sync_dirty_state()
+	main.world_renderer.refresh_selection(main.world_state)
+	var after_change_sync := main.labels_overlay.sync_dirty_state()
+	r._assert(
+		first_sync and not idle_sync and after_change_sync and not main.labels_overlay._cached_settlement_entries.is_empty(),
+		"Perf #6: EvoWorldLabelsOverlay caches measured settlement payloads and skips idle redraws when unchanged"
+	)
+
+	main.free()

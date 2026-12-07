@@ -15,7 +15,7 @@ Rather than commanding individual units directly, you act as the **Selective Pre
 ## Key Features
 
 ### 1. Evolutionary Strategies, Evolving 3-Axis Ethos & Multipolar Factions
-Before launching a simulation at Generation 0, you configure which **Evolutionary Strategies** (`EvoTypes.StrategyDef`) compete across the 91-hex world—either in **1v1 Strategy Duels (`A` vs. `B`)** or in the **4-Faction Crossroads Basin (`A`, `B`, `C`, `D`)**—or forge your own in the **Strategy & Trait Forge** (persisted automatically to `~/.config/Evolution/user_catalog.json`). Each strategy bundles compatible biological adaptations, cultural traditions, a natural-language **Doctrine**, and an initial **3-Axis Ethos** (`martial`, `mercantile`, `communal`) that drifts organically from actions and can erupt into a **`cultural_schism`** milestone:
+Before launching a simulation at Generation 0, you configure which **Evolutionary Strategies** (`EvoTypes.StrategyDef`) compete across the 91-hex world—either in **1v1 Strategy Duels (`A` vs. `B`)** or in the **4-Faction Crossroads Basin (`A`, `B`, `C`, `D`)**—or forge your own in the **Strategy & Trait Forge** (persisted automatically to `user://user_catalog.json` via `OS.get_user_data_dir()`, with automatic fallback migration from `~/.config/Evolution/`). Each strategy bundles compatible biological adaptations, cultural traditions, a natural-language **Doctrine**, and an initial **3-Axis Ethos** (`martial`, `mercantile`, `communal`) that drifts organically from actions and can erupt into a **`cultural_schism`** milestone:
 
 | Strategy ID | Emblem & Name (EN / ES) | Color | Bundled Traits (`bio-*` + `cul-*`) | Evolutionary Philosophy |
 | :--- | :--- | :---: | :--- | :--- |
@@ -36,7 +36,7 @@ Every scenario operates on a **`91`-hex (`map_radius = 5`, `EvoWorldCoords.HEX_R
   - **`IV · Metropolis / Metrópolis` (`tier == 4`):** Monumental walled city (`population >= 380`, or `>= 280` with `defense_tier >= 2`, `merged_count >= 1`, or multi-hex union `is_multi_hex()`); wild foraging drops to `0.40` while cultivating up to **`4` adjacent rural hinterland hexes** (`+1` bonus rural slot per extra urban district).
 - **Rural Hinterlands (`crops` & `pasture`), Defense Postures & 3-Turn Ruins (`ruin_turns`):**
   - Tier II–IV settlements automatically claim adjacent uninhabited passable hexes, converting fertile biomes into wheat fields (`crops`) and arid/tundra biomes into livestock pastures (`pasture`).
-  - Every turn, each settlement selects a **Defense Posture (`DEFENSE_POSTURES`)**: **`open_harvest`** (`100%` harvest, `25%` rural militia, `0%` crop shield), **`patrol_fields`** (`90%` harvest, `55%` rural militia, `65%` crop shield), or **`mobilized_garrison`** (`78%` harvest, `80%` rural militia, `85%` crop shield).
+  - Every turn, each settlement selects a **Defense Posture (`DEFENSE_POSTURES`)**: **`open_harvest`** (`100%` harvest, `22%` rural militia, `0%` crop shield), **`patrol_fields`** (`90%` harvest, `42%` rural militia, `50%` crop shield), or **`mobilized_garrison`** (`78%` harvest, `65%` rural militia, `80%` crop shield). Fortification tiers (`defense_tier: 1..3`) add `+35%` / `+75%` / `+125%` urban wall defense.
   - Pillaged rural parcels lose up to `26.0` biomass and are scorched into **3-turn persistent stone ruins (`ruin_turns = 3`, `has_ruins = true`)** before recovering for re-cultivation.
 - **Urban Salubrity, Epidemic Contagion & Post-Epidemic Immunity (`EvoEpidemicSalubrity`):**
   - High urban crowding (`pop / eff_K + 0.12 * max(0, tier - 2)`) and warm humid climates degrade `salubrity` (`[0.05, 1.0]`), whereas `cul-communal-conservation` (`+0.20`), `bio-k-strategy` (`+0.14`), and communal ethos (`+0.08 * communal`) bolster public health.
@@ -54,7 +54,7 @@ The simulation cleanly separates **neural agency** from **biophysical consequenc
   - Coercive powers issue **Tribute Ultimatums** (`demand_tribute`): paying establishes a **4-turn tributary vassalage** (`15%` ongoing harvest tithes) from which subjects can later break free via **`revolt`**; refusing grants the aggressor a **`casus_belli`** for punitive raids or conquest.
   - Rivals launch **Plunder Raids** (including distance-2 border-field raids), **Betrayals**, **2-Turn Walled Sieges** against fortified cities (`defense_tier: 0..3`), and **Wars of Conquest** (`conquer`).
 - **Dual Synoecism Architecture (`unite` / `accept_union`):**
-  1. **Continuous Multi-Hex Walled Unions (`urban_hex_ids`, up to `3` districts):** Established pact allies (`pact_turns >= 3`) both at **Tier $\ge 2$** fuse into a single multi-hex `Deme`, upgrading perimeter defenses (`defense_tier >= 2`), **culling shared internal wall edges** along their adjoining border, and pooling urban districts and rural quotas.
+  1. **Continuous Multi-Hex Walled Unions (`urban_hex_ids`, up to `3` districts):** Established pact allies (`pact_turns >= 3`) both at **Tier $\ge 2$** and fortified (`defense_tier >= 1`) fuse into a single multi-hex `Deme`, upgrading perimeter defenses (`defense_tier >= 2`), **culling shared internal wall edges** along their adjoining border, and pooling urban districts and rural quotas.
   2. **Asymmetric Category Absorption:** When one partner is Tier I (`max(tier) >= 2`) or combining would exceed `3` urban hexes, the lower-tier settlement is absorbed into the host city—merging population, traits, and reserves, enriching host $K$ by `+20.0`, and converting vacated adjacent hexes into cultivated hinterlands.
 - **Telegraphed Weather Cycles, Colonization Corridors & Allopatric Speciation:** Multi-turn climate shifts (`normal`, `wet_bloom`, `drought`, `frost`) are telegraphed in advance in the HUD and Situation Report. Settlements expand across 2–3 hop passable colonization corridors and diverge via allopatric speciation after `>= 10` turns of isolation, spawning child clades in `lineage_tree`.
 
@@ -136,7 +136,7 @@ Visualizes ancestral and diverged clades on a zoomable, pannable dot-grid **`Tre
 ![Phylo-Cultural Lineage Tree Modal](gh-pages/assets/img/screenshot_tree_modal.png)
 
 ### 4. Strategy & Trait Forge — Evolutionary Laboratory
-An open **3-tab catalog editor** (`Strategies`, `Biological Traits`, and `Cultural Traditions`) featuring a live **`BipolarVectorChart`**, **`ThermoThresholdOverlay`** thermodynamic conservation gauge, editable natural-language **Strategy Doctrine**, direct trait injection into active settlements, and automatic persistence to `~/.config/Evolution/user_catalog.json`.
+An open **3-tab catalog editor** (`Strategies`, `Biological Traits`, and `Cultural Traditions`) featuring a live **`BipolarVectorChart`**, **`ThermoThresholdOverlay`** thermodynamic conservation gauge, editable natural-language **Strategy Doctrine**, direct trait injection into active settlements, and automatic persistence to `user://user_catalog.json`.
 
 | Strategy Forge & Doctrine Editor | 6-Axis `BipolarVectorChart` & `ThermoThresholdOverlay` |
 | :---: | :---: |
@@ -152,7 +152,7 @@ An open **3-tab catalog editor** (`Strategies`, `Biological Traits`, and `Cultur
 | **W / A / S / D**, **Arrows**, **Left-Drag** (`Inspect`), or **Middle-Drag** | Pan the 3D camera smoothly across the 91-hex tabletop diorama |
 | **Q / E**, **Right-Drag**, or **Shift / Alt + Left-Drag** | Free **360° 3D orbit (yaw)** and **pitch tilt** ($26^\circ\text{–}74^\circ$, default $55^\circ$) |
 | **Mouse Wheel** or **+ / -** | Cursor-pivoted 3D zoom (`6.0–34.0` world units, default `15.5`) |
-| **F** (or **0**) / **R** or **Home** | **F** (or **0**): fit full map in view; **R** or **Home**: reset 3D camera to scenario default |
+| **F** / **R** or **Home** | **F**: fit full map in view; **R** or **Home**: reset 3D camera to scenario default |
 | **Space** | Toggle Play / Pause generational simulation (`0.5x` / `1x` / `3x`) |
 | **Tab** | Cycle across all **5 Map Lenses** (`Biome` $\to$ `Food` $\to$ `Health` $\to$ `Diplomacy` $\to$ `Territory`) |
 | **G** | Open / toggle the **Diplomacy & Interactions Ledger** modal |
@@ -204,7 +204,7 @@ godot --path .
 ```
 
 ### Running the Automated Test Suite
-The repository includes a headless unit, cognitive, biophysical, 3D diorama, and UI verification suite (`4` test modules, `23` test methods, `801` assertions) covering `91`-hex axial geometry, 6-axis thermodynamic conservation, dual-mode Ollama (`chat_json` & `systemone_batched`) payloads, decoupled domestic/foreign agency, tributary vassalage, 2-turn sieges, telegraphed weather, cultural schisms, epidemic contagion/immunity, multi-hex walled unions, the 3D diorama pipeline, and Obsidian Atlas HUD/modal integration:
+The repository includes a headless unit, cognitive, biophysical, 3D diorama, and live-SceneTree UI verification suite (`4` test modules) covering `91`-hex axial geometry, 6-axis thermodynamic conservation, dual-mode Ollama (`chat_json` & `systemone_batched`) payloads and resilience, decoupled domestic/foreign agency, tributary vassalage, 2-turn sieges, telegraphed weather, cultural schisms, epidemic contagion/immunity, multi-hex walled unions, the 3D diorama pipeline, and Obsidian Atlas HUD/modal integration:
 ```bash
 godot --headless --path . --script res://tests/test_runner.gd
 ```
@@ -220,14 +220,13 @@ godot --path . --script res://tests/test_visual_capture.gd
 ## Project Structure
 
 ```text
-├── assets/                 # Themes and auto-cached UI/hotbar sprites (v5_diorama_craft)
 ├── gh-pages/               # MkDocs Material documentation & 19 shared screenshots (ignored by Godot via .gdignore)
 ├── scenes/main.tscn        # Root scene entry point
 ├── src/
-│   ├── main.gd             # EvoMainController: turn loop timer, async Ollama polling, signal orchestration
-│   ├── core/               # EvoTypes, 6-axis thermodynamics, 91-hex math, 19-decision catalog, 4 presets, i18n, settings
-│   ├── engine/             # Turn engine, env/weather & milestone phases, agency/ (menu, forecast, report, policy), biophys/ (9 modules), cognitive/ (Ollama dual-mode client)
-│   ├── ui/                 # Obsidian Atlas HUD (ui_style.gd, ui_widgets.gd, hud/ top bar, stats strip, 4-tab inspector, hotbar dock, live chronicle) & 4 modals (diplomacy_modal.gd, notebook_modal.gd, tree_modal.gd, lab_modal.gd + lab/)
-│   └── world/              # 3D tabletop diorama (world_renderer.gd, world_coords.gd, world_mesh_kit.gd, hex_terrain_3d.gd, flora_props_3d.gd, settlements_3d.gd, world_atmosphere_3d.gd, interactions_3d.gd, world_labels_overlay.gd, camera_rig_3d.gd, camera_controller.gd), shaders/ (5 spatial 3D shaders), sprites/ (legacy hotbar icons)
-└── tests/                  # Headless 4-module / 23-test runner, emergence probe (sim_emergence.gd), and 19-shot visual capture script
+│   ├── main.gd             # EvoMainController: single composition root, @onready scene bindings, turn/Ollama loop, JSON I/O
+│   ├── core/               # Layer 0 (pure): EvoTypes, relations_store, world_stats, visual_palette, thermodynamics, hex_math, catalog, presets, i18n_{es,en}, user_settings
+│   ├── engine/             # Layer 1 (acyclic DAG): turn_engine, env_phase, biophys_phase, milestone_phase, trait_synthesis, macro_outcomes, decision_model, biophys/* (12), agency/* (4), cognitive/* (3)
+│   ├── ui/                 # Layer 2B (zero world imports): ui_style, ui_domain_meta, ui_widgets (VectorGlyph), main_hud, hud/* (incl. world_labels_overlay & 4 inspector tabs), lab/* (2 typed tabs), 4 fullscreen modals
+│   └── world/              # Layer 2A (zero ui/engine imports): world_renderer, world_coords, camera_controller, world_atmosphere_3d, hex_terrain_3d, terrain_lens_encoder, flora_props_3d, settlements_3d, settlement_builder, meshes/* (4), interactions/* (4), shaders/* (5)
+└── tests/                  # Live-SceneTree headless regression suite, emergence probe (sim_emergence.gd), and 19-shot visual capture script
 ```

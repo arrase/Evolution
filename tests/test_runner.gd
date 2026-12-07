@@ -6,17 +6,30 @@ var _suite_cfg_dir: String = ""
 var _suite_cfg_path: String = ""
 
 
-func _init() -> void:
+func _initialize() -> void:
+	call_deferred("_run_suite")
+
+
+func _run_suite() -> void:
 	_suite_cfg_dir = "/tmp/evolution_test_suite_%d" % Time.get_ticks_usec()
 	_suite_cfg_path = _suite_cfg_dir.path_join("settings.json")
 	EvoUserSettings.config_path_override = _suite_cfg_path
-	print("=== EVOLUTION GODOT 4 CORE SIMULATION TEST SUITE ===")
+	print("=== EVOLUTION GODOT 4 CORE SIMULATION TEST SUITE (LIVE SCENETREE) ===")
 	EvoTestCoreDomain.run(self)
 	EvoTestCognitiveOllama.run(self)
 	EvoTestEngineBiophys.run(self)
 	EvoTestUiAndWorld.run(self)
 
+	EvoOllamaClient.clear_cache()
 	EvoDecisionModel.wait_for_workers()
+	EvoMeshPrimitives.clear_cache()
+	EvoSettlements3D.clear_cache()
+	EvoInteractions3D.clear_cache()
+	EvoUiStyle.clear_cache()
+	EvoHudBannersToasts.clear_cache()
+	EvoTreeModal.clear_cache()
+	EvoNotebookModal.clear_cache()
+
 	var suite_catalog_path := _suite_cfg_dir.path_join("user_catalog.json")
 	if FileAccess.file_exists(suite_catalog_path):
 		DirAccess.remove_absolute(suite_catalog_path)
@@ -27,10 +40,7 @@ func _init() -> void:
 	EvoUserSettings.config_path_override = ""
 	print("====================================================")
 	print("PASSED: %d | FAILED: %d" % [_passed, _failed])
-	if _failed > 0:
-		quit(1)
-	else:
-		quit(0)
+	quit(1 if _failed > 0 else 0)
 
 
 func _assert(cond: bool, msg: String) -> void:

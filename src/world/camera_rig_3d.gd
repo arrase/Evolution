@@ -1,2 +1,0 @@
-class_name EvoCameraRig3D
-extends EvoCameraController

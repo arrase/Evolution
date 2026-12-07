@@ -30,7 +30,6 @@ var _layer2_events_root := Node3D.new()
 var _layer2_intentions_root := Node3D.new()
 var _spotlight_temp_root := Node3D.new()
 
-var _crown_tethers: Array = [] # kept empty for Wave-1 test compatibility
 var _raw_inter_hex: Array[Dictionary] = []
 var _raw_solo_items: Array[Dictionary] = []
 var _arc_entries: Array[Dictionary] = []
@@ -91,7 +90,6 @@ func reset_world_state() -> void:
 	_layer1_root.clear()
 	_arc_entries.clear()
 	_solo_entries.clear()
-	_crown_tethers.clear()
 
 
 func rebuild(
@@ -112,7 +110,6 @@ func rebuild(
 	_clear_temp_spotlight()
 	_arc_entries.clear()
 	_solo_entries.clear()
-	_crown_tethers.clear()
 
 	var collected := _collect_turn_interactions(state)
 	_raw_inter_hex = collected["inter_hex"]
@@ -122,7 +119,7 @@ func rebuild(
 	var layer_b_cart_pairs: Dictionary = {}
 	for ev in rendered_inter:
 		if EvoInteractionSpecs.is_layer_b_cart_type(str(ev["type"])):
-			layer_b_cart_pairs[EvoTypes.make_pair_key(str(ev["from_hex"]), str(ev["to_hex"]))] = true
+			layer_b_cart_pairs[EvoRelationsStore.make_pair_key(str(ev["from_hex"]), str(ev["to_hex"]))] = true
 
 	_layer1_root.rebuild(state, layer_b_cart_pairs)
 	_build_layer2_interactions(state, rendered_inter, _raw_solo_items)
@@ -385,7 +382,7 @@ func _collect_turn_interactions(state: EvoTypes.WorldState) -> Dictionary:
 
 		var canon := EvoInteractionSpecs.canonical_flow_key(ev_type)
 		if ev_type in ["trade", "exchange"] and bool(ev.get("mutual", false)):
-			var mpair := EvoTypes.make_pair_key(str(ev.get("from_deme", fh)), str(ev.get("to_deme", th)))
+			var mpair := EvoRelationsStore.make_pair_key(str(ev.get("from_deme", fh)), str(ev.get("to_deme", th)))
 			covered["%s>%s:%s" % [fh, th, canon]] = true
 			covered["%s>%s:%s" % [th, fh, canon]] = true
 			if mutual_trade_pairs.has(mpair):
@@ -461,7 +458,7 @@ func _build_layer2_interactions(
 	var pair_band_counts: Dictionary = {}
 	for ev in inter_hex:
 		var ev_type := str(ev["type"])
-		var slot_key := "%s|%s" % [EvoTypes.make_pair_key(str(ev["from_hex"]), str(ev["to_hex"])), EvoInteractionSpecs.arc_band_name(ev_type)]
+		var slot_key := "%s|%s" % [EvoRelationsStore.make_pair_key(str(ev["from_hex"]), str(ev["to_hex"])), EvoInteractionSpecs.arc_band_name(ev_type)]
 		var lane_idx := int(pair_band_counts[slot_key]) if pair_band_counts.has(slot_key) else 0
 		pair_band_counts[slot_key] = lane_idx + 1
 		_arc_entries.append(_create_arc_entry(state, ev, lane_idx, _layer2_events_root, false, false))
@@ -504,7 +501,7 @@ func _build_intentions(state: EvoTypes.WorldState) -> void:
 		if to_hex == "" or from_hex == to_hex or not state.cells.has(from_hex) or not state.cells.has(to_hex):
 			continue
 
-		var pk := EvoTypes.make_pair_key(from_hex, to_hex)
+		var pk := EvoRelationsStore.make_pair_key(from_hex, to_hex)
 		var lane_idx := int(lane_counts[pk]) if lane_counts.has(pk) else 0
 		lane_counts[pk] = lane_idx + 1
 
@@ -553,7 +550,7 @@ func _create_arc_entry(
 	var ribbon_pts := EvoRouteGeometry.slice_polyline(arc_pts, 0.14 if is_dual else 0.0, 0.86 if is_dual else 0.88)
 	var arc_len := EvoRouteGeometry.polyline_length(ribbon_pts)
 
-	var base_col := EvoUiStyle.get_interaction_color(ev_type)
+	var base_col := EvoVisualPalette.get_interaction_color(ev_type)
 	var sec_col := EvoInteractionSpecs.secondary_color(ev_type, base_col, ev)
 	var pattern_mode := 3 if is_intention else EvoInteractionSpecs.pattern_mode_for(ev_type)
 	var flow_speed := EvoInteractionSpecs.flow_speed_for(ev_type, is_intention)
@@ -672,7 +669,7 @@ func _create_solo_entry(
 	parent.add_child(root)
 
 	var base_pos := EvoWorldCoords.hex_id_to_world(state, hex_id, 0.04)
-	var col := EvoUiStyle.get_interaction_color(ev_type)
+	var col := EvoVisualPalette.get_interaction_color(ev_type)
 	var sec_col := EvoInteractionSpecs.secondary_color(ev_type, col, ev)
 
 	var aura_mat := _make_arc_shader_mat(col, sec_col, 4 if ev_type == "epidemic" else 1, 1.0, 0.34, 1.4, 0.56)
@@ -1381,7 +1378,7 @@ func _build_badge_record(entry: Dictionary, is_temp: bool) -> Dictionary:
 
 
 func _is_entry_visible(entry: Dictionary) -> bool:
-	return EvoUiStyle.matches_interaction_filter(str(entry["event_type"]), _active_filter)
+	return EvoVisualPalette.matches_interaction_filter(str(entry["event_type"]), _active_filter)
 
 
 func _raw_event_involves_deme(state: EvoTypes.WorldState, ev: Dictionary, deme_id: String) -> bool:

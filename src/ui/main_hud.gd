@@ -29,9 +29,7 @@ signal chronicle_entry_unhovered()
 signal chronicle_entry_clicked(from_hex: String, to_hex: String, event_type: String, reason: String)
 signal quit_requested()
 
-const PRESET_LIST: Array[String] = EvoHudTopBar.PRESET_LIST
 const DEFAULT_EXPORT_PATH: String = "user://evolution_world_state.json"
-const HOTBAR_SLOTS_DEF: Array[Dictionary] = EvoHudHotbarDock.HOTBAR_SLOTS_DEF
 
 var _world_state: EvoTypes.WorldState = null
 var _lang: String = "es"
@@ -50,12 +48,8 @@ var inspector_panel: EvoHudInspectorPanel
 var banners_toasts: EvoHudBannersToasts
 
 # Public references preserved for external & test access
-var strategy_a_swatch: ColorRect
 var strategy_a_option: OptionButton
-var strategy_b_swatch: ColorRect
 var strategy_b_option: OptionButton
-var matchup_reset_button: Button
-var deme_selector_option: OptionButton
 var deme_strategy_label: Label
 
 # Full-screen Modals
@@ -72,13 +66,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = EvoUiStyle.get_theme()
 	_build_ui()
-	set_process(true)
 	set_process_unhandled_key_input(true)
-
-
-func _process(_delta: float) -> void:
-	if settings_modals != null:
-		settings_modals.poll_ollama(_world_state)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -87,35 +75,33 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var ke := event as InputEventKey
 	if not ke.pressed or ke.echo:
 		return
-	if get_viewport() != null:
-		var focus := get_viewport().gui_get_focus_owner()
-		if focus is LineEdit or focus is TextEdit:
-			return
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit:
+		return
 	if has_blocking_modal():
 		return
 	if ke.keycode == KEY_TAB:
 		hotbar_dock.cycle_lens()
-		if get_viewport() != null:
-			get_viewport().set_input_as_handled()
+		get_viewport().set_input_as_handled()
 		return
 	var slot_idx := _slot_index_for_keycode(ke.keycode)
 	if slot_idx >= 0:
 		hotbar_dock.select_hotbar_slot(slot_idx)
-		if get_viewport() != null and ke.keycode != KEY_0 and ke.keycode != KEY_KP_0:
-			get_viewport().set_input_as_handled()
+		get_viewport().set_input_as_handled()
 
 
 func setup(world_state: EvoTypes.WorldState, lang: String = "es") -> void:
 	if top_bar == null:
 		_ready()
-	_lang = lang
-	set_world_state(world_state)
-	set_language(lang)
+	set_language(lang, false)
+	set_world_state(world_state, true)
 
 
-func set_world_state(world_state: EvoTypes.WorldState) -> void:
+func set_world_state(world_state: EvoTypes.WorldState, refresh_now: bool = true) -> void:
 	_world_state = world_state
 	_last_shown_macro_outcome = ""
+	_highlighted_lineage_id = ""
+	hotbar_dock.set_highlighted_lineage("")
 	if _world_state != null:
 		top_bar.refresh_strategies(_world_state, _lang)
 		if _selected_deme_id == "" or not _world_state.demes.has(_selected_deme_id):
@@ -127,7 +113,8 @@ func set_world_state(world_state: EvoTypes.WorldState) -> void:
 				_selected_deme_id = ""
 		if not _world_state.cells.has(_selected_hex_id) and not _world_state.cells.is_empty():
 			_selected_hex_id = str(_world_state.cells.keys()[0])
-	refresh(_world_state)
+	if refresh_now:
+		refresh(_world_state)
 
 
 func refresh(world_state: EvoTypes.WorldState = null, is_playing_override: Variant = null) -> void:
@@ -176,10 +163,6 @@ func refresh_inspector_only(state: EvoTypes.WorldState = null) -> void:
 	inspector_panel.refresh(_world_state, _selected_deme_id, _selected_hex_id, _highlighted_lineage_id, _lang)
 
 
-func refresh_strategies(state: EvoTypes.WorldState, lang: String = "es") -> void:
-	top_bar.refresh_strategies(state, lang)
-
-
 func set_playing_state(is_playing: bool) -> void:
 	_is_playing = is_playing
 	hotbar_dock.set_playing_state(is_playing)
@@ -189,7 +172,7 @@ func set_thinking_progress(done: int, total: int, active: bool) -> void:
 	top_bar.set_thinking_progress(done, total, active)
 
 
-func set_language(lang: String) -> void:
+func set_language(lang: String, refresh_now: bool = true) -> void:
 	_lang = lang
 	top_bar.set_language(_lang)
 	stats_strip.set_language(_lang)
@@ -201,7 +184,7 @@ func set_language(lang: String) -> void:
 	tree_modal.set_language(_lang)
 	lab_modal.set_language(_lang)
 	diplomacy_modal.set_language(_lang)
-	if _world_state != null:
+	if refresh_now and _world_state != null:
 		refresh(_world_state)
 
 
@@ -342,10 +325,7 @@ func _build_ui() -> void:
 	stats_strip = EvoHudStatsStrip.new()
 	stats_strip.setup(_lang)
 	stats_strip.diplomacy_requested.connect(open_diplomacy_modal)
-	stats_strip.chart_toggled.connect(func(open: bool) -> void:
-		if open:
-			_close_other_popovers("chart")
-	)
+	stats_strip.chart_toggled.connect(_on_popover_opened.bind("chart"))
 
 	top_bar = EvoHudTopBar.new()
 	top_bar.setup(stats_strip, _lang)
@@ -353,19 +333,13 @@ func _build_ui() -> void:
 	add_child(top_bar.get_matchup_popover())
 	add_child(stats_strip.get_chart_drawer())
 
-	strategy_a_swatch = top_bar.strategy_a_swatch
 	strategy_a_option = top_bar.strategy_a_option
-	strategy_b_swatch = top_bar.strategy_b_swatch
 	strategy_b_option = top_bar.strategy_b_option
-	matchup_reset_button = top_bar.matchup_reset_button
 
-	top_bar.preset_selected.connect(func(pid: String) -> void: preset_selected.emit(pid))
-	top_bar.matchup_changed.connect(func(a: String, b: String) -> void: matchup_changed.emit(a, b))
-	top_bar.matchup_reset_requested.connect(func() -> void: matchup_reset_requested.emit())
-	top_bar.matchup_popover_toggled.connect(func(open: bool) -> void:
-		if open:
-			_close_other_popovers("matchup")
-	)
+	top_bar.preset_selected.connect(preset_selected.emit)
+	top_bar.matchup_changed.connect(matchup_changed.emit)
+	top_bar.matchup_reset_requested.connect(matchup_reset_requested.emit)
+	top_bar.matchup_popover_toggled.connect(_on_popover_opened.bind("matchup"))
 	top_bar.notebook_requested.connect(open_notebook_modal)
 	top_bar.tree_requested.connect(open_tree_modal)
 	top_bar.diplomacy_requested.connect(open_diplomacy_modal)
@@ -376,49 +350,30 @@ func _build_ui() -> void:
 	hotbar_dock = EvoHudHotbarDock.new()
 	hotbar_dock.setup(_lang)
 	add_child(hotbar_dock)
-	hotbar_dock.play_pause_toggled.connect(func(playing: bool) -> void:
-		_is_playing = playing
-		play_pause_toggled.emit(playing)
-	)
-	hotbar_dock.step_requested.connect(func() -> void: step_generation_requested.emit())
-	hotbar_dock.speed_cycled.connect(func(idx: int) -> void: speed_changed.emit(idx))
-	hotbar_dock.follow_events_toggled.connect(func(on: bool) -> void: follow_events_toggled.emit(on))
-	hotbar_dock.lens_changed.connect(func(l_id: String) -> void: lens_changed.emit(l_id))
-	hotbar_dock.legend_toggled.connect(func(open: bool) -> void:
-		if open:
-			_close_other_popovers("legend")
-	)
-	hotbar_dock.interaction_filter_changed.connect(func(f_id: String) -> void: interaction_filter_changed.emit(f_id))
-	hotbar_dock.intentions_toggled.connect(func(on: bool) -> void: intentions_toggled.emit(on))
-	hotbar_dock.fit_map_requested.connect(func() -> void: camera_preset_requested.emit("fit", 0.0))
-	hotbar_dock.tool_changed.connect(func(t_id: String, sub: String, rad: int) -> void: tool_changed.emit(t_id, sub, rad))
-	hotbar_dock.sea_level_change_requested.connect(func(delta: float) -> void: sea_level_change_requested.emit(delta))
+	hotbar_dock.play_pause_toggled.connect(_on_hotbar_play_pause_toggled)
+	hotbar_dock.step_requested.connect(step_generation_requested.emit)
+	hotbar_dock.speed_cycled.connect(speed_changed.emit)
+	hotbar_dock.follow_events_toggled.connect(follow_events_toggled.emit)
+	hotbar_dock.lens_changed.connect(lens_changed.emit)
+	hotbar_dock.legend_toggled.connect(_on_popover_opened.bind("legend"))
+	hotbar_dock.interaction_filter_changed.connect(interaction_filter_changed.emit)
+	hotbar_dock.intentions_toggled.connect(intentions_toggled.emit)
+	hotbar_dock.fit_map_requested.connect(camera_preset_requested.emit.bind("fit", 0.0))
+	hotbar_dock.tool_changed.connect(tool_changed.emit)
+	hotbar_dock.sea_level_change_requested.connect(sea_level_change_requested.emit)
 
 	# 3. Settings Popover & Blocking Ollama Modal
 	settings_modals = EvoHudSettingsModals.new()
 	settings_modals.setup(_lang)
 	add_child(settings_modals)
-	settings_modals.settings_popover_toggled.connect(func(open: bool) -> void:
-		top_bar.set_settings_active(open)
-		if open:
-			_close_other_popovers("settings")
-	)
-	settings_modals.cognitive_settings_changed.connect(_on_cognitive_settings_changed)
-	settings_modals.decision_models_changed.connect(func() -> void: decision_models_changed.emit())
-	settings_modals.settings_changed.connect(func(ap: bool, up: bool, fs: bool) -> void:
-		if _world_state != null:
-			top_bar.refresh(_world_state, _lang)
-		settings_changed.emit(ap, up, fs)
-	)
-	settings_modals.camera_preset_requested.connect(func(act: String, val: float) -> void: camera_preset_requested.emit(act, val))
-	settings_modals.language_changed.connect(func(new_lang: String) -> void:
-		set_language(new_lang)
-		language_changed.emit(new_lang)
-	)
-	settings_modals.export_requested.connect(_on_export_pressed)
-	settings_modals.import_requested.connect(_on_import_pressed)
+	settings_modals.settings_popover_toggled.connect(_on_settings_popover_toggled)
+	settings_modals.cognitive_settings_changed.connect(cognitive_settings_changed.emit)
+	settings_modals.decision_models_changed.connect(decision_models_changed.emit)
+	settings_modals.settings_changed.connect(settings_changed.emit)
+	settings_modals.camera_preset_requested.connect(camera_preset_requested.emit)
+	settings_modals.language_changed.connect(language_changed.emit)
 	settings_modals.startup_blocked_changed.connect(_on_startup_blocked_changed)
-	settings_modals.quit_requested.connect(func() -> void: quit_requested.emit())
+	settings_modals.quit_requested.connect(quit_requested.emit)
 
 	# 4. Collapsible Right Inspector Panel
 	inspector_panel = EvoHudInspectorPanel.new()
@@ -428,19 +383,18 @@ func _build_ui() -> void:
 	inspector_panel.hex_jump_requested.connect(_on_modal_jump_to_hex)
 	inspector_panel.lineage_highlight_requested.connect(_on_inspector_lineage_highlight)
 	inspector_panel.open_forge_requested.connect(_on_open_forge_requested)
-	inspector_panel.relation_hovered.connect(_on_chronicle_entry_hovered)
-	inspector_panel.relation_unhovered.connect(_on_chronicle_entry_unhovered)
-	inspector_panel.relation_clicked.connect(_on_chronicle_entry_clicked)
-	deme_selector_option = inspector_panel.get_deme_selector()
+	inspector_panel.relation_hovered.connect(chronicle_entry_hovered.emit)
+	inspector_panel.relation_unhovered.connect(chronicle_entry_unhovered.emit)
+	inspector_panel.relation_clicked.connect(chronicle_entry_clicked.emit)
 	deme_strategy_label = inspector_panel.get_strategy_label()
 
 	# 5. Live Chronicle Feed, Milestone Banner & Toasts
 	banners_toasts = EvoHudBannersToasts.new()
 	add_child(banners_toasts)
 	banners_toasts.setup(_lang)
-	banners_toasts.entry_hovered.connect(_on_chronicle_entry_hovered)
-	banners_toasts.entry_unhovered.connect(_on_chronicle_entry_unhovered)
-	banners_toasts.entry_clicked.connect(_on_chronicle_entry_clicked)
+	banners_toasts.entry_hovered.connect(chronicle_entry_hovered.emit)
+	banners_toasts.entry_unhovered.connect(chronicle_entry_unhovered.emit)
+	banners_toasts.entry_clicked.connect(chronicle_entry_clicked.emit)
 	banners_toasts.open_full_chronicle_requested.connect(open_notebook_modal)
 
 	# 6. Full-screen Modals
@@ -452,7 +406,7 @@ func _build_modals() -> void:
 	notebook_modal.visible = false
 	notebook_modal.z_index = 40
 	notebook_modal.jump_to_hex_requested.connect(_on_modal_jump_to_hex)
-	notebook_modal.entry_clicked.connect(_on_chronicle_entry_clicked)
+	notebook_modal.entry_clicked.connect(chronicle_entry_clicked.emit)
 	add_child(notebook_modal)
 
 	tree_modal = EvoTreeModal.new()
@@ -466,15 +420,31 @@ func _build_modals() -> void:
 	lab_modal.visible = false
 	lab_modal.z_index = 40
 	lab_modal.catalog_item_saved.connect(_on_lab_item_saved)
-	lab_modal.inject_trait_requested.connect(_on_lab_inject_trait)
+	lab_modal.inject_trait_requested.connect(inject_trait_requested.emit)
 	add_child(lab_modal)
 
 	diplomacy_modal = EvoDiplomacyModal.new()
 	diplomacy_modal.visible = false
 	diplomacy_modal.z_index = 40
-	diplomacy_modal.focus_pair_requested.connect(_on_chronicle_entry_clicked)
+	diplomacy_modal.focus_pair_requested.connect(chronicle_entry_clicked.emit)
 	diplomacy_modal.select_deme_requested.connect(_on_inspector_deme_selected)
 	add_child(diplomacy_modal)
+
+
+func _on_popover_opened(open: bool, popover_id: String) -> void:
+	if open:
+		_close_other_popovers(popover_id)
+
+
+func _on_hotbar_play_pause_toggled(playing: bool) -> void:
+	_is_playing = playing
+	play_pause_toggled.emit(playing)
+
+
+func _on_settings_popover_toggled(open: bool) -> void:
+	top_bar.set_settings_active(open)
+	if open:
+		_close_other_popovers("settings")
 
 
 func _close_other_popovers(except_id: String = "") -> void:
@@ -517,55 +487,6 @@ func _on_startup_blocked_changed(blocked: bool) -> void:
 		play_pause_toggled.emit(false)
 
 
-func _on_cognitive_settings_changed() -> void:
-	if cognitive_settings_changed.get_connections().is_empty():
-		settings_modals.apply_decision_models_update(_world_state)
-		if _world_state != null:
-			refresh(_world_state)
-	else:
-		if _world_state != null:
-			top_bar.refresh(_world_state, _lang)
-			top_bar.set_settings_tooltip(settings_modals.get_settings_summary_tooltip(_world_state))
-		cognitive_settings_changed.emit()
-
-
-func _on_export_pressed() -> void:
-	if _world_state == null:
-		return
-	var json_str := JSON.stringify(_world_state.to_dict(), "\t")
-	var f := FileAccess.open(DEFAULT_EXPORT_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(json_str)
-		f.close()
-	banners_toasts.show_toast(
-		EvoUiStyle.tr_text(_lang, "Mundo exportado en %s" % DEFAULT_EXPORT_PATH, "World exported to %s" % DEFAULT_EXPORT_PATH),
-		EvoUiStyle.STATUS_OK
-	)
-
-
-func _on_import_pressed() -> void:
-	if not FileAccess.file_exists(DEFAULT_EXPORT_PATH):
-		banners_toasts.show_toast(
-			EvoUiStyle.tr_text(_lang, "No existe archivo JSON guardado aún", "No saved JSON file found yet"),
-			EvoUiStyle.STATUS_WARN
-		)
-		return
-	var f := FileAccess.open(DEFAULT_EXPORT_PATH, FileAccess.READ)
-	if f == null:
-		return
-	var raw := f.get_as_text()
-	f.close()
-	var parsed: Variant = JSON.parse_string(raw)
-	if parsed is Dictionary:
-		var imported := EvoTypes.WorldState.from_dict(parsed)
-		set_world_state(imported)
-		state_imported.emit(imported)
-		banners_toasts.show_toast(
-			EvoUiStyle.tr_text(_lang, "Mundo importado desde JSON", "World imported from JSON"),
-			EvoUiStyle.STATUS_INFO
-		)
-
-
 func _on_inspector_deme_selected(deme_id: String, hex_id: String) -> void:
 	select_deme(deme_id)
 	deme_selected.emit(deme_id, hex_id)
@@ -599,29 +520,9 @@ func _on_lineage_highlight_from_modal(lineage_id: String) -> void:
 	lineage_highlight_requested.emit(lineage_id)
 
 
-func _on_chronicle_entry_hovered(from_hex: String, to_hex: String, event_type: String) -> void:
-	chronicle_entry_hovered.emit(from_hex, to_hex, event_type)
-
-
-func _on_chronicle_entry_unhovered() -> void:
-	chronicle_entry_unhovered.emit()
-
-
-func _on_chronicle_entry_clicked(from_hex: String, to_hex: String, event_type: String, reason: String) -> void:
-	chronicle_entry_clicked.emit(from_hex, to_hex, event_type, reason)
-
-
 func _on_lab_item_saved(item_type: String, item_data: Dictionary) -> void:
 	top_bar.refresh_strategies(_world_state, _lang)
-	refresh(_world_state)
 	catalog_item_saved.emit(item_type, item_data)
-
-
-func _on_lab_inject_trait(deme_id: String, trait_id: String) -> void:
-	if _world_state != null:
-		EvoCatalog.inject_trait_into_deme(_world_state, deme_id, trait_id)
-	inject_trait_requested.emit(deme_id, trait_id)
-	refresh(_world_state)
 
 
 static func _slot_index_for_keycode(keycode: int) -> int:

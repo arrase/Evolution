@@ -31,6 +31,7 @@ var interaction_filter: String = "all"
 var show_intentions: bool = false
 var replay_seconds: float = 2.0
 var replay_speed_scale: float = 1.0
+var visual_revision: int = 0
 
 var _is_left_down: bool = false
 var _did_drag: bool = false
@@ -161,12 +162,14 @@ func set_world_state(state: EvoTypes.WorldState) -> void:
 	_climate_initialized = false
 	_reset_pointer_state()
 	interactions.reset_world_state()
+	visual_revision += 1
 	if world_state != null:
 		refresh()
 
 
 func set_show_intentions(enabled: bool) -> void:
 	show_intentions = enabled
+	visual_revision += 1
 	if world_state != null:
 		interactions.update_selection(world_state, selected_deme_id, show_intentions, lang)
 		interactions.set_interaction_filter(interaction_filter)
@@ -174,6 +177,7 @@ func set_show_intentions(enabled: bool) -> void:
 
 func set_interaction_filter(filter_id: String) -> void:
 	interaction_filter = filter_id if filter_id != "" else "all"
+	visual_revision += 1
 	interactions.set_interaction_filter(interaction_filter)
 
 
@@ -186,6 +190,7 @@ func set_active_lens(lens_id: String) -> void:
 func refresh() -> void:
 	if world_state == null:
 		return
+	visual_revision += 1
 
 	interactions.replay_seconds = replay_seconds
 	interactions.replay_speed_scale = replay_speed_scale
@@ -216,6 +221,7 @@ func refresh_selection(state: EvoTypes.WorldState = null) -> void:
 		world_state = state
 	if world_state == null:
 		return
+	visual_revision += 1
 	terrain.update_lens(world_state, active_lens, selected_deme_id, highlighted_lineage_id)
 	terrain.update_selection(world_state, selected_hex_id, hovered_hex_id, _brush_hexes_for(hovered_hex_id))
 	settlements.update_highlights(world_state, selected_deme_id, highlighted_lineage_id)
@@ -236,6 +242,7 @@ func refresh_overlay(state: EvoTypes.WorldState = null) -> void:
 func refresh_village_decisions() -> void:
 	if world_state == null:
 		return
+	visual_revision += 1
 	interactions.update_selection(world_state, selected_deme_id, show_intentions, lang)
 	interactions.set_interaction_filter(interaction_filter)
 
@@ -251,14 +258,17 @@ func get_hex_world_pos(hex_id: String) -> Vector3:
 
 
 func set_spotlight_event(from_hex: String, to_hex: String, event_type: String) -> void:
+	visual_revision += 1
 	interactions.set_spotlight_event(from_hex, to_hex, event_type)
 
 
 func clear_spotlight_event() -> void:
+	visual_revision += 1
 	interactions.clear_spotlight_event()
 
 
 func replay_single_event(ev: Dictionary) -> void:
+	visual_revision += 1
 	interactions.replay_single_event(ev)
 
 
@@ -328,9 +338,9 @@ func get_settlement_label_data() -> Array[Dictionary]:
 			"is_starving": deme.get_vital_status() == "starving",
 			"pact_count": int(pact_counts.get(deme.id, 0)),
 			"action_type": act_key,
-			"action_tag": EvoUiStyle.get_interaction_tag(act_key),
-			"action_label": str(EvoUiStyle.get_interaction_callout(act_key, lang)["label"]),
-			"action_color": EvoUiStyle.get_interaction_color(act_key)
+			"action_tag": EvoVisualPalette.get_interaction_tag(act_key),
+			"action_label": str(EvoVisualPalette.get_interaction_callout(act_key, lang)["label"]),
+			"action_color": EvoVisualPalette.get_interaction_color(act_key)
 		})
 
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -346,12 +356,7 @@ func _is_brush_tool() -> bool:
 
 
 func _is_input_blocked() -> bool:
-	if is_input_blocked.is_valid():
-		return bool(is_input_blocked.call())
-	var p := get_parent()
-	if p != null and "hud" in p and p.hud != null and p.hud.has_method("has_blocking_modal"):
-		return bool(p.hud.call("has_blocking_modal"))
-	return false
+	return is_input_blocked.is_valid() and bool(is_input_blocked.call())
 
 
 func _reset_pointer_state() -> void:
@@ -371,6 +376,7 @@ func _update_hover(hit_hex: String) -> void:
 		return
 	hovered_hex_id = hit_hex
 	hovered_deme_id = next_deme
+	visual_revision += 1
 	terrain.update_selection(world_state, selected_hex_id, hovered_hex_id, _brush_hexes_for(hovered_hex_id))
 
 

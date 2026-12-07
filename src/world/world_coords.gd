@@ -322,24 +322,17 @@ static func yaw_scale_xform(pos: Vector3, yaw: float, sc: float) -> Transform3D:
 static func resolve_deme_color(
 	state: EvoTypes.WorldState,
 	deme: EvoTypes.Deme,
-	fallback: Color = Color("#E07A5F")
+	fallback: Color = EvoVisualPalette.DEFAULT_DEME_COLOR
 ) -> Color:
-	if deme.color != "":
-		return Color.from_string(deme.color, fallback)
-	if state.strategies_catalog.has(deme.strategy_id):
-		var strat: EvoTypes.StrategyDef = state.strategies_catalog[deme.strategy_id]
-		return Color.from_string(strat.color, fallback)
-	return fallback
+	return EvoVisualPalette.resolve_deme_color(deme, state, fallback)
 
 
 static func resolve_deme_color_by_id(
 	state: EvoTypes.WorldState,
 	deme_id: String,
-	fallback: Color = Color("#d4a959")
+	fallback: Color = EvoVisualPalette.ACCENT_BRASS
 ) -> Color:
-	if deme_id != "" and state.demes.has(deme_id):
-		return resolve_deme_color(state, state.demes[deme_id], fallback)
-	return fallback
+	return EvoVisualPalette.resolve_deme_color_by_id(deme_id, state, "", fallback)
 
 
 static func resolve_urban_hexes(state: EvoTypes.WorldState, deme: EvoTypes.Deme) -> Array[String]:
