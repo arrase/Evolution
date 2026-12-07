@@ -13,6 +13,7 @@ const MAX_DISTANCE: float = 34.0
 const DEFAULT_DISTANCE: float = 15.5
 const MAX_PAN_RADIUS: float = 14.0
 const DRAG_THRESHOLD_PX: float = 6.0
+const TILT_SHIFT_BLUR: float = 0.03
 
 var active_tool: String = "inspect"
 var target_pos: Vector3 = Vector3(0.0, 0.35, 0.0)
@@ -22,6 +23,7 @@ var distance: float = DEFAULT_DISTANCE
 var is_input_blocked: Callable = Callable()
 
 var _camera := Camera3D.new()
+var _camera_attributes := CameraAttributesPractical.new()
 var _desired_target: Vector3 = Vector3(0.0, 0.35, 0.0)
 var _desired_yaw: float = DEFAULT_YAW
 var _desired_pitch_deg: float = DEFAULT_PITCH_DEG
@@ -51,6 +53,10 @@ func _init() -> void:
 	_camera.fov = DEFAULT_FOV
 	_camera.near = NEAR_CLIP
 	_camera.far = FAR_CLIP
+	_camera_attributes.dof_blur_near_enabled = true
+	_camera_attributes.dof_blur_far_enabled = true
+	_camera_attributes.dof_blur_amount = TILT_SHIFT_BLUR
+	_camera.attributes = _camera_attributes
 	add_child(_camera)
 	_apply_camera_transform()
 
@@ -268,6 +274,11 @@ func _apply_camera_transform() -> void:
 	var cam_pos := target_pos + offset
 	var forward := (target_pos - cam_pos).normalized()
 	_camera.transform = Transform3D(Basis.looking_at(forward, Vector3.UP), cam_pos)
+	# Miniature tilt-shift: keep the orbit target in focus and soften what lies in front of / beyond it.
+	_camera_attributes.dof_blur_near_distance = distance * 0.88
+	_camera_attributes.dof_blur_near_transition = distance * 0.25
+	_camera_attributes.dof_blur_far_distance = distance * 1.25
+	_camera_attributes.dof_blur_far_transition = distance * 0.6
 
 
 func project_ray(screen_pos: Vector2) -> Dictionary:

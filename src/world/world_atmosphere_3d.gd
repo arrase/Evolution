@@ -104,9 +104,11 @@ func _setup_lights() -> void:
 	sun_light.light_energy = 1.22
 	sun_light.shadow_enabled = true
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun_light.directional_shadow_blend_splits = true
+	sun_light.light_angular_distance = 1.2
 	sun_light.shadow_bias = 0.025
 	sun_light.shadow_normal_bias = 1.2
-	sun_light.shadow_blur = 1.5
+	sun_light.shadow_blur = 1.0
 	sun_light.directional_shadow_max_distance = 55.0
 	sun_light.rotation_degrees = SUN_ROT_DEG
 	add_child(sun_light)
@@ -143,14 +145,21 @@ func _setup_environment() -> void:
 	environment.ambient_light_energy = 0.36
 	environment.ambient_light_sky_contribution = 0.85
 
-	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
-	environment.tonemap_exposure = 0.95
-	environment.tonemap_white = 6.0
+	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
+	environment.tonemap_exposure = 1.12
+	environment.tonemap_agx_contrast = 1.5
+	environment.adjustment_enabled = true
+	environment.adjustment_saturation = 1.12
 
 	environment.ssao_enabled = true
 	environment.ssao_radius = 0.78
 	environment.ssao_intensity = 1.65
 	environment.ssao_power = 1.55
+
+	environment.ssil_enabled = true
+	environment.ssil_radius = 1.6
+	environment.ssil_intensity = 0.65
+	environment.ssil_sharpness = 0.98
 
 	environment.glow_enabled = true
 	environment.glow_hdr_threshold = 1.65

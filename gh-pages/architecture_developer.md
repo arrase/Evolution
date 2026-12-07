@@ -1,6 +1,6 @@
 # Architecture & Developer Guide
 
-**Evolution** (`v1.0.0`) is architected around a strict acyclic layered topology in pure **GDScript 4** (**Godot `4.7.2-stable`**, `Forward Plus` Vulkan renderer, `1600×960` `canvas_items`/`expand` viewport): Layer 0 core schemas and palettes have zero engine/scene dependencies, Layer 1 simulation subsystems form an acyclic headless DAG, Layer 2A (3D Diorama) and Layer 2B (2D Obsidian Atlas HUD) have **zero cross-imports (`0 world ↔ ui`)**, and Layer 3 (`src/main.gd`) acts as the single composition root owning `WorldState`, JSON persistence, Ollama polling, and single-pass refreshes.
+**Evolution** (`v1.0.1`) is architected around a strict acyclic layered topology in pure **GDScript 4** (**Godot `4.7.2-stable`**, `Forward Plus` Vulkan renderer, `1600×960` `canvas_items`/`expand` viewport): Layer 0 core schemas and palettes have zero engine/scene dependencies, Layer 1 simulation subsystems form an acyclic headless DAG, Layer 2A (3D Diorama) and Layer 2B (2D Obsidian Atlas HUD) have **zero cross-imports (`0 world ↔ ui`)**, and Layer 3 (`src/main.gd`) acts as the single composition root owning `WorldState`, JSON persistence, Ollama polling, and single-pass refreshes.
 
 ---
 
@@ -57,7 +57,7 @@ Main (Node — EvoMainController, src/main.gd)
 
 ```text
 Evolution/
-├── project.godot                     # Godot 4.7 project config (v1.0.0, Forward Plus Vulkan, GDScript warnings, 1600x960)
+├── project.godot                     # Godot 4.7 project config (v1.0.1, Forward Plus Vulkan, GDScript warnings, 1600x960)
 ├── export_presets.cfg                # Desktop export targets (Linux x86_64, Windows x86_64, macOS Universal)
 ├── mkdocs.yml                        # MkDocs Material documentation config (docs_dir: gh-pages)
 ├── .github/workflows/                # Automated verification, pages & release pipelines
@@ -148,7 +148,7 @@ Evolution/
 │       ├── flora_props_3d.gd         # EvoFloraProps3D: instanced foliage, consolidated rock clusters, rural farms & ruins
 │       ├── settlements_3d.gd         # EvoSettlements3D: Tier I–IV × 5 styles, 1-MultiMesh banners, update_highlights(), <=8 hearth lights
 │       ├── settlement_builder.gd     # EvoSettlementBuilder: pure static architecture, interior-culled walls & grounded siege catapults
-│       ├── world_atmosphere_3d.gd    # EvoWorldAtmosphere3D: 3-point lights, ACES/SSAO/Glow/Fog, 5 climates & GPUParticles3D
+│       ├── world_atmosphere_3d.gd    # EvoWorldAtmosphere3D: 3-point lights, AgX/PCSS/SSAO/SSIL/Glow/Fog, 5 climates & GPUParticles3D
 │       ├── camera_controller.gd      # EvoCameraController: FOV 34°, 360° yaw, pitch 26°–74°, distance 6–34, F fit preset, is_input_blocked
 │       ├── meshes/                   # Procedural low-poly ArrayMesh generators & central cache (4 scripts)
 │       │   ├── mesh_primitives.gd    # EvoMeshPrimitives: SurfaceTool primitives, ring/MultiMesh factories, water normal map, clear_cache()
@@ -227,7 +227,7 @@ Every frame is rendered in Godot 4.7 Forward Plus using procedural vertex-colore
 6. **Tactical Interactions & Choreography (`src/world/interactions/*`)**:
    - `EvoInteractionSpecs` (data-driven table over `EvoVisualPalette`), `EvoRouteGeometry` (allocation-free bridge & ribbon sampling), `EvoGroundInfrastructure3D` (Layer A roads, bridges, MultiMesh vassal plinths/crowns), and `EvoInteractions3D` (Layer B arcs/actors, clutter cap `MAX_LAYER_B_ARCS = 5`, 3-beat choreography, `update_selection()`, `reset_world_state()`, `child.free()`).
 7. **Atmosphere & Weather (`EvoWorldAtmosphere3D`)**:
-   - Manages 3-point lighting, ACES Filmic tonemapping, SSAO, Glow, depth fog, **5 climate presets**, and camera-following weather `GPUParticles3D`.
+   - Manages 3-point lighting, AgX tonemapping, PCSS soft sun shadows, SSAO + SSIL bounce light, Glow, depth fog, **5 climate presets**, and camera-following weather `GPUParticles3D`.
 8. **3D Camera Controller (`EvoCameraController`)**:
    - Single unified camera controller (`FOV 34°`, 360° yaw, pitch `26°–74°` default `55°`, distance `6.0–34.0` default `15.5`, `F` fit map shortcut, injected `is_input_blocked` Callable, stationary `_process()` early return).
 9. **Layer 3 Screen-Space Overlay (`EvoWorldLabelsOverlay` in `src/ui/hud/`)**:

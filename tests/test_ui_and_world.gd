@@ -499,7 +499,24 @@ static func _test_3d_world_pipeline(r) -> void:
 	atmos.apply_climate("dry_cold", "frost", true)
 	var fog_frost := atmos.environment.fog_density
 	r._assert(wind_bloom > wind_normal and sun_drought > sun_normal and fog_frost > 0.01, "EvoWorldAtmosphere3D applies all climate lighting, fog, and wind presets")
+	r._assert(
+		atmos.environment.tonemap_mode == Environment.TONE_MAPPER_AGX
+			and atmos.environment.ssil_enabled
+			and atmos.sun_light.light_angular_distance > 0.0,
+		"EvoWorldAtmosphere3D enables AgX tonemapping, SSIL bounce light, and PCSS sun shadows"
+	)
 	atmos.free()
+
+	var tilt_cam := EvoCameraController.new()
+	var tilt_attrs := tilt_cam.get_camera().attributes as CameraAttributesPractical
+	r._assert(
+		tilt_attrs.dof_blur_near_enabled
+			and tilt_attrs.dof_blur_far_enabled
+			and tilt_attrs.dof_blur_near_distance < tilt_cam.get_distance()
+			and tilt_attrs.dof_blur_far_distance > tilt_cam.get_distance(),
+		"EvoCameraController keeps the orbit target in focus between tilt-shift near and far blur planes"
+	)
+	tilt_cam.free()
 
 	# 5. EvoHexTerrain3D across all 5 lenses + selection rings
 	var terrain := EvoHexTerrain3D.new()

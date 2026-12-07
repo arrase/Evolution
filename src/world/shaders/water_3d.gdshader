@@ -4,7 +4,7 @@ render_mode blend_mix, depth_draw_always, cull_back, diffuse_burley, specular_sc
 uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 // Seamless 128x128 procedural tile: R = 0.5 + 0.5*dH/du, G = 0.5 + 0.5*dH/dv, B = H in [0, 1]
-uniform sampler2D ripple_normal_tex : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D ripple_normal_tex : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 
 uniform vec4 shallow_color : source_color = vec4(0.175, 0.505, 0.520, 1.0); // calm coastal lagoon
 uniform vec4 mid_color : source_color = vec4(0.068, 0.255, 0.405, 1.0);     // muted cerulean
@@ -22,6 +22,11 @@ varying vec2 v_swell_slope;
 
 const mat2 ROT_OCT = mat2(vec2(0.80, -0.60), vec2(0.60, 0.80));
 const mat2 ROT_OCT_T = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+
+// sin()-stripe remapped to 0..1 that fades to its mean once its period nears pixel size (kills moire).
+float aa_stripe(float phase, float freq, float px) {
+	return mix(0.5, sin(phase) * 0.5 + 0.5, 1.0 - smoothstep(0.8, 2.5, freq * px));
+}
 
 void vertex() {
 	vec3 world_base = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -67,6 +72,7 @@ void fragment() {
 	float vertical_depth = max(0.0, v_world_pos.y - world_seabed.y);
 	float water_depth = min(vertical_depth, ray_depth * 0.85);
 	float depth_eff = mix(vertical_depth, water_depth, 0.35);
+	float lap_px = fwidth(depth_eff); // before the foam branch (uniform control flow)
 
 	// 2. Dual-scrolling seamless ripple normal lookups transformed accurately into world XZ
 	vec2 uv_a = wp * 0.155 + vec2(t * 0.045, -t * 0.032);
@@ -125,7 +131,7 @@ void fragment() {
 		float foam_fine = texture(ripple_normal_tex, wp * 1.65 - vec2(t * 0.070, t * 0.050)).b;
 		float contact_edge = 1.0 - smoothstep(0.012, 0.085 + foam_noise * 0.065, depth_eff);
 		float shore_zone = 1.0 - smoothstep(0.05, foam_depth_max, depth_eff);
-		float lap_wave = sin(depth_eff * 28.0 - t * 2.6 + foam_noise * 5.4);
+		float lap_wave = aa_stripe(depth_eff * 28.0 - t * 2.6 + foam_noise * 5.4, 28.0, lap_px) * 2.0 - 1.0;
 		float lap_foam = smoothstep(0.46, 0.82, lap_wave) * shore_zone * smoothstep(0.32, 0.68, foam_noise * 0.68 + foam_fine * 0.32);
 		foam_mask = clamp(max(contact_edge * 0.78, lap_foam * 0.58), 0.0, 1.0);
 	}

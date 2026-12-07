@@ -45,6 +45,11 @@ float fbm3(vec2 p) {
 	return v;
 }
 
+// sin()-stripe remapped to 0..1 that fades to its mean once its period nears pixel size (kills moire).
+float aa_stripe(float phase, float freq, float px) {
+	return mix(0.5, sin(phase) * 0.5 + 0.5, 1.0 - smoothstep(0.8, 2.5, freq * px));
+}
+
 vec3 cliff_base_for_biome(int biome_idx) {
 	if (biome_idx == 0) {
 		return vec3(0.145, 0.088, 0.048); // tropical_forest: mossy warm umber
@@ -71,6 +76,7 @@ void vertex() {
 }
 
 void fragment() {
+	float px = length(fwidth(v_world_pos)); // world units per pixel, uniform control flow
 	float hex_u = v_hex_meta.x;
 	float surf_type = v_hex_meta.y; // 0.0 = top plateau, 0.5 = bevel rim, 1.0 = cliff skirt
 	float sand_mask = v_geom_attr.r;
@@ -111,7 +117,7 @@ void fragment() {
 		vec3 sand_bed = vec3(0.36, 0.31, 0.19);
 		vec3 deep_bed = vec3(0.008, 0.036, 0.088);
 		top_col = mix(deep_bed, sand_bed, shelf_t);
-		float seabed_ripples = sin(wp.x * 5.2 + wp.y * 3.1 + n_mid * 4.2) * 0.5 + 0.5;
+		float seabed_ripples = aa_stripe(wp.x * 5.2 + wp.y * 3.1 + n_mid * 4.2, 6.1, px);
 		top_col *= mix(0.92, 1.10, seabed_ripples * 0.65 + n_fine * 0.35);
 		roughness = 0.92;
 	} else if (biome_tex_weight > 0.001) {
@@ -128,7 +134,7 @@ void fragment() {
 		} else if (biome_idx == 2) {
 			// arid_steppe: sculpted wind-blown desert sand ripples
 			float dune_phase = dot(wp, vec2(0.84, 0.54)) * 13.5 + n_mid * 4.4;
-			float ripple = sin(dune_phase) * 0.5 + 0.5;
+			float ripple = aa_stripe(dune_phase, 13.5, px);
 			vec3 ripple_tint = mix(vec3(0.86, 0.78, 0.69), vec3(1.10, 1.04, 0.92), ripple);
 			top_col = mix(top_col, top_col * ripple_tint, 0.78 * biome_tex_weight);
 			top_col *= mix(0.94, 1.06, n_fine);
@@ -172,8 +178,7 @@ void fragment() {
 			// Crops: deterministic per-hex furrow angle + carved sunlit soil/wheat rows
 			float angle = hash21(vec2(hex_u * 97.3, 4.17)) * 3.14159;
 			vec2 f_dir = vec2(cos(angle), sin(angle));
-			float furrow_wave = sin(dot(v_local_xz, f_dir) * 34.0 + n_fine * 0.6);
-			float ridge = furrow_wave * 0.5 + 0.5;
+			float ridge = aa_stripe(dot(v_local_xz, f_dir) * 34.0 + n_fine * 0.6, 34.0, px);
 			vec3 soil_col = vec3(0.11, 0.062, 0.026);
 			vec3 wheat_col = vec3(0.48, 0.36, 0.14);
 			vec3 crop_col = mix(soil_col, wheat_col, smoothstep(0.18, 0.82, ridge));
@@ -208,8 +213,8 @@ void fragment() {
 		vec3 cliff_base = cliff_base_for_biome(biome_idx);
 		float y_warped = v_world_pos.y + (n_mid - 0.5) * 0.24 + (n_macro - 0.5) * 0.14;
 		float strata_noise = fbm3(vec2(y_warped * 4.8, (wp.x - wp.y) * 0.55));
-		float strata_ledges = smoothstep(0.28, 0.72, sin(y_warped * 13.5 + strata_noise * 3.2) * 0.5 + 0.5);
-		float strata_fine = smoothstep(0.35, 0.75, sin(y_warped * 31.0 + n_fine * 2.2) * 0.5 + 0.5);
+		float strata_ledges = smoothstep(0.28, 0.72, aa_stripe(y_warped * 13.5 + strata_noise * 3.2, 13.5, px));
+		float strata_fine = smoothstep(0.35, 0.75, aa_stripe(y_warped * 31.0 + n_fine * 2.2, 31.0, px));
 		float crack_noise = fbm3(vec2((wp.x + wp.y) * 4.4, v_world_pos.y * 1.8));
 		vec3 strata_dark = cliff_base * 0.52;
 		vec3 strata_light = cliff_base * 1.32 + vec3(0.030, 0.024, 0.018);

@@ -31,7 +31,7 @@ hide:
   <div class="feature-card">
     <i class="fa-solid fa-cubes feature-icon"></i>
     <h3>Native 3D Tabletop Diorama</h3>
-    <p>Every <code>91</code>-hex (<code>map_radius = 5</code>, <code>HEX_RADIUS = 1.0</code>) world renders with 1-draw-call batched hex terrain (<code>EvoHexTerrain3D</code>), 5 spatial 3D shaders, instanced wind-animated flora, Tier <code>I&ndash;IV</code> &times; 5-style 3D settlements with interior-culled walls, ACES/SSAO weather atmosphere, and a full 360&deg; free-orbit 3D camera.</p>
+    <p>Every <code>91</code>-hex (<code>map_radius = 5</code>, <code>HEX_RADIUS = 1.0</code>) world renders with 1-draw-call batched hex terrain (<code>EvoHexTerrain3D</code>), 5 spatial 3D shaders, instanced wind-animated flora, Tier <code>I&ndash;IV</code> &times; 5-style 3D settlements with interior-culled walls, AgX/SSIL/PCSS weather atmosphere with MSAA + SMAA, and a full 360&deg; free-orbit tilt-shift 3D camera.</p>
     <div class="card-tags">
       <span class="card-tag">5 Spatial Shaders</span>
       <span class="card-tag">360&deg; Free Orbit</span>
