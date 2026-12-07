@@ -226,7 +226,7 @@ func _build_bilateral_relations(
 		if rel.vassal_of != "" and (rel.vassal_of == rel.id_a or rel.vassal_of == rel.id_b):
 			var vassal_id := rel.id_b if rel.vassal_of == rel.id_a else rel.id_a
 			var vpair := EvoRouteGeometry.closest_urban_pair(state, state.demes[vassal_id], state.demes[rel.vassal_of])
-			var vpair_k := EvoTypes.make_pair_key(vpair[0], vpair[1])
+			var vpair_k := EvoRelationsStore.make_pair_key(vpair[0], vpair[1])
 			var lat := EvoWorldCoords.lane_offset(vpair[0], vpair[1], 1, 0.16) if rel.pact_turns > 0 else 0.0
 			var vroute := EvoRouteGeometry.sample_route_with_bridges(state, vpair[0], vpair[1], lat, 0.34, 0.34)
 			EvoRouteGeometry.append_road_strip(vassal_road_st, vroute["points"], vroute["water"], 0.18, Color("#524b63"), Color("#b88e2c"))
@@ -273,7 +273,7 @@ func _build_active_flow_roads(
 	var handled_trade_pairs: Dictionary = {}
 	for dkey in directed_flows.keys():
 		var fl: EvoTypes.HexEdgeFlow = directed_flows[dkey]
-		var pair_k := EvoTypes.make_pair_key(fl.from_hex_id, fl.to_hex_id)
+		var pair_k := EvoRelationsStore.make_pair_key(fl.from_hex_id, fl.to_hex_id)
 		var is_mutual := directed_flows.has("%s>%s:%s" % [fl.to_hex_id, fl.from_hex_id, fl.flow_type])
 		var skip_cart := layer_b_cart_pairs.has(pair_k)
 

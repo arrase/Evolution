@@ -130,7 +130,7 @@ func _init() -> void:
 			idx + 1, matchups.size(), preset_id, strat_a, model_a, strat_b, model_b
 		])
 		var t0 := Time.get_ticks_msec()
-		var state := EvoPresets.create_preset_world(preset_id, "en", strat_a, strat_b)
+		var state := EvoTurnEngine.start_world(preset_id, "en", strat_a, strat_b, true)
 		state.rng_seed = 1337 + idx * 101
 		state.rng.seed = state.rng_seed
 		var slot_telem := {
@@ -143,7 +143,7 @@ func _init() -> void:
 			while EvoDecisionModel.has_pending_jobs():
 				OS.delay_msec(10)
 			EvoDecisionModel.apply_completed_live_results(state, "en", -1)
-			EvoDecisionModel.finalize_turn_decisions(state)
+			EvoDecisionModel.finalize_turn_decisions(state, "en")
 
 			for did in state.demes.keys():
 				var d: EvoTypes.Deme = state.demes[did]

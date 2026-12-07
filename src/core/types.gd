@@ -1167,38 +1167,3 @@ static func urban_perimeter_hex_ids(deme: Deme, state: WorldState) -> Array[Stri
 				seen[nid] = true
 				perimeter.append(nid)
 	return perimeter
-
-
-# Wave-2 compatibility shims for untouched agency/world/ui/test files.
-# Remove once callers migrate directly to EvoWorldStats and EvoRelationsStore.
-
-static func compute_world_stats(state: WorldState) -> Dictionary:
-	return EvoWorldStats.compute_world_stats(state)
-
-
-static func _is_side_b_deme(state: WorldState, d: Deme) -> bool:
-	return EvoWorldStats._is_side_b_deme(state, d)
-
-
-static func record_turn_stats(state: WorldState) -> void:
-	EvoWorldStats.record_turn_stats(state)
-
-
-static func make_pair_key(id_a: String, id_b: String) -> String:
-	return EvoRelationsStore.make_pair_key(id_a, id_b)
-
-
-static func is_pact_active(state: WorldState, id_a: String, id_b: String) -> bool:
-	return EvoRelationsStore.is_pact_active(state, id_a, id_b)
-
-
-static func is_vendetta_active(state: WorldState, id_a: String, id_b: String) -> bool:
-	return EvoRelationsStore.is_vendetta_active(state, id_a, id_b)
-
-
-static func get_relation(state: WorldState, id_a: String, id_b: String) -> Relation:
-	return EvoRelationsStore.get_relation(state, id_a, id_b)
-
-
-static func pair_partner(pair_key: String, deme_id: String) -> String:
-	return EvoRelationsStore.pair_partner(pair_key, deme_id)

@@ -45,10 +45,6 @@ var strategy_trait_checks: Dictionary:
 	get: return _strategy_tab.trait_checks
 var strategy_vector_chart: EvoUiWidgets.BipolarVectorChart:
 	get: return _strategy_tab.vector_chart
-var strategy_icon_option: OptionButton:
-	get: return _strategy_tab.icon_option
-var strategy_color_picker: ColorPickerButton:
-	get: return _strategy_tab.color_picker
 var use_strategy_a_button: Button:
 	get: return _strategy_tab.use_strategy_a_button
 var use_strategy_b_button: Button:

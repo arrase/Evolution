@@ -80,7 +80,7 @@ func set_chart_open(open: bool) -> void:
 	_chart_drawer.visible = open
 	EvoUiWidgets.set_icon_button_variant(_chart_toggle_btn, "active" if open else "ghost")
 	if open and _last_state != null:
-		_refresh_chart(_last_state, EvoTypes.compute_world_stats(_last_state))
+		_refresh_chart(_last_state, EvoWorldStats.compute_world_stats(_last_state))
 
 
 func is_chart_open() -> bool:
@@ -101,7 +101,7 @@ func refresh(state: EvoTypes.WorldState, lang: String) -> void:
 	if state == null or _slot_cards.is_empty():
 		return
 
-	var stats := EvoTypes.compute_world_stats(state)
+	var stats := EvoWorldStats.compute_world_stats(state)
 	var by_slot: Dictionary = stats["by_slot"]
 	var active_slots := _resolve_active_slots(by_slot)
 	var compact := active_slots.size() > 2
@@ -382,7 +382,7 @@ func _on_metric_selected(metric_id: String) -> void:
 	for m_id in METRIC_IDS:
 		EvoUiStyle.style_button(_metric_buttons[m_id] as Button, "active" if m_id == _active_metric else "ghost")
 	if _last_state != null:
-		_refresh_chart(_last_state, EvoTypes.compute_world_stats(_last_state))
+		_refresh_chart(_last_state, EvoWorldStats.compute_world_stats(_last_state))
 
 
 func _refresh_chart(state: EvoTypes.WorldState, current_stats: Dictionary) -> void:

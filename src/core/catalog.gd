@@ -356,19 +356,3 @@ static func inject_trait_into_deme(
 
 	sync_lineage_traits(state, deme)
 	return true
-
-
-# Wave-2 compatibility shim for untouched main.gd & test_cognitive_ollama.gd / test_ui_and_world.gd.
-# Remove once callers switch to EvoTurnEngine.start_world() / EvoPresets.create_preset_world().
-static func create_preset_world(
-	preset_id: String,
-	lang: String = "es",
-	strategy_a_id: String = DEFAULT_STRATEGY_A_ID,
-	strategy_b_id: String = DEFAULT_STRATEGY_B_ID
-) -> EvoTypes.WorldState:
-	return EvoPresets.create_preset_world(
-		preset_id,
-		lang,
-		strategy_a_id,
-		strategy_b_id
-	)

@@ -36,7 +36,7 @@ static func _test_thermodynamics(r) -> void:
 
 static func _test_catalog_and_presets(r) -> void:
 	print("-- Testing Catalog & Scientific Presets --")
-	var rift := EvoCatalog.create_preset_world("preset-rift-savanna", "es")
+	var rift := EvoPresets.create_preset_world("preset-rift-savanna", "es")
 	r._assert(rift.map_radius == 5 and rift.cells.size() == 91, "Rift Savanna radius 5 has 91 cells")
 	r._assert(
 		rift.demes.size() == 2
@@ -66,7 +66,7 @@ static func _test_catalog_and_presets(r) -> void:
 		"Opposing cultural traits cul-warrior-expansion and cul-communal-conservation are mutually exclusive"
 	)
 
-	var darwin := EvoCatalog.create_preset_world("preset-darwin-archipelago", "en")
+	var darwin := EvoPresets.create_preset_world("preset-darwin-archipelago", "en")
 	r._assert(darwin.map_radius == 5 and darwin.cells.size() == 91, "Darwin Archipelago radius 5 has 91 cells")
 	r._assert(
 		darwin.demes.size() == 2
@@ -76,7 +76,7 @@ static func _test_catalog_and_presets(r) -> void:
 	)
 	r._assert(darwin.glacial_sea_level_cycle, "Darwin Archipelago has glacial sea level cycle enabled")
 
-	var island := EvoCatalog.create_preset_world("preset-finite-island", "es")
+	var island := EvoPresets.create_preset_world("preset-finite-island", "es")
 	r._assert(island.map_radius == 5 and island.cells.size() == 91, "Finite Island radius 5 has 91 cells")
 	r._assert(
 		island.demes.size() == 2
@@ -85,7 +85,7 @@ static func _test_catalog_and_presets(r) -> void:
 		"Finite Island starts with 2 autonomous founding clans (1 Slot A, 1 Slot B)"
 	)
 
-	var four_realms := EvoCatalog.create_preset_world("preset-four-realms", "en")
+	var four_realms := EvoPresets.create_preset_world("preset-four-realms", "en")
 	r._assert(EvoCatalog.PRESET_IDS.has("preset-four-realms"), "PRESET_IDS includes preset-four-realms")
 	r._assert(four_realms.map_radius == 5 and four_realms.cells.size() == 91, "Crossroads Basin (preset-four-realms) radius 5 has 91 cells")
 	r._assert(four_realms.demes.size() == 4 and four_realms.lineage_tree.size() == 4, "preset-four-realms spawns 4 founding societies and 4 distinct lineages")
@@ -171,7 +171,7 @@ static func _test_strategy_duel_and_forge(r) -> void:
 		)
 
 	# 2. 1v1 strategy matchup initialization in create_preset_world
-	var duel_world := EvoCatalog.create_preset_world("preset-rift-savanna", "en", "strat-trade", "strat-innovation")
+	var duel_world := EvoPresets.create_preset_world("preset-rift-savanna", "en", "strat-trade", "strat-innovation")
 	r._assert(duel_world.strategy_a_id == "strat-trade" and duel_world.strategy_b_id == "strat-innovation", "Preset world records strategy_a_id and strategy_b_id")
 	var west: EvoTypes.Deme = duel_world.demes["deme-rift-west"]
 	var east: EvoTypes.Deme = duel_world.demes["deme-rift-east"]
@@ -203,7 +203,7 @@ static func _test_strategy_duel_and_forge(r) -> void:
 	r._assert(budded_daughter != null and budded_daughter.strategy_id == "strat-trade" and budded_daughter.faction_slot == "A", "Colonist budding migration preserves parent strategy_id and faction_slot")
 	r._assert(duel_world.next_deme_seq == 2 and budded_daughter != null and budded_daughter.urban_hex_ids == [budded_daughter.hex_id], "Colonist budding increments next_deme_seq and initializes daughter urban_hex_ids")
 
-	var spec_world := EvoCatalog.create_preset_world("preset-darwin-archipelago", "en", "strat-expansion", "strat-war")
+	var spec_world := EvoPresets.create_preset_world("preset-darwin-archipelago", "en", "strat-expansion", "strat-war")
 	spec_world.generation = 12
 	var darwin_founder: EvoTypes.Deme = spec_world.demes["deme-darwin-founder"]
 	(spec_world.cells[darwin_founder.hex_id] as EvoTypes.HexCell).deme_ids.erase(darwin_founder.id)
@@ -318,7 +318,7 @@ static func _test_strategy_duel_and_forge(r) -> void:
 
 static func _test_serialization(r) -> void:
 	print("-- Testing JSON Serialization Round-Trip --")
-	var state := EvoCatalog.create_preset_world("preset-rift-savanna", "es")
+	var state := EvoPresets.create_preset_world("preset-rift-savanna", "es")
 	EvoTurnEngine.advance_generation(state, "es")
 	state.recent_extinction_hexes.assign(["1,-1"])
 	state.disused_connections.append({
@@ -356,7 +356,7 @@ static func _test_serialization(r) -> void:
 	w_deme.under_siege_turns = 1
 	w_deme.besieged_by_id = "deme-rift-east"
 	w_deme.casus_belli = {"deme-rift-east": 2}
-	var s_rel := EvoTypes.get_relation(state, "deme-rift-west", "deme-rift-east")
+	var s_rel := EvoRelationsStore.get_relation(state, "deme-rift-west", "deme-rift-east")
 	s_rel.adjust_opinion("deme-rift-west", 0.35)
 	s_rel.adjust_opinion("deme-rift-east", -0.25)
 	s_rel.adjust_grievance("deme-rift-east", 0.40)
@@ -403,7 +403,7 @@ static func _test_serialization(r) -> void:
 		and int(rw_deme.casus_belli["deme-rift-east"]) == 2,
 		"Restored Deme preserves ethos, social_memory, plan, reason, envoy, inbox, siege, and casus_belli"
 	)
-	var r_rel := EvoTypes.get_relation(restored, "deme-rift-west", "deme-rift-east")
+	var r_rel := EvoRelationsStore.get_relation(restored, "deme-rift-west", "deme-rift-east")
 	r._assert(
 		is_equal_approx(r_rel.get_opinion_from("deme-rift-west"), 0.35)
 		and is_equal_approx(r_rel.get_opinion_from("deme-rift-east"), -0.25)

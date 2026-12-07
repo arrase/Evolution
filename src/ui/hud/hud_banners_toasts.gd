@@ -978,7 +978,7 @@ static func build_turn_headline_toast(state: EvoTypes.WorldState, lang: String) 
 			continue
 		var fa := str(ev["from_deme"])
 		var fb := str(ev["to_deme"])
-		var pair_sig := "%s|%s" % [ev_type, EvoTypes.make_pair_key(fa, fb) if (fa != "" and fb != "") else fa]
+		var pair_sig := "%s|%s" % [ev_type, EvoRelationsStore.make_pair_key(fa, fb) if (fa != "" and fb != "") else fa]
 		if ev_type in ["trade", "pact", "walled_union", "union", "merge", "symbiosis"] and seen_pairs.has(pair_sig):
 			continue
 		seen_pairs[pair_sig] = true

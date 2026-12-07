@@ -456,36 +456,36 @@ static func _test_3d_world_pipeline(r) -> void:
 	var hit_id := EvoWorldCoords.pick_hex_from_ray(c0_world + Vector3(0.0, 10.0, 0.0), Vector3(0.0, -1.0, 0.0), st)
 	r._assert(hit_id == "0,0", "EvoWorldCoords.pick_hex_from_ray hits hex (0,0) accurately")
 
-	# 3. EvoWorldMeshKit procedural library & cache reset
-	EvoWorldMeshKit.clear_cache()
+	# 3. Procedural 3D mesh libraries & cache reset
+	EvoMeshPrimitives.clear_cache()
 	var sample_meshes: Array[ArrayMesh] = [
-		EvoWorldMeshKit.get_mountain_peak_mesh(0),
-		EvoWorldMeshKit.get_broadleaf_tree_mesh(0),
-		EvoWorldMeshKit.get_acacia_tree_mesh(),
-		EvoWorldMeshKit.get_pine_tree_mesh(0),
-		EvoWorldMeshKit.get_crop_patch_mesh(),
-		EvoWorldMeshKit.get_windmill_tower_mesh(),
-		EvoWorldMeshKit.get_windmill_blades_mesh(),
-		EvoWorldMeshKit.get_tent_mesh(),
-		EvoWorldMeshKit.get_cottage_mesh(),
-		EvoWorldMeshKit.get_longhouse_mesh(),
-		EvoWorldMeshKit.get_citadel_keep_mesh(),
-		EvoWorldMeshKit.get_wall_segment_mesh(2),
-		EvoWorldMeshKit.get_wall_gate_mesh(2),
-		EvoWorldMeshKit.get_wall_tower_mesh(2),
-		EvoWorldMeshKit.get_caravan_cart_mesh(),
-		EvoWorldMeshKit.get_warband_unit_mesh(),
-		EvoWorldMeshKit.get_catapult_mesh(),
-		EvoWorldMeshKit.get_bridge_segment_mesh(),
-		EvoWorldMeshKit.get_shield_dome_mesh(),
-		EvoWorldMeshKit.get_orb_mesh()
+		EvoNatureMeshes.get_mountain_peak_mesh(0),
+		EvoNatureMeshes.get_broadleaf_tree_mesh(0),
+		EvoNatureMeshes.get_acacia_tree_mesh(),
+		EvoNatureMeshes.get_pine_tree_mesh(0),
+		EvoNatureMeshes.get_crop_patch_mesh(),
+		EvoNatureMeshes.get_windmill_tower_mesh(),
+		EvoNatureMeshes.get_windmill_blades_mesh(),
+		EvoSettlementMeshes.get_tent_mesh(),
+		EvoSettlementMeshes.get_cottage_mesh(),
+		EvoSettlementMeshes.get_longhouse_mesh(),
+		EvoSettlementMeshes.get_citadel_keep_mesh(),
+		EvoSettlementMeshes.get_wall_segment_mesh(2),
+		EvoSettlementMeshes.get_wall_gate_mesh(2),
+		EvoSettlementMeshes.get_wall_tower_mesh(2),
+		EvoInteractionMeshes.get_caravan_cart_mesh(),
+		EvoInteractionMeshes.get_warband_unit_mesh(),
+		EvoInteractionMeshes.get_catapult_mesh(),
+		EvoInteractionMeshes.get_bridge_segment_mesh(),
+		EvoInteractionMeshes.get_shield_dome_mesh(),
+		EvoInteractionMeshes.get_orb_mesh()
 	]
 	var all_meshes_valid := true
 	for m in sample_meshes:
 		if m == null or m.get_surface_count() == 0:
 			all_meshes_valid = false
 			break
-	r._assert(all_meshes_valid and EvoWorldMeshKit._cache.size() >= 18, "EvoWorldMeshKit generates and caches valid procedural 3D meshes")
+	r._assert(all_meshes_valid and EvoMeshPrimitives._cache.size() >= 18, "Procedural mesh kits generate and cache valid 3D meshes")
 
 	# 4. EvoWorldAtmosphere3D climate presets
 	var atmos := EvoWorldAtmosphere3D.new()
@@ -1500,12 +1500,12 @@ static func _test_clarity_and_stability_regressions(r) -> void:
 	flora.free()
 
 	# 3. Calm tactical 3D interactions & new actor meshes
-	EvoWorldMeshKit.clear_cache()
+	EvoMeshPrimitives.clear_cache()
 	r._assert(
-		_mesh_has_valid_outward_normals(EvoWorldMeshKit.get_tactical_arrowhead_mesh())
-		and _mesh_has_valid_outward_normals(EvoWorldMeshKit.get_envoy_figure_mesh())
-		and _mesh_has_valid_outward_normals(EvoWorldMeshKit.get_standard_bearer_mesh()),
-		"EvoWorldMeshKit builds valid non-empty outward-normal ArrayMeshes for arrowhead, envoy figure, and standard bearer"
+		_mesh_has_valid_outward_normals(EvoInteractionMeshes.get_tactical_arrowhead_mesh())
+		and _mesh_has_valid_outward_normals(EvoInteractionMeshes.get_envoy_figure_mesh())
+		and _mesh_has_valid_outward_normals(EvoInteractionMeshes.get_standard_bearer_mesh()),
+		"EvoInteractionMeshes builds valid non-empty outward-normal ArrayMeshes for arrowhead, envoy figure, and standard bearer"
 	)
 
 	var apex_low := EvoInteractions3D._arc_apex_height("trade", false)

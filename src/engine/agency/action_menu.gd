@@ -166,10 +166,6 @@ static func threat_counts_from(
 	return Vector2i(total, feuds)
 
 
-static func raid_threat_counts(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Vector2i:
-	return threat_counts_from(deme, EvoSpatial.contact_demes(deme, state), state)
-
-
 static func build_domestic(deme: EvoTypes.Deme, state: EvoTypes.WorldState) -> Array[String]:
 	var options: Array[String] = ["forage", "intensify"]
 	if EvoPayoffs.can_fortify(deme, state.cells[deme.hex_id]):

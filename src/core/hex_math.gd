@@ -1,7 +1,6 @@
 class_name HexMath
 extends RefCounted
 
-const HEX_SIZE: float = 240.0
 const DIRECTIONS: Array[Vector2i] = [
 	Vector2i(1, 0),
 	Vector2i(1, -1),
